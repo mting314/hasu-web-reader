@@ -22,8 +22,8 @@
         "motions": 30,
         "bgm": 7,
         "se": 16,
-        "voices": 0,
-        "total": 88
+        "voices": 283,
+        "total": 371
       },
       "castCharacters": [
         {
@@ -161,8 +161,8 @@
         "motions": 16,
         "bgm": 4,
         "se": 10,
-        "voices": 0,
-        "total": 44
+        "voices": 260,
+        "total": 304
       },
       "castCharacters": [
         {
@@ -230,8 +230,8 @@
         "motions": 24,
         "bgm": 6,
         "se": 8,
-        "voices": 0,
-        "total": 54
+        "voices": 213,
+        "total": 267
       },
       "castCharacters": [
         {
@@ -299,8 +299,8 @@
         "motions": 10,
         "bgm": 6,
         "se": 7,
-        "voices": 0,
-        "total": 34
+        "voices": 147,
+        "total": 181
       },
       "castCharacters": [
         {
@@ -378,8 +378,8 @@
         "motions": 41,
         "bgm": 7,
         "se": 11,
-        "voices": 0,
-        "total": 85
+        "voices": 207,
+        "total": 292
       },
       "castCharacters": [
         {
@@ -457,8 +457,8 @@
         "motions": 0,
         "bgm": 3,
         "se": 7,
-        "voices": 0,
-        "total": 19
+        "voices": 191,
+        "total": 210
       },
       "castCharacters": [],
       "initialBackgroundUrl": "/assets/story/backgrounds/story_bg_image_900.webp"
@@ -485,8 +485,8 @@
         "motions": 0,
         "bgm": 7,
         "se": 12,
-        "voices": 0,
-        "total": 29
+        "voices": 186,
+        "total": 215
       },
       "castCharacters": [],
       "initialBackgroundUrl": "/assets/story/backgrounds/story_bg_image_909.webp"
@@ -513,8 +513,8 @@
         "motions": 0,
         "bgm": 1,
         "se": 1,
-        "voices": 0,
-        "total": 5
+        "voices": 40,
+        "total": 45
       },
       "castCharacters": [],
       "initialBackgroundUrl": "/assets/story/backgrounds/story_bg_image_918.webp"
@@ -878,8 +878,8 @@
         "motions": 93,
         "bgm": 5,
         "se": 5,
-        "voices": 0,
-        "total": 125
+        "voices": 121,
+        "total": 246
       },
       "castCharacters": [
         {
@@ -1017,8 +1017,8 @@
         "motions": 58,
         "bgm": 3,
         "se": 6,
-        "voices": 0,
-        "total": 85
+        "voices": 84,
+        "total": 169
       },
       "castCharacters": [
         {
@@ -1176,8 +1176,8 @@
         "motions": 71,
         "bgm": 5,
         "se": 8,
-        "voices": 0,
-        "total": 107
+        "voices": 135,
+        "total": 242
       },
       "castCharacters": [
         {
@@ -1335,8 +1335,8 @@
         "motions": 56,
         "bgm": 4,
         "se": 2,
-        "voices": 0,
-        "total": 82
+        "voices": 59,
+        "total": 141
       },
       "castCharacters": [
         {
@@ -1494,8 +1494,8 @@
         "motions": 75,
         "bgm": 4,
         "se": 5,
-        "voices": 0,
-        "total": 97
+        "voices": 99,
+        "total": 196
       },
       "castCharacters": [
         {
@@ -1633,8 +1633,8 @@
         "motions": 83,
         "bgm": 1,
         "se": 5,
-        "voices": 0,
-        "total": 106
+        "voices": 107,
+        "total": 213
       },
       "castCharacters": [
         {
@@ -1782,8 +1782,8 @@
         "motions": 84,
         "bgm": 4,
         "se": 2,
-        "voices": 0,
-        "total": 100
+        "voices": 75,
+        "total": 175
       },
       "castCharacters": [
         {
@@ -1921,8 +1921,8 @@
         "motions": 65,
         "bgm": 5,
         "se": 1,
-        "voices": 0,
-        "total": 84
+        "voices": 79,
+        "total": 163
       },
       "castCharacters": [
         {
@@ -2926,8 +2926,8 @@
         "motions": 61,
         "bgm": 2,
         "se": 3,
-        "voices": 0,
-        "total": 78
+        "voices": 94,
+        "total": 172
       },
       "castCharacters": [
         {
@@ -3075,8 +3075,8 @@
         "motions": 79,
         "bgm": 4,
         "se": 1,
-        "voices": 0,
-        "total": 95
+        "voices": 106,
+        "total": 201
       },
       "castCharacters": [
         {
@@ -3244,8 +3244,8 @@
         "motions": 61,
         "bgm": 3,
         "se": 2,
-        "voices": 0,
-        "total": 76
+        "voices": 53,
+        "total": 129
       },
       "castCharacters": [
         {
@@ -3393,8 +3393,8 @@
         "motions": 41,
         "bgm": 5,
         "se": 1,
-        "voices": 0,
-        "total": 59
+        "voices": 126,
+        "total": 185
       },
       "castCharacters": [
         {
@@ -3562,8 +3562,8 @@
         "motions": 35,
         "bgm": 2,
         "se": 1,
-        "voices": 0,
-        "total": 43
+        "voices": 73,
+        "total": 116
       },
       "castCharacters": [
         {
@@ -3691,8 +3691,8 @@
         "motions": 28,
         "bgm": 2,
         "se": 4,
-        "voices": 0,
-        "total": 49
+        "voices": 64,
+        "total": 113
       },
       "castCharacters": [
         {
@@ -3850,8 +3850,8 @@
         "motions": 24,
         "bgm": 0,
         "se": 1,
-        "voices": 0,
-        "total": 31
+        "voices": 47,
+        "total": 78
       },
       "castCharacters": [
         {
@@ -3969,8 +3969,8 @@
         "motions": 54,
         "bgm": 3,
         "se": 1,
-        "voices": 0,
-        "total": 66
+        "voices": 73,
+        "total": 139
       },
       "castCharacters": [
         {
@@ -4098,8 +4098,8 @@
         "motions": 57,
         "bgm": 3,
         "se": 2,
-        "voices": 0,
-        "total": 72
+        "voices": 62,
+        "total": 134
       },
       "castCharacters": [
         {
@@ -4227,8 +4227,8 @@
         "motions": 93,
         "bgm": 4,
         "se": 6,
-        "voices": 0,
-        "total": 118
+        "voices": 114,
+        "total": 232
       },
       "castCharacters": [
         {
@@ -4396,8 +4396,8 @@
         "motions": 79,
         "bgm": 6,
         "se": 6,
-        "voices": 0,
-        "total": 106
+        "voices": 117,
+        "total": 223
       },
       "castCharacters": [
         {
@@ -4565,8 +4565,8 @@
         "motions": 38,
         "bgm": 1,
         "se": 4,
-        "voices": 0,
-        "total": 58
+        "voices": 75,
+        "total": 133
       },
       "castCharacters": [
         {
@@ -4734,8 +4734,8 @@
         "motions": 35,
         "bgm": 2,
         "se": 2,
-        "voices": 0,
-        "total": 44
+        "voices": 72,
+        "total": 116
       },
       "castCharacters": [
         {
@@ -4853,8 +4853,8 @@
         "motions": 58,
         "bgm": 3,
         "se": 3,
-        "voices": 0,
-        "total": 74
+        "voices": 102,
+        "total": 176
       },
       "castCharacters": [
         {
@@ -4992,8 +4992,8 @@
         "motions": 61,
         "bgm": 3,
         "se": 4,
-        "voices": 0,
-        "total": 78
+        "voices": 111,
+        "total": 189
       },
       "castCharacters": [
         {
@@ -5143,8 +5143,8 @@
         "motions": 41,
         "bgm": 1,
         "se": 1,
-        "voices": 0,
-        "total": 47
+        "voices": 29,
+        "total": 76
       },
       "castCharacters": [
         {
@@ -5987,8 +5987,8 @@
         "motions": 91,
         "bgm": 3,
         "se": 3,
-        "voices": 0,
-        "total": 114
+        "voices": 156,
+        "total": 270
       },
       "castCharacters": [
         {
@@ -6196,8 +6196,8 @@
         "motions": 71,
         "bgm": 1,
         "se": 3,
-        "voices": 0,
-        "total": 89
+        "voices": 107,
+        "total": 196
       },
       "castCharacters": [
         {
@@ -6335,8 +6335,8 @@
         "motions": 67,
         "bgm": 3,
         "se": 8,
-        "voices": 0,
-        "total": 92
+        "voices": 104,
+        "total": 196
       },
       "castCharacters": [
         {
@@ -6484,8 +6484,8 @@
         "motions": 57,
         "bgm": 2,
         "se": 3,
-        "voices": 0,
-        "total": 72
+        "voices": 118,
+        "total": 190
       },
       "castCharacters": [
         {
@@ -6623,8 +6623,8 @@
         "motions": 54,
         "bgm": 2,
         "se": 5,
-        "voices": 0,
-        "total": 78
+        "voices": 134,
+        "total": 212
       },
       "castCharacters": [
         {
@@ -6822,8 +6822,8 @@
         "motions": 31,
         "bgm": 2,
         "se": 1,
-        "voices": 0,
-        "total": 39
+        "voices": 60,
+        "total": 99
       },
       "castCharacters": [
         {
@@ -6961,8 +6961,8 @@
         "motions": 44,
         "bgm": 1,
         "se": 0,
-        "voices": 0,
-        "total": 50
+        "voices": 46,
+        "total": 96
       },
       "castCharacters": [
         {
@@ -7100,8 +7100,8 @@
         "motions": 106,
         "bgm": 3,
         "se": 5,
-        "voices": 0,
-        "total": 129
+        "voices": 79,
+        "total": 208
       },
       "castCharacters": [
         {
@@ -7259,8 +7259,8 @@
         "motions": 104,
         "bgm": 2,
         "se": 4,
-        "voices": 0,
-        "total": 124
+        "voices": 76,
+        "total": 200
       },
       "castCharacters": [
         {
@@ -7388,8 +7388,8 @@
         "motions": 110,
         "bgm": 2,
         "se": 4,
-        "voices": 0,
-        "total": 133
+        "voices": 103,
+        "total": 236
       },
       "castCharacters": [
         {
@@ -7607,8 +7607,8 @@
         "motions": 56,
         "bgm": 2,
         "se": 10,
-        "voices": 0,
-        "total": 82
+        "voices": 69,
+        "total": 151
       },
       "castCharacters": [
         {
@@ -7736,8 +7736,8 @@
         "motions": 46,
         "bgm": 1,
         "se": 4,
-        "voices": 0,
-        "total": 64
+        "voices": 63,
+        "total": 127
       },
       "castCharacters": [
         {
@@ -7885,8 +7885,8 @@
         "motions": 82,
         "bgm": 7,
         "se": 3,
-        "voices": 0,
-        "total": 105
+        "voices": 118,
+        "total": 223
       },
       "castCharacters": [
         {
@@ -8034,8 +8034,8 @@
         "motions": 94,
         "bgm": 3,
         "se": 5,
-        "voices": 0,
-        "total": 122
+        "voices": 84,
+        "total": 206
       },
       "castCharacters": [
         {
@@ -8193,8 +8193,8 @@
         "motions": 75,
         "bgm": 1,
         "se": 2,
-        "voices": 0,
-        "total": 94
+        "voices": 73,
+        "total": 167
       },
       "castCharacters": [
         {
@@ -8402,8 +8402,8 @@
         "motions": 110,
         "bgm": 3,
         "se": 3,
-        "voices": 0,
-        "total": 133
+        "voices": 81,
+        "total": 214
       },
       "castCharacters": [
         {
@@ -8611,8 +8611,8 @@
         "motions": 121,
         "bgm": 3,
         "se": 1,
-        "voices": 0,
-        "total": 134
+        "voices": 103,
+        "total": 237
       },
       "castCharacters": [
         {
@@ -8770,8 +8770,8 @@
         "motions": 80,
         "bgm": 1,
         "se": 8,
-        "voices": 0,
-        "total": 99
+        "voices": 47,
+        "total": 146
       },
       "castCharacters": [
         {
@@ -8909,8 +8909,8 @@
         "motions": 101,
         "bgm": 4,
         "se": 3,
-        "voices": 0,
-        "total": 128
+        "voices": 85,
+        "total": 213
       },
       "castCharacters": [
         {
@@ -9058,8 +9058,8 @@
         "motions": 39,
         "bgm": 3,
         "se": 2,
-        "voices": 0,
-        "total": 53
+        "voices": 74,
+        "total": 127
       },
       "castCharacters": [
         {
@@ -9197,8 +9197,8 @@
         "motions": 88,
         "bgm": 4,
         "se": 9,
-        "voices": 0,
-        "total": 133
+        "voices": 96,
+        "total": 229
       },
       "castCharacters": [
         {
@@ -9376,8 +9376,8 @@
         "motions": 94,
         "bgm": 3,
         "se": 5,
-        "voices": 0,
-        "total": 114
+        "voices": 86,
+        "total": 200
       },
       "castCharacters": [
         {
@@ -9535,8 +9535,8 @@
         "motions": 104,
         "bgm": 2,
         "se": 4,
-        "voices": 0,
-        "total": 125
+        "voices": 79,
+        "total": 204
       },
       "castCharacters": [
         {
@@ -9754,8 +9754,8 @@
         "motions": 80,
         "bgm": 1,
         "se": 1,
-        "voices": 0,
-        "total": 92
+        "voices": 56,
+        "total": 148
       },
       "castCharacters": [
         {
@@ -9913,8 +9913,8 @@
         "motions": 105,
         "bgm": 1,
         "se": 5,
-        "voices": 0,
-        "total": 122
+        "voices": 78,
+        "total": 200
       },
       "castCharacters": [
         {
@@ -10092,8 +10092,8 @@
         "motions": 39,
         "bgm": 1,
         "se": 1,
-        "voices": 0,
-        "total": 51
+        "voices": 31,
+        "total": 82
       },
       "castCharacters": [
         {
@@ -10271,8 +10271,8 @@
         "motions": 83,
         "bgm": 2,
         "se": 5,
-        "voices": 0,
-        "total": 105
+        "voices": 89,
+        "total": 194
       },
       "castCharacters": [
         {
@@ -10450,8 +10450,8 @@
         "motions": 63,
         "bgm": 2,
         "se": 4,
-        "voices": 0,
-        "total": 84
+        "voices": 78,
+        "total": 162
       },
       "castCharacters": [
         {
@@ -10619,8 +10619,8 @@
         "motions": 63,
         "bgm": 4,
         "se": 2,
-        "voices": 0,
-        "total": 79
+        "voices": 87,
+        "total": 166
       },
       "castCharacters": [
         {
@@ -10788,8 +10788,8 @@
         "motions": 40,
         "bgm": 0,
         "se": 3,
-        "voices": 0,
-        "total": 51
+        "voices": 34,
+        "total": 85
       },
       "castCharacters": [
         {
@@ -10947,8 +10947,8 @@
         "motions": 71,
         "bgm": 3,
         "se": 8,
-        "voices": 0,
-        "total": 101
+        "voices": 120,
+        "total": 221
       },
       "castCharacters": [
         {
@@ -12686,8 +12686,8 @@
         "motions": 129,
         "bgm": 3,
         "se": 10,
-        "voices": 0,
-        "total": 166
+        "voices": 113,
+        "total": 279
       },
       "castCharacters": [
         {
@@ -12845,8 +12845,8 @@
         "motions": 90,
         "bgm": 3,
         "se": 5,
-        "voices": 0,
-        "total": 113
+        "voices": 81,
+        "total": 194
       },
       "castCharacters": [
         {
@@ -12984,8 +12984,8 @@
         "motions": 122,
         "bgm": 1,
         "se": 3,
-        "voices": 0,
-        "total": 142
+        "voices": 82,
+        "total": 224
       },
       "castCharacters": [
         {
@@ -13183,8 +13183,8 @@
         "motions": 73,
         "bgm": 2,
         "se": 5,
-        "voices": 0,
-        "total": 98
+        "voices": 57,
+        "total": 155
       },
       "castCharacters": [
         {
@@ -13342,8 +13342,8 @@
         "motions": 58,
         "bgm": 0,
         "se": 2,
-        "voices": 0,
-        "total": 76
+        "voices": 48,
+        "total": 124
       },
       "castCharacters": [
         {
@@ -13541,8 +13541,8 @@
         "motions": 19,
         "bgm": 2,
         "se": 2,
-        "voices": 0,
-        "total": 26
+        "voices": 60,
+        "total": 86
       },
       "castCharacters": [
         {
@@ -13660,8 +13660,8 @@
         "motions": 31,
         "bgm": 2,
         "se": 3,
-        "voices": 0,
-        "total": 48
+        "voices": 62,
+        "total": 110
       },
       "castCharacters": [
         {
@@ -13829,8 +13829,8 @@
         "motions": 30,
         "bgm": 2,
         "se": 3,
-        "voices": 0,
-        "total": 48
+        "voices": 60,
+        "total": 108
       },
       "castCharacters": [
         {
@@ -13998,8 +13998,8 @@
         "motions": 98,
         "bgm": 4,
         "se": 4,
-        "voices": 0,
-        "total": 120
+        "voices": 87,
+        "total": 207
       },
       "castCharacters": [
         {
@@ -14167,8 +14167,8 @@
         "motions": 101,
         "bgm": 3,
         "se": 6,
-        "voices": 0,
-        "total": 137
+        "voices": 89,
+        "total": 226
       },
       "castCharacters": [
         {
@@ -14366,8 +14366,8 @@
         "motions": 65,
         "bgm": 1,
         "se": 5,
-        "voices": 0,
-        "total": 91
+        "voices": 34,
+        "total": 125
       },
       "castCharacters": [
         {
@@ -14565,8 +14565,8 @@
         "motions": 7,
         "bgm": 0,
         "se": 1,
-        "voices": 0,
-        "total": 12
+        "voices": 8,
+        "total": 20
       },
       "castCharacters": [
         {
@@ -14674,8 +14674,8 @@
         "motions": 88,
         "bgm": 2,
         "se": 5,
-        "voices": 0,
-        "total": 110
+        "voices": 78,
+        "total": 188
       },
       "castCharacters": [
         {
@@ -14843,8 +14843,8 @@
         "motions": 82,
         "bgm": 2,
         "se": 5,
-        "voices": 0,
-        "total": 101
+        "voices": 64,
+        "total": 165
       },
       "castCharacters": [
         {
@@ -14992,8 +14992,8 @@
         "motions": 72,
         "bgm": 1,
         "se": 3,
-        "voices": 0,
-        "total": 93
+        "voices": 68,
+        "total": 161
       },
       "castCharacters": [
         {
@@ -15151,8 +15151,8 @@
         "motions": 79,
         "bgm": 4,
         "se": 10,
-        "voices": 0,
-        "total": 116
+        "voices": 110,
+        "total": 226
       },
       "castCharacters": [
         {
@@ -15380,8 +15380,8 @@
         "motions": 47,
         "bgm": 2,
         "se": 2,
-        "voices": 0,
-        "total": 64
+        "voices": 72,
+        "total": 136
       },
       "castCharacters": [
         {
@@ -15539,8 +15539,8 @@
         "motions": 51,
         "bgm": 0,
         "se": 8,
-        "voices": 0,
-        "total": 76
+        "voices": 37,
+        "total": 113
       },
       "castCharacters": [
         {
@@ -15728,8 +15728,8 @@
         "motions": 73,
         "bgm": 1,
         "se": 4,
-        "voices": 0,
-        "total": 85
+        "voices": 60,
+        "total": 145
       },
       "castCharacters": [
         {
@@ -15867,8 +15867,8 @@
         "motions": 78,
         "bgm": 1,
         "se": 4,
-        "voices": 0,
-        "total": 93
+        "voices": 39,
+        "total": 132
       },
       "castCharacters": [
         {
@@ -16006,8 +16006,8 @@
         "motions": 63,
         "bgm": 1,
         "se": 2,
-        "voices": 0,
-        "total": 74
+        "voices": 59,
+        "total": 133
       },
       "castCharacters": [
         {
@@ -16175,8 +16175,8 @@
         "motions": 58,
         "bgm": 1,
         "se": 3,
-        "voices": 0,
-        "total": 68
+        "voices": 54,
+        "total": 122
       },
       "castCharacters": [
         {
@@ -16304,8 +16304,8 @@
         "motions": 44,
         "bgm": 1,
         "se": 2,
-        "voices": 0,
-        "total": 60
+        "voices": 45,
+        "total": 105
       },
       "castCharacters": [
         {
@@ -16423,8 +16423,8 @@
         "motions": 92,
         "bgm": 2,
         "se": 5,
-        "voices": 0,
-        "total": 119
+        "voices": 76,
+        "total": 195
       },
       "castCharacters": [
         {
@@ -17099,8 +17099,8 @@
         "motions": 62,
         "bgm": 3,
         "se": 8,
-        "voices": 0,
-        "total": 89
+        "voices": 79,
+        "total": 168
       },
       "castCharacters": [
         {
@@ -17228,8 +17228,8 @@
         "motions": 47,
         "bgm": 2,
         "se": 7,
-        "voices": 0,
-        "total": 72
+        "voices": 68,
+        "total": 140
       },
       "castCharacters": [
         {
@@ -17387,8 +17387,8 @@
         "motions": 109,
         "bgm": 3,
         "se": 6,
-        "voices": 0,
-        "total": 126
+        "voices": 92,
+        "total": 218
       },
       "castCharacters": [
         {
@@ -17526,8 +17526,8 @@
         "motions": 70,
         "bgm": 3,
         "se": 4,
-        "voices": 0,
-        "total": 93
+        "voices": 82,
+        "total": 175
       },
       "castCharacters": [
         {
@@ -17685,8 +17685,8 @@
         "motions": 38,
         "bgm": 2,
         "se": 4,
-        "voices": 0,
-        "total": 52
+        "voices": 23,
+        "total": 75
       },
       "castCharacters": [
         {
@@ -17824,8 +17824,8 @@
         "motions": 111,
         "bgm": 5,
         "se": 8,
-        "voices": 0,
-        "total": 147
+        "voices": 85,
+        "total": 232
       },
       "castCharacters": [
         {
@@ -18053,8 +18053,8 @@
         "motions": 42,
         "bgm": 2,
         "se": 1,
-        "voices": 0,
-        "total": 53
+        "voices": 69,
+        "total": 122
       },
       "castCharacters": [
         {
@@ -18192,8 +18192,8 @@
         "motions": 44,
         "bgm": 2,
         "se": 5,
-        "voices": 0,
-        "total": 62
+        "voices": 59,
+        "total": 121
       },
       "castCharacters": [
         {
@@ -18321,8 +18321,8 @@
         "motions": 44,
         "bgm": 2,
         "se": 5,
-        "voices": 0,
-        "total": 70
+        "voices": 51,
+        "total": 121
       },
       "castCharacters": [
         {
@@ -18500,8 +18500,8 @@
         "motions": 70,
         "bgm": 2,
         "se": 3,
-        "voices": 0,
-        "total": 96
+        "voices": 49,
+        "total": 145
       },
       "castCharacters": [
         {
@@ -18659,8 +18659,8 @@
         "motions": 104,
         "bgm": 3,
         "se": 4,
-        "voices": 0,
-        "total": 125
+        "voices": 69,
+        "total": 194
       },
       "castCharacters": [
         {
@@ -18828,8 +18828,8 @@
         "motions": 74,
         "bgm": 2,
         "se": 2,
-        "voices": 0,
-        "total": 93
+        "voices": 66,
+        "total": 159
       },
       "castCharacters": [
         {
@@ -18977,8 +18977,8 @@
         "motions": 31,
         "bgm": 2,
         "se": 3,
-        "voices": 0,
-        "total": 43
+        "voices": 30,
+        "total": 73
       },
       "castCharacters": [
         {
@@ -19096,8 +19096,8 @@
         "motions": 49,
         "bgm": 1,
         "se": 2,
-        "voices": 0,
-        "total": 60
+        "voices": 46,
+        "total": 106
       },
       "castCharacters": [
         {
@@ -19215,8 +19215,8 @@
         "motions": 74,
         "bgm": 3,
         "se": 4,
-        "voices": 0,
-        "total": 94
+        "voices": 55,
+        "total": 149
       },
       "castCharacters": [
         {
@@ -19374,8 +19374,8 @@
         "motions": 56,
         "bgm": 2,
         "se": 2,
-        "voices": 0,
-        "total": 70
+        "voices": 36,
+        "total": 106
       },
       "castCharacters": [
         {
@@ -19543,8 +19543,8 @@
         "motions": 57,
         "bgm": 2,
         "se": 3,
-        "voices": 0,
-        "total": 81
+        "voices": 85,
+        "total": 166
       },
       "castCharacters": [
         {
@@ -19742,8 +19742,8 @@
         "motions": 68,
         "bgm": 2,
         "se": 5,
-        "voices": 0,
-        "total": 89
+        "voices": 82,
+        "total": 171
       },
       "castCharacters": [
         {
@@ -19881,8 +19881,8 @@
         "motions": 45,
         "bgm": 1,
         "se": 0,
-        "voices": 0,
-        "total": 54
+        "voices": 44,
+        "total": 98
       },
       "castCharacters": [
         {
@@ -20050,8 +20050,8 @@
         "motions": 44,
         "bgm": 2,
         "se": 0,
-        "voices": 0,
-        "total": 55
+        "voices": 49,
+        "total": 104
       },
       "castCharacters": [
         {
@@ -20168,8 +20168,8 @@
         "motions": 70,
         "bgm": 2,
         "se": 6,
-        "voices": 0,
-        "total": 92
+        "voices": 59,
+        "total": 151
       },
       "castCharacters": [
         {
@@ -20256,8 +20256,8 @@
         "motions": 59,
         "bgm": 2,
         "se": 9,
-        "voices": 0,
-        "total": 81
+        "voices": 49,
+        "total": 130
       },
       "castCharacters": [
         {
@@ -20324,8 +20324,8 @@
         "motions": 82,
         "bgm": 2,
         "se": 0,
-        "voices": 0,
-        "total": 95
+        "voices": 60,
+        "total": 155
       },
       "castCharacters": [
         {
@@ -20442,8 +20442,8 @@
         "motions": 98,
         "bgm": 2,
         "se": 9,
-        "voices": 0,
-        "total": 128
+        "voices": 83,
+        "total": 211
       },
       "castCharacters": [
         {
@@ -20560,8 +20560,8 @@
         "motions": 73,
         "bgm": 1,
         "se": 4,
-        "voices": 0,
-        "total": 90
+        "voices": 56,
+        "total": 146
       },
       "castCharacters": [
         {
@@ -20658,8 +20658,8 @@
         "motions": 97,
         "bgm": 3,
         "se": 4,
-        "voices": 0,
-        "total": 117
+        "voices": 73,
+        "total": 190
       },
       "castCharacters": [
         {
@@ -20746,8 +20746,8 @@
         "motions": 81,
         "bgm": 2,
         "se": 7,
-        "voices": 0,
-        "total": 102
+        "voices": 100,
+        "total": 202
       },
       "castCharacters": [
         {
@@ -20824,8 +20824,8 @@
         "motions": 76,
         "bgm": 5,
         "se": 9,
-        "voices": 0,
-        "total": 107
+        "voices": 85,
+        "total": 192
       },
       "castCharacters": [
         {
@@ -20912,8 +20912,8 @@
         "motions": 52,
         "bgm": 2,
         "se": 4,
-        "voices": 0,
-        "total": 66
+        "voices": 47,
+        "total": 113
       },
       "castCharacters": [
         {
@@ -20990,8 +20990,8 @@
         "motions": 76,
         "bgm": 3,
         "se": 6,
-        "voices": 0,
-        "total": 101
+        "voices": 55,
+        "total": 156
       },
       "castCharacters": [
         {
@@ -21088,8 +21088,8 @@
         "motions": 53,
         "bgm": 2,
         "se": 1,
-        "voices": 0,
-        "total": 66
+        "voices": 61,
+        "total": 127
       },
       "castCharacters": [
         {
@@ -21176,8 +21176,8 @@
         "motions": 69,
         "bgm": 4,
         "se": 1,
-        "voices": 0,
-        "total": 83
+        "voices": 65,
+        "total": 148
       },
       "castCharacters": [
         {
@@ -21254,8 +21254,8 @@
         "motions": 64,
         "bgm": 2,
         "se": 6,
-        "voices": 0,
-        "total": 85
+        "voices": 61,
+        "total": 146
       },
       "castCharacters": [
         {
@@ -21322,8 +21322,8 @@
         "motions": 35,
         "bgm": 1,
         "se": 7,
-        "voices": 0,
-        "total": 58
+        "voices": 61,
+        "total": 119
       },
       "castCharacters": [
         {
@@ -21440,8 +21440,8 @@
         "motions": 50,
         "bgm": 2,
         "se": 4,
-        "voices": 0,
-        "total": 64
+        "voices": 62,
+        "total": 126
       },
       "castCharacters": [
         {
@@ -21508,8 +21508,8 @@
         "motions": 44,
         "bgm": 1,
         "se": 2,
-        "voices": 0,
-        "total": 56
+        "voices": 47,
+        "total": 103
       },
       "castCharacters": [
         {
@@ -21576,8 +21576,8 @@
         "motions": 75,
         "bgm": 2,
         "se": 5,
-        "voices": 0,
-        "total": 110
+        "voices": 86,
+        "total": 196
       },
       "castCharacters": [
         {
@@ -21734,8 +21734,8 @@
         "motions": 65,
         "bgm": 2,
         "se": 3,
-        "voices": 0,
-        "total": 86
+        "voices": 72,
+        "total": 158
       },
       "castCharacters": [
         {
@@ -21832,8 +21832,8 @@
         "motions": 36,
         "bgm": 1,
         "se": 0,
-        "voices": 0,
-        "total": 48
+        "voices": 29,
+        "total": 77
       },
       "castCharacters": [
         {
@@ -21970,8 +21970,8 @@
         "motions": 92,
         "bgm": 2,
         "se": 3,
-        "voices": 0,
-        "total": 114
+        "voices": 59,
+        "total": 173
       },
       "castCharacters": [
         {
@@ -22108,8 +22108,8 @@
         "motions": 98,
         "bgm": 1,
         "se": 2,
-        "voices": 0,
-        "total": 113
+        "voices": 96,
+        "total": 209
       },
       "castCharacters": [
         {
@@ -22226,8 +22226,8 @@
         "motions": 109,
         "bgm": 4,
         "se": 4,
-        "voices": 0,
-        "total": 138
+        "voices": 85,
+        "total": 223
       },
       "castCharacters": [
         {
@@ -22374,8 +22374,8 @@
         "motions": 95,
         "bgm": 3,
         "se": 3,
-        "voices": 0,
-        "total": 115
+        "voices": 86,
+        "total": 201
       },
       "castCharacters": [
         {
@@ -22542,8 +22542,8 @@
         "motions": 104,
         "bgm": 2,
         "se": 3,
-        "voices": 0,
-        "total": 120
+        "voices": 86,
+        "total": 206
       },
       "castCharacters": [
         {
@@ -22650,8 +22650,8 @@
         "motions": 64,
         "bgm": 4,
         "se": 5,
-        "voices": 0,
-        "total": 92
+        "voices": 69,
+        "total": 161
       },
       "castCharacters": [
         {
@@ -22788,8 +22788,8 @@
         "motions": 44,
         "bgm": 2,
         "se": 5,
-        "voices": 0,
-        "total": 58
+        "voices": 52,
+        "total": 110
       },
       "castCharacters": [
         {
@@ -22856,8 +22856,8 @@
         "motions": 69,
         "bgm": 3,
         "se": 1,
-        "voices": 0,
-        "total": 90
+        "voices": 73,
+        "total": 163
       },
       "castCharacters": [
         {
@@ -23956,8 +23956,8 @@
         "motions": 72,
         "bgm": 1,
         "se": 2,
-        "voices": 0,
-        "total": 79
+        "voices": 59,
+        "total": 138
       },
       "castCharacters": [
         {
@@ -24034,8 +24034,8 @@
         "motions": 119,
         "bgm": 3,
         "se": 5,
-        "voices": 0,
-        "total": 147
+        "voices": 96,
+        "total": 243
       },
       "castCharacters": [
         {
@@ -24172,8 +24172,8 @@
         "motions": 77,
         "bgm": 3,
         "se": 1,
-        "voices": 0,
-        "total": 94
+        "voices": 65,
+        "total": 159
       },
       "castCharacters": [
         {
@@ -24310,8 +24310,8 @@
         "motions": 66,
         "bgm": 1,
         "se": 1,
-        "voices": 0,
-        "total": 84
+        "voices": 66,
+        "total": 150
       },
       "castCharacters": [
         {
@@ -24448,8 +24448,8 @@
         "motions": 47,
         "bgm": 1,
         "se": 1,
-        "voices": 0,
-        "total": 53
+        "voices": 88,
+        "total": 141
       },
       "castCharacters": [
         {
@@ -24526,8 +24526,8 @@
         "motions": 49,
         "bgm": 1,
         "se": 2,
-        "voices": 0,
-        "total": 56
+        "voices": 49,
+        "total": 105
       },
       "castCharacters": [
         {
@@ -24604,8 +24604,8 @@
         "motions": 37,
         "bgm": 2,
         "se": 2,
-        "voices": 0,
-        "total": 46
+        "voices": 55,
+        "total": 101
       },
       "castCharacters": [
         {
@@ -24682,8 +24682,8 @@
         "motions": 33,
         "bgm": 2,
         "se": 4,
-        "voices": 0,
-        "total": 55
+        "voices": 67,
+        "total": 122
       },
       "castCharacters": [
         {
@@ -24800,8 +24800,8 @@
         "motions": 95,
         "bgm": 2,
         "se": 4,
-        "voices": 0,
-        "total": 119
+        "voices": 82,
+        "total": 201
       },
       "castCharacters": [
         {
@@ -24938,8 +24938,8 @@
         "motions": 44,
         "bgm": 1,
         "se": 0,
-        "voices": 0,
-        "total": 55
+        "voices": 23,
+        "total": 78
       },
       "castCharacters": [
         {
@@ -25076,8 +25076,8 @@
         "motions": 98,
         "bgm": 2,
         "se": 5,
-        "voices": 0,
-        "total": 122
+        "voices": 66,
+        "total": 188
       },
       "castCharacters": [
         {
@@ -25214,8 +25214,8 @@
         "motions": 88,
         "bgm": 4,
         "se": 4,
-        "voices": 0,
-        "total": 108
+        "voices": 76,
+        "total": 184
       },
       "castCharacters": [
         {
@@ -25312,8 +25312,8 @@
         "motions": 104,
         "bgm": 2,
         "se": 3,
-        "voices": 0,
-        "total": 135
+        "voices": 73,
+        "total": 208
       },
       "castCharacters": [
         {
@@ -25540,8 +25540,8 @@
         "motions": 107,
         "bgm": 3,
         "se": 3,
-        "voices": 0,
-        "total": 128
+        "voices": 85,
+        "total": 213
       },
       "castCharacters": [
         {
@@ -25668,8 +25668,8 @@
         "motions": 81,
         "bgm": 2,
         "se": 3,
-        "voices": 0,
-        "total": 100
+        "voices": 83,
+        "total": 183
       },
       "castCharacters": [
         {
@@ -25816,8 +25816,8 @@
         "motions": 128,
         "bgm": 3,
         "se": 7,
-        "voices": 0,
-        "total": 161
+        "voices": 113,
+        "total": 274
       },
       "castCharacters": [
         {
@@ -26004,8 +26004,8 @@
         "motions": 67,
         "bgm": 3,
         "se": 4,
-        "voices": 0,
-        "total": 98
+        "voices": 84,
+        "total": 182
       },
       "castCharacters": [
         {
@@ -26192,8 +26192,8 @@
         "motions": 58,
         "bgm": 1,
         "se": 2,
-        "voices": 0,
-        "total": 69
+        "voices": 66,
+        "total": 135
       },
       "castCharacters": [
         {
@@ -26270,8 +26270,8 @@
         "motions": 79,
         "bgm": 3,
         "se": 9,
-        "voices": 0,
-        "total": 106
+        "voices": 67,
+        "total": 173
       },
       "castCharacters": [
         {
@@ -26368,8 +26368,8 @@
         "motions": 95,
         "bgm": 1,
         "se": 8,
-        "voices": 0,
-        "total": 124
+        "voices": 81,
+        "total": 205
       },
       "castCharacters": [
         {
@@ -26506,8 +26506,8 @@
         "motions": 49,
         "bgm": 1,
         "se": 5,
-        "voices": 0,
-        "total": 61
+        "voices": 62,
+        "total": 123
       },
       "castCharacters": [
         {
@@ -26574,8 +26574,8 @@
         "motions": 69,
         "bgm": 2,
         "se": 4,
-        "voices": 0,
-        "total": 93
+        "voices": 48,
+        "total": 141
       },
       "castCharacters": [
         {
@@ -26702,8 +26702,8 @@
         "motions": 82,
         "bgm": 4,
         "se": 3,
-        "voices": 0,
-        "total": 104
+        "voices": 89,
+        "total": 193
       },
       "castCharacters": [
         {
@@ -26800,8 +26800,8 @@
         "motions": 88,
         "bgm": 4,
         "se": 10,
-        "voices": 0,
-        "total": 138
+        "voices": 92,
+        "total": 230
       },
       "castCharacters": [
         {
@@ -26958,8 +26958,8 @@
         "motions": 69,
         "bgm": 2,
         "se": 3,
-        "voices": 0,
-        "total": 101
+        "voices": 85,
+        "total": 186
       },
       "castCharacters": [
         {
@@ -27136,8 +27136,8 @@
         "motions": 57,
         "bgm": 2,
         "se": 4,
-        "voices": 0,
-        "total": 81
+        "voices": 57,
+        "total": 138
       },
       "castCharacters": [
         {
@@ -29266,8 +29266,8 @@
         "motions": 154,
         "bgm": 3,
         "se": 8,
-        "voices": 0,
-        "total": 188
+        "voices": 119,
+        "total": 307
       },
       "castCharacters": [
         {
@@ -29404,8 +29404,8 @@
         "motions": 94,
         "bgm": 2,
         "se": 3,
-        "voices": 0,
-        "total": 117
+        "voices": 80,
+        "total": 197
       },
       "castCharacters": [
         {
@@ -29542,8 +29542,8 @@
         "motions": 94,
         "bgm": 4,
         "se": 4,
-        "voices": 0,
-        "total": 111
+        "voices": 89,
+        "total": 200
       },
       "castCharacters": [
         {
@@ -29610,8 +29610,8 @@
         "motions": 79,
         "bgm": 3,
         "se": 2,
-        "voices": 0,
-        "total": 95
+        "voices": 76,
+        "total": 171
       },
       "castCharacters": [
         {
@@ -29708,8 +29708,8 @@
         "motions": 118,
         "bgm": 3,
         "se": 7,
-        "voices": 0,
-        "total": 155
+        "voices": 124,
+        "total": 279
       },
       "castCharacters": [
         {
@@ -29856,8 +29856,8 @@
         "motions": 57,
         "bgm": 2,
         "se": 5,
-        "voices": 0,
-        "total": 77
+        "voices": 99,
+        "total": 176
       },
       "castCharacters": [
         {
@@ -29934,8 +29934,8 @@
         "motions": 66,
         "bgm": 3,
         "se": 5,
-        "voices": 0,
-        "total": 87
+        "voices": 80,
+        "total": 167
       },
       "castCharacters": [
         {
@@ -30072,8 +30072,8 @@
         "motions": 75,
         "bgm": 3,
         "se": 3,
-        "voices": 0,
-        "total": 95
+        "voices": 137,
+        "total": 232
       },
       "castCharacters": [
         {
@@ -30190,8 +30190,8 @@
         "motions": 107,
         "bgm": 3,
         "se": 5,
-        "voices": 0,
-        "total": 134
+        "voices": 70,
+        "total": 204
       },
       "castCharacters": [
         {
@@ -30328,8 +30328,8 @@
         "motions": 129,
         "bgm": 2,
         "se": 3,
-        "voices": 0,
-        "total": 150
+        "voices": 108,
+        "total": 258
       },
       "castCharacters": [
         {
@@ -30466,8 +30466,8 @@
         "motions": 91,
         "bgm": 3,
         "se": 2,
-        "voices": 0,
-        "total": 116
+        "voices": 54,
+        "total": 170
       },
       "castCharacters": [
         {
@@ -30594,8 +30594,8 @@
         "motions": 96,
         "bgm": 3,
         "se": 2,
-        "voices": 0,
-        "total": 114
+        "voices": 105,
+        "total": 219
       },
       "castCharacters": [
         {
@@ -30692,8 +30692,8 @@
         "motions": 123,
         "bgm": 3,
         "se": 8,
-        "voices": 0,
-        "total": 157
+        "voices": 107,
+        "total": 264
       },
       "castCharacters": [
         {
@@ -30860,8 +30860,8 @@
         "motions": 60,
         "bgm": 2,
         "se": 5,
-        "voices": 0,
-        "total": 73
+        "voices": 117,
+        "total": 190
       },
       "castCharacters": [
         {
@@ -30938,8 +30938,8 @@
         "motions": 28,
         "bgm": 1,
         "se": 4,
-        "voices": 0,
-        "total": 38
+        "voices": 38,
+        "total": 76
       },
       "castCharacters": [
         {
@@ -31016,8 +31016,8 @@
         "motions": 96,
         "bgm": 3,
         "se": 3,
-        "voices": 0,
-        "total": 133
+        "voices": 150,
+        "total": 283
       },
       "castCharacters": [
         {
@@ -31244,8 +31244,8 @@
         "motions": 53,
         "bgm": 1,
         "se": 2,
-        "voices": 0,
-        "total": 77
+        "voices": 62,
+        "total": 139
       },
       "castCharacters": [
         {
@@ -31392,8 +31392,8 @@
         "motions": 49,
         "bgm": 1,
         "se": 3,
-        "voices": 0,
-        "total": 84
+        "voices": 59,
+        "total": 143
       },
       "castCharacters": [
         {
@@ -31550,8 +31550,8 @@
         "motions": 110,
         "bgm": 3,
         "se": 4,
-        "voices": 0,
-        "total": 134
+        "voices": 158,
+        "total": 292
       },
       "castCharacters": [
         {
@@ -31668,8 +31668,8 @@
         "motions": 116,
         "bgm": 1,
         "se": 3,
-        "voices": 0,
-        "total": 135
+        "voices": 115,
+        "total": 250
       },
       "castCharacters": [
         {
@@ -31806,8 +31806,8 @@
         "motions": 104,
         "bgm": 3,
         "se": 7,
-        "voices": 0,
-        "total": 131
+        "voices": 159,
+        "total": 290
       },
       "castCharacters": [
         {
@@ -31944,8 +31944,8 @@
         "motions": 104,
         "bgm": 4,
         "se": 4,
-        "voices": 0,
-        "total": 123
+        "voices": 119,
+        "total": 242
       },
       "castCharacters": [
         {
@@ -32052,8 +32052,8 @@
         "motions": 107,
         "bgm": 4,
         "se": 6,
-        "voices": 0,
-        "total": 131
+        "voices": 140,
+        "total": 271
       },
       "castCharacters": [
         {
@@ -32140,8 +32140,8 @@
         "motions": 100,
         "bgm": 2,
         "se": 5,
-        "voices": 0,
-        "total": 138
+        "voices": 75,
+        "total": 213
       },
       "castCharacters": [
         {
@@ -32388,8 +32388,8 @@
         "motions": 31,
         "bgm": 1,
         "se": 3,
-        "voices": 0,
-        "total": 39
+        "voices": 27,
+        "total": 66
       },
       "castCharacters": [
         {
@@ -32466,8 +32466,8 @@
         "motions": 33,
         "bgm": 1,
         "se": 3,
-        "voices": 0,
-        "total": 65
+        "voices": 20,
+        "total": 85
       },
       "castCharacters": [
         {
@@ -32694,8 +32694,8 @@
         "motions": 38,
         "bgm": 0,
         "se": 3,
-        "voices": 0,
-        "total": 53
+        "voices": 25,
+        "total": 78
       },
       "castCharacters": [
         {
@@ -32852,8 +32852,8 @@
         "motions": 79,
         "bgm": 1,
         "se": 4,
-        "voices": 0,
-        "total": 99
+        "voices": 64,
+        "total": 163
       },
       "castCharacters": [
         {
@@ -33010,8 +33010,8 @@
         "motions": 141,
         "bgm": 3,
         "se": 5,
-        "voices": 0,
-        "total": 166
+        "voices": 140,
+        "total": 306
       },
       "castCharacters": [
         {
@@ -33178,8 +33178,8 @@
         "motions": 148,
         "bgm": 3,
         "se": 6,
-        "voices": 0,
-        "total": 178
+        "voices": 150,
+        "total": 328
       },
       "castCharacters": [
         {
@@ -33356,8 +33356,8 @@
         "motions": 121,
         "bgm": 3,
         "se": 4,
-        "voices": 0,
-        "total": 144
+        "voices": 128,
+        "total": 272
       },
       "castCharacters": [
         {
@@ -33464,8 +33464,8 @@
         "motions": 109,
         "bgm": 4,
         "se": 10,
-        "voices": 0,
-        "total": 155
+        "voices": 123,
+        "total": 278
       },
       "castCharacters": [
         {
@@ -33742,8 +33742,8 @@
         "motions": 64,
         "bgm": 4,
         "se": 2,
-        "voices": 0,
-        "total": 89
+        "voices": 144,
+        "total": 233
       },
       "castCharacters": [
         {
@@ -33910,8 +33910,8 @@
         "motions": 101,
         "bgm": 4,
         "se": 3,
-        "voices": 0,
-        "total": 159
+        "voices": 118,
+        "total": 277
       },
       "castCharacters": [
         {
@@ -34258,8 +34258,8 @@
         "motions": 31,
         "bgm": 1,
         "se": 5,
-        "voices": 0,
-        "total": 65
+        "voices": 29,
+        "total": 94
       },
       "castCharacters": [
         {
@@ -34406,8 +34406,8 @@
         "motions": 71,
         "bgm": 3,
         "se": 6,
-        "voices": 0,
-        "total": 111
+        "voices": 65,
+        "total": 176
       },
       "castCharacters": [
         {
@@ -34654,8 +34654,8 @@
         "motions": 44,
         "bgm": 1,
         "se": 1,
-        "voices": 0,
-        "total": 59
+        "voices": 37,
+        "total": 96
       },
       "castCharacters": [
         {
@@ -34812,8 +34812,8 @@
         "motions": 37,
         "bgm": 1,
         "se": 0,
-        "voices": 0,
-        "total": 49
+        "voices": 28,
+        "total": 77
       },
       "castCharacters": [
         {
@@ -35806,8 +35806,8 @@
         "motions": 118,
         "bgm": 2,
         "se": 7,
-        "voices": 0,
-        "total": 149
+        "voices": 124,
+        "total": 273
       },
       "castCharacters": [
         {
@@ -35944,8 +35944,8 @@
         "motions": 108,
         "bgm": 3,
         "se": 5,
-        "voices": 0,
-        "total": 132
+        "voices": 103,
+        "total": 235
       },
       "castCharacters": [
         {
@@ -36052,8 +36052,8 @@
         "motions": 99,
         "bgm": 2,
         "se": 6,
-        "voices": 0,
-        "total": 121
+        "voices": 72,
+        "total": 193
       },
       "castCharacters": [
         {
@@ -36160,8 +36160,8 @@
         "motions": 120,
         "bgm": 3,
         "se": 6,
-        "voices": 0,
-        "total": 144
+        "voices": 85,
+        "total": 229
       },
       "castCharacters": [
         {
@@ -36238,8 +36238,8 @@
         "motions": 34,
         "bgm": 0,
         "se": 3,
-        "voices": 0,
-        "total": 46
+        "voices": 13,
+        "total": 59
       },
       "castCharacters": [
         {
@@ -36316,8 +36316,8 @@
         "motions": 162,
         "bgm": 3,
         "se": 3,
-        "voices": 0,
-        "total": 188
+        "voices": 145,
+        "total": 333
       },
       "castCharacters": [
         {
@@ -36424,8 +36424,8 @@
         "motions": 67,
         "bgm": 1,
         "se": 2,
-        "voices": 0,
-        "total": 83
+        "voices": 51,
+        "total": 134
       },
       "castCharacters": [
         {
@@ -36542,8 +36542,8 @@
         "motions": 62,
         "bgm": 3,
         "se": 2,
-        "voices": 0,
-        "total": 94
+        "voices": 71,
+        "total": 165
       },
       "castCharacters": [
         {
@@ -36680,8 +36680,8 @@
         "motions": 90,
         "bgm": 2,
         "se": 3,
-        "voices": 0,
-        "total": 110
+        "voices": 146,
+        "total": 256
       },
       "castCharacters": [
         {
@@ -36818,8 +36818,8 @@
         "motions": 40,
         "bgm": 1,
         "se": 3,
-        "voices": 0,
-        "total": 55
+        "voices": 27,
+        "total": 82
       },
       "castCharacters": [
         {
@@ -36956,8 +36956,8 @@
         "motions": 108,
         "bgm": 4,
         "se": 7,
-        "voices": 0,
-        "total": 150
+        "voices": 139,
+        "total": 289
       },
       "castCharacters": [
         {
@@ -37094,8 +37094,8 @@
         "motions": 38,
         "bgm": 1,
         "se": 1,
-        "voices": 0,
-        "total": 51
+        "voices": 19,
+        "total": 70
       },
       "castCharacters": [
         {
@@ -37232,8 +37232,8 @@
         "motions": 72,
         "bgm": 3,
         "se": 4,
-        "voices": 0,
-        "total": 95
+        "voices": 135,
+        "total": 230
       },
       "castCharacters": [
         {
@@ -37350,8 +37350,8 @@
         "motions": 107,
         "bgm": 3,
         "se": 6,
-        "voices": 0,
-        "total": 132
+        "voices": 156,
+        "total": 288
       },
       "castCharacters": [
         {
@@ -37478,8 +37478,8 @@
         "motions": 95,
         "bgm": 3,
         "se": 4,
-        "voices": 0,
-        "total": 129
+        "voices": 83,
+        "total": 212
       },
       "castCharacters": [
         {
@@ -37646,8 +37646,8 @@
         "motions": 70,
         "bgm": 1,
         "se": 1,
-        "voices": 0,
-        "total": 85
+        "voices": 63,
+        "total": 148
       },
       "castCharacters": [
         {
@@ -37774,8 +37774,8 @@
         "motions": 84,
         "bgm": 3,
         "se": 3,
-        "voices": 0,
-        "total": 102
+        "voices": 98,
+        "total": 200
       },
       "castCharacters": [
         {
@@ -37902,8 +37902,8 @@
         "motions": 68,
         "bgm": 2,
         "se": 2,
-        "voices": 0,
-        "total": 78
+        "voices": 67,
+        "total": 145
       },
       "castCharacters": [
         {
@@ -37990,8 +37990,8 @@
         "motions": 143,
         "bgm": 3,
         "se": 9,
-        "voices": 0,
-        "total": 176
+        "voices": 125,
+        "total": 301
       },
       "castCharacters": [
         {
@@ -38138,8 +38138,8 @@
         "motions": 78,
         "bgm": 1,
         "se": 4,
-        "voices": 0,
-        "total": 90
+        "voices": 61,
+        "total": 151
       },
       "castCharacters": [
         {
@@ -38226,8 +38226,8 @@
         "motions": 60,
         "bgm": 2,
         "se": 2,
-        "voices": 0,
-        "total": 75
+        "voices": 89,
+        "total": 164
       },
       "castCharacters": [
         {
@@ -38334,8 +38334,8 @@
         "motions": 50,
         "bgm": 2,
         "se": 4,
-        "voices": 0,
-        "total": 65
+        "voices": 90,
+        "total": 155
       },
       "castCharacters": [
         {
@@ -38422,8 +38422,8 @@
         "motions": 70,
         "bgm": 2,
         "se": 1,
-        "voices": 0,
-        "total": 86
+        "voices": 94,
+        "total": 180
       },
       "castCharacters": [
         {
@@ -38550,8 +38550,8 @@
         "motions": 60,
         "bgm": 1,
         "se": 0,
-        "voices": 0,
-        "total": 71
+        "voices": 67,
+        "total": 138
       },
       "castCharacters": [
         {
@@ -38678,8 +38678,8 @@
         "motions": 126,
         "bgm": 3,
         "se": 7,
-        "voices": 0,
-        "total": 160
+        "voices": 132,
+        "total": 292
       },
       "castCharacters": [
         {
@@ -38846,8 +38846,8 @@
         "motions": 74,
         "bgm": 3,
         "se": 5,
-        "voices": 0,
-        "total": 102
+        "voices": 97,
+        "total": 199
       },
       "castCharacters": [
         {
@@ -39004,8 +39004,8 @@
         "motions": 119,
         "bgm": 2,
         "se": 2,
-        "voices": 0,
-        "total": 140
+        "voices": 123,
+        "total": 263
       },
       "castCharacters": [
         {
@@ -39102,8 +39102,8 @@
         "motions": 110,
         "bgm": 2,
         "se": 7,
-        "voices": 0,
-        "total": 146
+        "voices": 85,
+        "total": 231
       },
       "castCharacters": [
         {
@@ -39220,8 +39220,8 @@
         "motions": 90,
         "bgm": 2,
         "se": 0,
-        "voices": 0,
-        "total": 108
+        "voices": 99,
+        "total": 207
       },
       "castCharacters": [
         {
@@ -39348,8 +39348,8 @@
         "motions": 83,
         "bgm": 6,
         "se": 9,
-        "voices": 0,
-        "total": 126
+        "voices": 87,
+        "total": 213
       },
       "castCharacters": [
         {
@@ -39486,8 +39486,8 @@
         "motions": 61,
         "bgm": 3,
         "se": 4,
-        "voices": 0,
-        "total": 83
+        "voices": 75,
+        "total": 158
       },
       "castCharacters": [
         {
@@ -39614,8 +39614,8 @@
         "motions": 67,
         "bgm": 3,
         "se": 3,
-        "voices": 0,
-        "total": 86
+        "voices": 88,
+        "total": 174
       },
       "castCharacters": [
         {
@@ -41180,8 +41180,8 @@
         "motions": 89,
         "bgm": 2,
         "se": 6,
-        "voices": 0,
-        "total": 109
+        "voices": 89,
+        "total": 198
       },
       "castCharacters": [
         {
@@ -41298,8 +41298,8 @@
         "motions": 92,
         "bgm": 1,
         "se": 8,
-        "voices": 0,
-        "total": 106
+        "voices": 122,
+        "total": 228
       },
       "castCharacters": [
         {
@@ -41366,8 +41366,8 @@
         "motions": 92,
         "bgm": 4,
         "se": 7,
-        "voices": 0,
-        "total": 114
+        "voices": 124,
+        "total": 238
       },
       "castCharacters": [
         {
@@ -41454,8 +41454,8 @@
         "motions": 114,
         "bgm": 3,
         "se": 2,
-        "voices": 0,
-        "total": 129
+        "voices": 117,
+        "total": 246
       },
       "castCharacters": [
         {
@@ -41562,8 +41562,8 @@
         "motions": 119,
         "bgm": 4,
         "se": 6,
-        "voices": 0,
-        "total": 145
+        "voices": 140,
+        "total": 285
       },
       "castCharacters": [
         {
@@ -41670,8 +41670,8 @@
         "motions": 89,
         "bgm": 3,
         "se": 4,
-        "voices": 0,
-        "total": 106
+        "voices": 121,
+        "total": 227
       },
       "castCharacters": [
         {
@@ -41738,8 +41738,8 @@
         "motions": 83,
         "bgm": 3,
         "se": 4,
-        "voices": 0,
-        "total": 101
+        "voices": 124,
+        "total": 225
       },
       "castCharacters": [
         {
@@ -41826,8 +41826,8 @@
         "motions": 73,
         "bgm": 2,
         "se": 9,
-        "voices": 0,
-        "total": 100
+        "voices": 127,
+        "total": 227
       },
       "castCharacters": [
         {
@@ -41924,8 +41924,8 @@
         "motions": 90,
         "bgm": 3,
         "se": 5,
-        "voices": 0,
-        "total": 117
+        "voices": 128,
+        "total": 245
       },
       "castCharacters": [
         {
@@ -42062,8 +42062,8 @@
         "motions": 118,
         "bgm": 2,
         "se": 4,
-        "voices": 0,
-        "total": 137
+        "voices": 140,
+        "total": 277
       },
       "castCharacters": [
         {
@@ -42160,8 +42160,8 @@
         "motions": 156,
         "bgm": 3,
         "se": 6,
-        "voices": 0,
-        "total": 182
+        "voices": 159,
+        "total": 341
       },
       "castCharacters": [
         {
@@ -42338,8 +42338,8 @@
         "motions": 95,
         "bgm": 1,
         "se": 5,
-        "voices": 0,
-        "total": 113
+        "voices": 129,
+        "total": 242
       },
       "castCharacters": [
         {
@@ -42456,8 +42456,8 @@
         "motions": 79,
         "bgm": 2,
         "se": 8,
-        "voices": 0,
-        "total": 101
+        "voices": 130,
+        "total": 231
       },
       "castCharacters": [
         {
@@ -42564,8 +42564,8 @@
         "motions": 100,
         "bgm": 4,
         "se": 4,
-        "voices": 0,
-        "total": 124
+        "voices": 97,
+        "total": 221
       },
       "castCharacters": [
         {
@@ -42712,8 +42712,8 @@
         "motions": 72,
         "bgm": 3,
         "se": 6,
-        "voices": 0,
-        "total": 99
+        "voices": 136,
+        "total": 235
       },
       "castCharacters": [
         {
@@ -42821,8 +42821,8 @@
         "motions": 7,
         "bgm": 2,
         "se": 3,
-        "voices": 0,
-        "total": 29
+        "voices": 159,
+        "total": 188
       },
       "castCharacters": [
         {
@@ -42919,8 +42919,8 @@
         "motions": 46,
         "bgm": 3,
         "se": 2,
-        "voices": 0,
-        "total": 61
+        "voices": 78,
+        "total": 139
       },
       "castCharacters": [
         {
@@ -42987,8 +42987,8 @@
         "motions": 38,
         "bgm": 1,
         "se": 0,
-        "voices": 0,
-        "total": 48
+        "voices": 39,
+        "total": 87
       },
       "castCharacters": [
         {
@@ -43115,8 +43115,8 @@
         "motions": 56,
         "bgm": 1,
         "se": 3,
-        "voices": 0,
-        "total": 75
+        "voices": 100,
+        "total": 175
       },
       "castCharacters": [
         {
@@ -43253,8 +43253,8 @@
         "motions": 102,
         "bgm": 3,
         "se": 2,
-        "voices": 0,
-        "total": 122
+        "voices": 98,
+        "total": 220
       },
       "castCharacters": [
         {
@@ -43381,8 +43381,8 @@
         "motions": 55,
         "bgm": 1,
         "se": 1,
-        "voices": 0,
-        "total": 75
+        "voices": 83,
+        "total": 158
       },
       "castCharacters": [
         {
@@ -43519,8 +43519,8 @@
         "motions": 70,
         "bgm": 2,
         "se": 4,
-        "voices": 0,
-        "total": 89
+        "voices": 129,
+        "total": 218
       },
       "castCharacters": [
         {
@@ -43627,8 +43627,8 @@
         "motions": 113,
         "bgm": 4,
         "se": 8,
-        "voices": 0,
-        "total": 146
+        "voices": 123,
+        "total": 269
       },
       "castCharacters": [
         {
@@ -43765,8 +43765,8 @@
         "motions": 107,
         "bgm": 2,
         "se": 1,
-        "voices": 0,
-        "total": 122
+        "voices": 85,
+        "total": 207
       },
       "castCharacters": [
         {
@@ -43923,8 +43923,8 @@
         "motions": 42,
         "bgm": 2,
         "se": 3,
-        "voices": 0,
-        "total": 55
+        "voices": 138,
+        "total": 193
       },
       "castCharacters": [
         {
@@ -44001,8 +44001,8 @@
         "motions": 48,
         "bgm": 2,
         "se": 5,
-        "voices": 0,
-        "total": 78
+        "voices": 70,
+        "total": 148
       },
       "castCharacters": [
         {
@@ -44179,8 +44179,8 @@
         "motions": 123,
         "bgm": 2,
         "se": 1,
-        "voices": 0,
-        "total": 135
+        "voices": 142,
+        "total": 277
       },
       "castCharacters": [
         {
@@ -44307,8 +44307,8 @@
         "motions": 71,
         "bgm": 3,
         "se": 2,
-        "voices": 0,
-        "total": 93
+        "voices": 77,
+        "total": 170
       },
       "castCharacters": [
         {
@@ -44435,8 +44435,8 @@
         "motions": 129,
         "bgm": 5,
         "se": 8,
-        "voices": 0,
-        "total": 171
+        "voices": 257,
+        "total": 428
       },
       "castCharacters": [
         {
@@ -44563,8 +44563,8 @@
         "motions": 117,
         "bgm": 3,
         "se": 1,
-        "voices": 0,
-        "total": 136
+        "voices": 152,
+        "total": 288
       },
       "castCharacters": [
         {
@@ -44691,8 +44691,8 @@
         "motions": 135,
         "bgm": 3,
         "se": 8,
-        "voices": 0,
-        "total": 173
+        "voices": 143,
+        "total": 316
       },
       "castCharacters": [
         {
@@ -44859,8 +44859,8 @@
         "motions": 94,
         "bgm": 4,
         "se": 7,
-        "voices": 0,
-        "total": 136
+        "voices": 125,
+        "total": 261
       },
       "castCharacters": [
         {
@@ -45007,8 +45007,8 @@
         "motions": 73,
         "bgm": 3,
         "se": 6,
-        "voices": 0,
-        "total": 96
+        "voices": 96,
+        "total": 192
       },
       "castCharacters": [
         {
@@ -45115,8 +45115,8 @@
         "motions": 93,
         "bgm": 2,
         "se": 9,
-        "voices": 0,
-        "total": 112
+        "voices": 123,
+        "total": 235
       },
       "castCharacters": [
         {
@@ -45203,8 +45203,8 @@
         "motions": 93,
         "bgm": 2,
         "se": 4,
-        "voices": 0,
-        "total": 117
+        "voices": 121,
+        "total": 238
       },
       "castCharacters": [
         {
@@ -45331,8 +45331,8 @@
         "motions": 101,
         "bgm": 3,
         "se": 11,
-        "voices": 0,
-        "total": 132
+        "voices": 163,
+        "total": 295
       },
       "castCharacters": [
         {
@@ -45489,8 +45489,8 @@
         "motions": 43,
         "bgm": 1,
         "se": 0,
-        "voices": 0,
-        "total": 55
+        "voices": 38,
+        "total": 93
       },
       "castCharacters": [
         {
@@ -45617,8 +45617,8 @@
         "motions": 75,
         "bgm": 3,
         "se": 3,
-        "voices": 0,
-        "total": 98
+        "voices": 65,
+        "total": 163
       },
       "castCharacters": [
         {
@@ -47045,8 +47045,8 @@
         "motions": 122,
         "bgm": 2,
         "se": 8,
-        "voices": 0,
-        "total": 161
+        "voices": 132,
+        "total": 293
       },
       "castCharacters": [
         {
@@ -47233,8 +47233,8 @@
         "motions": 105,
         "bgm": 4,
         "se": 3,
-        "voices": 0,
-        "total": 126
+        "voices": 123,
+        "total": 249
       },
       "castCharacters": [
         {
@@ -47391,8 +47391,8 @@
         "motions": 81,
         "bgm": 3,
         "se": 7,
-        "voices": 0,
-        "total": 100
+        "voices": 95,
+        "total": 195
       },
       "castCharacters": [
         {
@@ -47499,8 +47499,8 @@
         "motions": 64,
         "bgm": 3,
         "se": 4,
-        "voices": 0,
-        "total": 85
+        "voices": 128,
+        "total": 213
       },
       "castCharacters": [
         {
@@ -47627,8 +47627,8 @@
         "motions": 93,
         "bgm": 5,
         "se": 3,
-        "voices": 0,
-        "total": 117
+        "voices": 156,
+        "total": 273
       },
       "castCharacters": [
         {
@@ -47785,8 +47785,8 @@
         "motions": 97,
         "bgm": 5,
         "se": 4,
-        "voices": 0,
-        "total": 134
+        "voices": 137,
+        "total": 271
       },
       "castCharacters": [
         {
@@ -47953,8 +47953,8 @@
         "motions": 66,
         "bgm": 4,
         "se": 2,
-        "voices": 0,
-        "total": 95
+        "voices": 107,
+        "total": 202
       },
       "castCharacters": [
         {
@@ -48081,8 +48081,8 @@
         "motions": 45,
         "bgm": 1,
         "se": 1,
-        "voices": 0,
-        "total": 55
+        "voices": 95,
+        "total": 150
       },
       "castCharacters": [
         {
@@ -48179,8 +48179,8 @@
         "motions": 71,
         "bgm": 4,
         "se": 3,
-        "voices": 0,
-        "total": 86
+        "voices": 116,
+        "total": 202
       },
       "castCharacters": [
         {
@@ -48247,8 +48247,8 @@
         "motions": 52,
         "bgm": 1,
         "se": 3,
-        "voices": 0,
-        "total": 65
+        "voices": 56,
+        "total": 121
       },
       "castCharacters": [
         {
@@ -48375,8 +48375,8 @@
         "motions": 61,
         "bgm": 1,
         "se": 2,
-        "voices": 0,
-        "total": 80
+        "voices": 70,
+        "total": 150
       },
       "castCharacters": [
         {
@@ -48513,8 +48513,8 @@
         "motions": 60,
         "bgm": 2,
         "se": 1,
-        "voices": 0,
-        "total": 78
+        "voices": 84,
+        "total": 162
       },
       "castCharacters": [
         {
@@ -48651,8 +48651,8 @@
         "motions": 95,
         "bgm": 4,
         "se": 5,
-        "voices": 0,
-        "total": 124
+        "voices": 90,
+        "total": 214
       },
       "castCharacters": [
         {
@@ -48759,8 +48759,8 @@
         "motions": 104,
         "bgm": 2,
         "se": 3,
-        "voices": 0,
-        "total": 117
+        "voices": 123,
+        "total": 240
       },
       "castCharacters": [
         {
@@ -48857,8 +48857,8 @@
         "motions": 90,
         "bgm": 4,
         "se": 3,
-        "voices": 0,
-        "total": 120
+        "voices": 129,
+        "total": 249
       },
       "castCharacters": [
         {
@@ -48985,8 +48985,8 @@
         "motions": 105,
         "bgm": 4,
         "se": 3,
-        "voices": 0,
-        "total": 123
+        "voices": 164,
+        "total": 287
       },
       "castCharacters": [
         {
@@ -49113,8 +49113,8 @@
         "motions": 68,
         "bgm": 4,
         "se": 4,
-        "voices": 0,
-        "total": 92
+        "voices": 55,
+        "total": 147
       },
       "castCharacters": [
         {
@@ -49211,8 +49211,8 @@
         "motions": 79,
         "bgm": 3,
         "se": 5,
-        "voices": 0,
-        "total": 103
+        "voices": 100,
+        "total": 203
       },
       "castCharacters": [
         {
@@ -49289,8 +49289,8 @@
         "motions": 95,
         "bgm": 5,
         "se": 10,
-        "voices": 0,
-        "total": 126
+        "voices": 149,
+        "total": 275
       },
       "castCharacters": [
         {
@@ -49397,8 +49397,8 @@
         "motions": 85,
         "bgm": 7,
         "se": 5,
-        "voices": 0,
-        "total": 137
+        "voices": 149,
+        "total": 286
       },
       "castCharacters": [
         {
@@ -49655,8 +49655,8 @@
         "motions": 55,
         "bgm": 3,
         "se": 2,
-        "voices": 0,
-        "total": 70
+        "voices": 76,
+        "total": 146
       },
       "castCharacters": [
         {
@@ -49743,8 +49743,8 @@
         "motions": 105,
         "bgm": 3,
         "se": 4,
-        "voices": 0,
-        "total": 129
+        "voices": 124,
+        "total": 253
       },
       "castCharacters": [
         {
@@ -49881,8 +49881,8 @@
         "motions": 65,
         "bgm": 3,
         "se": 5,
-        "voices": 0,
-        "total": 95
+        "voices": 98,
+        "total": 193
       },
       "castCharacters": [
         {
@@ -50029,8 +50029,8 @@
         "motions": 80,
         "bgm": 5,
         "se": 3,
-        "voices": 0,
-        "total": 97
+        "voices": 120,
+        "total": 217
       },
       "castCharacters": [
         {
@@ -50117,8 +50117,8 @@
         "motions": 69,
         "bgm": 3,
         "se": 4,
-        "voices": 0,
-        "total": 86
+        "voices": 78,
+        "total": 164
       },
       "castCharacters": [
         {
@@ -50205,8 +50205,8 @@
         "motions": 65,
         "bgm": 3,
         "se": 1,
-        "voices": 0,
-        "total": 84
+        "voices": 83,
+        "total": 167
       },
       "castCharacters": [
         {
@@ -50333,8 +50333,8 @@
         "motions": 82,
         "bgm": 2,
         "se": 2,
-        "voices": 0,
-        "total": 100
+        "voices": 111,
+        "total": 211
       },
       "castCharacters": [
         {
@@ -50461,8 +50461,8 @@
         "motions": 65,
         "bgm": 4,
         "se": 3,
-        "voices": 0,
-        "total": 103
+        "voices": 113,
+        "total": 216
       },
       "castCharacters": [
         {
@@ -50619,8 +50619,8 @@
         "motions": 98,
         "bgm": 4,
         "se": 6,
-        "voices": 0,
-        "total": 131
+        "voices": 126,
+        "total": 257
       },
       "castCharacters": [
         {
@@ -50757,8 +50757,8 @@
         "motions": 57,
         "bgm": 3,
         "se": 2,
-        "voices": 0,
-        "total": 78
+        "voices": 111,
+        "total": 189
       },
       "castCharacters": [
         {
@@ -50925,8 +50925,8 @@
         "motions": 56,
         "bgm": 2,
         "se": 2,
-        "voices": 0,
-        "total": 72
+        "voices": 49,
+        "total": 121
       },
       "castCharacters": [
         {
@@ -51053,8 +51053,8 @@
         "motions": 47,
         "bgm": 2,
         "se": 0,
-        "voices": 0,
-        "total": 66
+        "voices": 54,
+        "total": 120
       },
       "castCharacters": [
         {
@@ -51181,8 +51181,8 @@
         "motions": 55,
         "bgm": 2,
         "se": 2,
-        "voices": 0,
-        "total": 77
+        "voices": 90,
+        "total": 167
       },
       "castCharacters": [
         {
@@ -52872,8 +52872,8 @@
         "motions": 104,
         "bgm": 8,
         "se": 3,
-        "voices": 0,
-        "total": 128
+        "voices": 133,
+        "total": 261
       },
       "castCharacters": [
         {
@@ -52950,8 +52950,8 @@
         "motions": 81,
         "bgm": 2,
         "se": 0,
-        "voices": 0,
-        "total": 106
+        "voices": 114,
+        "total": 220
       },
       "castCharacters": [
         {
@@ -53078,8 +53078,8 @@
         "motions": 17,
         "bgm": 1,
         "se": 1,
-        "voices": 0,
-        "total": 34
+        "voices": 7,
+        "total": 41
       },
       "castCharacters": [
         {
@@ -53206,8 +53206,8 @@
         "motions": 112,
         "bgm": 4,
         "se": 7,
-        "voices": 0,
-        "total": 137
+        "voices": 139,
+        "total": 276
       },
       "castCharacters": [
         {
@@ -53304,8 +53304,8 @@
         "motions": 97,
         "bgm": 4,
         "se": 3,
-        "voices": 0,
-        "total": 116
+        "voices": 96,
+        "total": 212
       },
       "castCharacters": [
         {
@@ -53402,8 +53402,8 @@
         "motions": 61,
         "bgm": 2,
         "se": 2,
-        "voices": 0,
-        "total": 77
+        "voices": 55,
+        "total": 132
       },
       "castCharacters": [
         {
