@@ -343,9 +343,12 @@ export class LiveStage {
     }
     const views = this.layout();
     const bloom = this.bloom && this.bloomSupported && !!this.venue?.visible;
+    // free the HDR targets (hundreds of MB at 4K) while unused, and the back view's without split
+    for (let i = bloom ? views.length : 0; i < this.bloomViews.length; i++) this.bloomViews[i]?.dispose();
+    this.bloomViews.length = bloom ? Math.min(this.bloomViews.length, views.length) : 0;
     const draw = (cam: THREE.Camera, i: number, v: (typeof views)[number]) => {
       if (!bloom) return this.renderer.render(this.scene, cam);
-      this.bloomViews[i] ??= new InspixBloom(Math.min(4, this.renderer.capabilities.maxSamples));
+      this.bloomViews[i] ??= new InspixBloom(InspixBloom.samples(this.renderer));
       this.bloomViews[i].render(this.renderer, this.scene, cam, v.w, v.h);
     };
     this.renderer.setScissorTest(this.split);

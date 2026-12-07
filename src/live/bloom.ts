@@ -21,6 +21,7 @@
  * only colours above 1 bloom, so a frame with nothing brighter than white is drawn unchanged.
  */
 import * as THREE from "three";
+import { FullScreenQuad } from "three/examples/jsm/postprocessing/Pass.js";
 
 /** InspixBloomVolume as the venue's GlobalVolumeProfile2504 sets it (lowResolution off: the default). */
 export const VENUE_BLOOM = { iteration: 4, threshold: 1, intensity: 1.5, tempTexRes: 0.75 };
@@ -98,9 +99,7 @@ export class InspixBloom {
   private prefilter = pass(PREFILTER, { uThreshold: { value: VENUE_BLOOM.threshold } });
   private downsample = pass(DOWNSAMPLE, {});
   private combine = pass(COMBINE, { tSource: { value: null }, uIntensity: { value: VENUE_BLOOM.intensity } });
-  private quad: THREE.Mesh;
-  private quadScene = new THREE.Scene();
-  private quadCamera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
+  private quad = new FullScreenQuad(this.combine);
   private width = 0;
   private height = 0;
 
@@ -111,24 +110,32 @@ export class InspixBloom {
       samples,
       depthBuffer: true,
       stencilBuffer: true,
+      // only the colour is read after the scene pass
+      resolveDepthBuffer: false,
+      resolveStencilBuffer: false,
     });
     // three encodes built-in materials to renderer.outputColorSpace only on the canvas (and XR
     // targets, which take the target texture's colour space); into any other target they write
     // linear values. The flag makes them write the same sRGB-encoded (= the game's gamma-space)
     // values as on the canvas, while the shader materials that already write gamma-space values
     // (stageLighting.ts) are unaffected. Half float has no sRGB format, so nothing decodes on read.
+    // (three marks the flag "TODO remove"; if an upgrade drops it, built-in materials turn linear here)
     (this.source as unknown as { isXRRenderTarget: boolean }).isXRRenderTarget = true;
-    const tri = new THREE.BufferGeometry();
-    tri.setAttribute("position", new THREE.Float32BufferAttribute([-1, -1, 0, 3, -1, 0, -1, 3, 0], 3));
-    tri.setAttribute("uv", new THREE.Float32BufferAttribute([0, 0, 2, 0, 0, 2], 2));
-    this.quad = new THREE.Mesh(tri, this.combine);
-    this.quad.frustumCulled = false;
-    this.quadScene.add(this.quad);
   }
 
   /** WebGL2 can render to half float only with EXT_color_buffer_float (or the half float one). */
   static supported(renderer: THREE.WebGLRenderer): boolean {
     return renderer.capabilities.isWebGL2 && (renderer.extensions.has("EXT_color_buffer_float") || renderer.extensions.has("EXT_color_buffer_half_float"));
+  }
+
+  /**
+   * MSAA samples for the half-float target, up to the canvas's 4: GL_MAX_SAMPLES covers every
+   * format, but some drivers allow fewer (or none) for RGBA16F, and asking for more fails.
+   */
+  static samples(renderer: THREE.WebGLRenderer): number {
+    const gl = renderer.getContext() as WebGL2RenderingContext;
+    const counts = gl.getInternalformatParameter(gl.RENDERBUFFER, gl.RGBA16F, gl.SAMPLES) as Int32Array | null;
+    return Math.min(4, counts?.length ? Math.max(...counts) : 0);
   }
 
   /** Targets for a view of w × h device pixels: the camera image and the game's downsample chain. */
@@ -161,8 +168,8 @@ export class InspixBloom {
    */
   render(renderer: THREE.WebGLRenderer, scene: THREE.Scene, camera: THREE.Camera, viewW: number, viewH: number) {
     const pr = renderer.getPixelRatio();
-    // the canvas viewport three sets for the view: CSS size × pixel ratio, rounded
-    this.setSize(Math.max(1, Math.round(viewW * pr)), Math.max(1, Math.round(viewH * pr)));
+    // the canvas viewport three sets for the view: CSS size × pixel ratio, floored (setViewport)
+    this.setSize(Math.max(1, Math.floor(viewW * pr)), Math.max(1, Math.floor(viewH * pr)));
     const canvasTarget = renderer.getRenderTarget();
     renderer.setRenderTarget(this.source);
     renderer.render(scene, camera);
@@ -177,7 +184,7 @@ export class InspixBloom {
       (mat.uniforms.uTexel.value as THREE.Vector2).set(1 / sw, 1 / sh);
       this.quad.material = mat;
       renderer.setRenderTarget(m);
-      renderer.render(this.quadScene, this.quadCamera);
+      this.quad.render(renderer);
       src = m.texture;
       sw = m.width;
       sh = m.height;
@@ -189,7 +196,7 @@ export class InspixBloom {
     (c.uniforms.uTexel.value as THREE.Vector2).set(1 / sw, 1 / sh);
     this.quad.material = c;
     renderer.setRenderTarget(canvasTarget);
-    renderer.render(this.quadScene, this.quadCamera);
+    this.quad.render(renderer);
     renderer.autoClear = autoClear;
   }
 
@@ -197,6 +204,6 @@ export class InspixBloom {
     this.source.dispose();
     for (const m of this.mips) m.dispose();
     for (const m of [this.prefilter, this.downsample, this.combine]) m.dispose();
-    this.quad.geometry.dispose();
+    this.quad.dispose();
   }
 }
