@@ -49,12 +49,14 @@ type Settings = {
   minimap: boolean;
   /** Spin/walk markers: timeline ticks, early cues and floor arrows (moves.ts). */
   moves: boolean;
+  /** The venue model (index.stage) instead of the placeholder floor; off by default (~26 MB). */
+  stage: boolean;
 };
 const DEFAULTS: Settings = {
   rate: 1, mirror: false, offsetMs: 0, hidden: [], skeleton: false, volume: 1, muted: false,
   othersOpacity: 1, plain: false, fanFacing: false, loopGap: 0, segments: [],
   split: false, minimap: true,
-  moves: true,
+  moves: true, stage: false,
 };
 
 export default function LiveViewer() {
@@ -75,6 +77,8 @@ export default function LiveViewer() {
   const [time, setTime] = useState(0);
   const [buffering, setBuffering] = useState(false);
   const [models, setModels] = useState({ loaded: 0, total: 0, missing: 0 });
+  const [loadingStageModels, setLoadingStageModels] = useState<string[]>([]);
+  const [loadingVenue, setLoadingVenue] = useState(false);
   const [onStage, setOnStage] = useState<Set<number>>(new Set());
   const [loopA, setLoopA] = useState<number | null>(null);
   const [loopB, setLoopB] = useState<number | null>(null);
@@ -90,7 +94,7 @@ export default function LiveViewer() {
     }
   });
   const { rate, mirror, offsetMs, hidden, skeleton, volume, muted, othersOpacity, plain, fanFacing, loopGap, segments } = settings;
-  const { split, minimap } = settings;
+  const { split, minimap, stage: showStage } = settings;
   /** Wall-clock time (performance.now) when a paused loop repeat resumes, during a loop gap. */
   const resumeAtRef = useRef<number | null>(null);
   const [gapLeft, setGapLeft] = useState<number | null>(null);
@@ -145,7 +149,6 @@ export default function LiveViewer() {
     const stage = new LiveStage(containerRef.current, store, index, ASSET_BASE, base);
     stageRef.current = stage;
     (window as unknown as { __liveStage?: LiveStage }).__liveStage = stage; // for debugging in devtools
-    stage.preload();
     const onResize = () => stage.resize();
     window.addEventListener("resize", onResize);
     const ro = new ResizeObserver(onResize);
@@ -158,7 +161,9 @@ export default function LiveViewer() {
     if (audioRef.current && !clockRef.current) clockRef.current = new PlaybackClock(audioRef.current);
     if (clockRef.current) clockRef.current.time = t0;
     setTime(t0);
+    setBuffering(!store.isReady(t0));
     store.prefetch(t0);
+    stage.preload(t0);
 
     return () => {
       window.removeEventListener("resize", onResize);
@@ -199,6 +204,11 @@ export default function LiveViewer() {
           setSilent(clock.silentReason);
           setBuffering(!storeRef.current?.isReady(t));
           setModels(stage.loadedModels());
+          const pending = stage.pendingStageModels(t);
+          setLoadingStageModels((prev) =>
+            prev.length === pending.length && prev.every((n, i) => n === pending[i]) ? prev : pending,
+          );
+          setLoadingVenue(stage.stageLoading);
           const staged = stage.onStageMembers();
           setOnStage((prev) => (prev.size === staged.size && [...staged].every((c) => prev.has(c)) ? prev : staged));
         }
@@ -237,6 +247,10 @@ export default function LiveViewer() {
     stage.split = split;
     stage.mirror = mirror;
   }, [split, mirror, index]);
+
+  useEffect(() => {
+    stageRef.current?.setStage(showStage);
+  }, [showStage, index]);
 
   const seek = useCallback(
     (t: number) => {
@@ -373,6 +387,7 @@ export default function LiveViewer() {
       else if (k === "f") setFollowMember(null);
       else if (k === "v" && follow !== null) startFanCam(fanCam ? null : follow);
       else if (k === "w") update({ moves: !moves });
+      else if (k === "t" && index?.stage) update({ stage: !showStage });
       else handled = false;
       if (handled) e.preventDefault();
     };
@@ -414,6 +429,27 @@ export default function LiveViewer() {
       <div className="flex min-h-0 flex-1">
         <div className="relative min-w-0 flex-1 bg-black">
           <div ref={containerRef} className="absolute inset-0" />
+          {(!index || buffering) && (
+            <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
+              <div className="flex items-center gap-2.5 rounded-full border border-slate-700/80 bg-slate-950/85 px-4 py-2 text-xs text-slate-200 shadow-lg backdrop-blur-sm">
+                <span className="h-3.5 w-3.5 animate-spin rounded-full border-2 border-amber-400 border-t-transparent" />
+                <span>{!index ? "Loading live…" : "Loading motion…"}</span>
+              </div>
+            </div>
+          )}
+          {index && !buffering && (loadingStageModels.length > 0 || loadingVenue) && (
+            <div className="pointer-events-none absolute left-1/2 top-3 -translate-x-1/2">
+              <div className="flex items-center gap-2 rounded-full border border-slate-700/80 bg-slate-950/85 px-3 py-1 text-xs text-slate-200 shadow-lg backdrop-blur-sm">
+                <span className="h-3 w-3 animate-spin rounded-full border-2 border-amber-400 border-t-transparent" />
+                <span>
+                  {[loadingVenue && "Loading stage", loadingStageModels.length > 0 && `Loading 3D models · ${loadingStageModels.join(", ")}`]
+                    .filter(Boolean)
+                    .join(" · ")}
+                  …
+                </span>
+              </div>
+            </div>
+          )}
           {split && (
             <>
               <div className="pointer-events-none absolute inset-y-0 left-1/2 w-px bg-slate-700/80" />
@@ -544,6 +580,12 @@ export default function LiveViewer() {
               <input type="checkbox" checked={minimap} onChange={(e) => update({ minimap: e.target.checked })} className="accent-amber-500" />
               Formation minimap (N)
             </label>
+            {index?.stage && (
+              <label className="flex items-center gap-2" title="The venue as exported from the game, with its baked lighting (no light show yet); a ~26 MB download the first time (T)">
+                <input type="checkbox" checked={showStage} onChange={(e) => update({ stage: e.target.checked })} className="accent-amber-500" />
+                3D stage (T)
+              </label>
+            )}
             <label className="flex items-center gap-2" title="Spin and walk markers on the timeline, plus a cue and a floor arrow shortly before each of the followed member's moves (W)">
               <input type="checkbox" checked={moves} onChange={(e) => update({ moves: e.target.checked })} className="accent-amber-500" />
               Spin &amp; walk cues
@@ -608,7 +650,7 @@ export default function LiveViewer() {
             <div><kbd>Space</kbd> play · <kbd>,</kbd>/<kbd>.</kbd> frame · <kbd>←</kbd>/<kbd>→</kbd> ±1s</div>
             <div><kbd>[</kbd>/<kbd>]</kbd> speed · <kbd>A</kbd>/<kbd>B</kbd>/<kbd>L</kbd>/<kbd>C</kbd> loop · <kbd>S</kbd> save loop</div>
             <div><kbd>M</kbd> mirror · <kbd>K</kbd> skeleton · <kbd>P</kbd> plain · <kbd>N</kbd> minimap · <kbd>1</kbd>–<kbd>5</kbd> cameras · <kbd>F</kbd> unfollow · <kbd>V</kbd> fan cam · <kbd>D</kbd> split</div>
-            <div><kbd>W</kbd> spin &amp; walk cues</div>
+            <div><kbd>W</kbd> spin &amp; walk cues · <kbd>T</kbd> 3D stage</div>
             <div>Drag to orbit, right-drag to pan, wheel to zoom.</div>
             <label className="mt-2 flex items-center gap-2">
               Audio sync
@@ -738,7 +780,7 @@ export default function LiveViewer() {
       <audio
         ref={audioRef}
         src={`${base}/audio.m4a`}
-        preload="auto"
+        preload="metadata"
       />
     </div>
   );

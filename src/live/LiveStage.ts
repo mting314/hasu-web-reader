@@ -7,7 +7,7 @@
  * isn't available is drawn as a skeleton; the skeleton overlay can also be shown on top of models.
  */
 import * as THREE from "three";
-import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
+import { GLTFLoader, type GLTF } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { HumanoidSolver, toGltfQ, toGltfT, type AvatarJson, type Pose, type Vec3 } from "./humanoid";
 import { ChunkStore, MUSCLE_COUNT, type LiveIndex } from "./motion";
@@ -27,6 +27,7 @@ interface Rig {
   costume: string;
   solver: HumanoidSolver;
   model: THREE.Object3D | null;
+  loading: boolean;
   nodes: (THREE.Object3D | null)[];
   /**
    * The face model has its own spine/neck/head bones under the body's upper chest; in the game
@@ -100,6 +101,8 @@ interface Member {
   onStage: boolean;
   rigs: Map<string, Promise<Rig | null>>;
   ready: Map<string, Rig>;
+  /** Costumes whose avatar couldn't be loaded (drawn as nothing, not waited for). */
+  failed: Set<string>;
   active: Rig | null;
   skeleton: THREE.LineSegments;
   hips: THREE.Vector3;
@@ -156,6 +159,14 @@ export class LiveStage {
   private aheadRoot: Vec3 = [0, 0, 0];
   private gradient: THREE.DataTexture;
   private centre: Vec3;
+  /** Placeholder floor and grid, hidden while the venue model is shown. */
+  private floor: THREE.Mesh;
+  private grid: THREE.GridHelper;
+  /** The venue model (index.stage), downloaded on first show. */
+  private venue: THREE.Object3D | null = null;
+  private venueRequested = false;
+  private venueSettled = false;
+  private showStage = false;
   private disposed = false;
   private lastFrame = performance.now();
   /**
@@ -195,13 +206,13 @@ export class LiveStage {
     const sun = new THREE.DirectionalLight("#ffffff", 1.6);
     sun.position.set(3, 8, 6);
     this.scene.add(sun);
-    const floor = new THREE.Mesh(new THREE.CircleGeometry(14, 64), new THREE.MeshBasicMaterial({ color: "#1b2030" }));
-    floor.rotation.x = -Math.PI / 2;
-    this.scene.add(floor);
-    const grid = new THREE.GridHelper(28, 28, "#3a4258", "#262c3c");
-    (grid.material as THREE.Material).transparent = true;
-    (grid.material as THREE.Material).opacity = 0.6;
-    this.scene.add(grid);
+    this.floor = new THREE.Mesh(new THREE.CircleGeometry(14, 64), new THREE.MeshBasicMaterial({ color: "#1b2030" }));
+    this.floor.rotation.x = -Math.PI / 2;
+    this.scene.add(this.floor);
+    this.grid = new THREE.GridHelper(28, 28, "#3a4258", "#262c3c");
+    (this.grid.material as THREE.Material).transparent = true;
+    (this.grid.material as THREE.Material).opacity = 0.6;
+    this.scene.add(this.grid);
 
     const g = new Uint8Array([90, 90, 90, 255, 255, 255, 255, 255]);
     this.gradient = new THREE.DataTexture(g, 2, 1, THREE.RGBAFormat);
@@ -219,7 +230,7 @@ export class LiveStage {
       this.scene.add(skeleton);
       this.members.set(m.characterId, {
         cid: m.characterId, name: m.name, costumes: m.costumes, offsets: m.offsets ?? [],
-        visibility: m.visibility ?? [], onStage: true, rigs: new Map(), ready: new Map(),
+        visibility: m.visibility ?? [], onStage: true, rigs: new Map(), ready: new Map(), failed: new Set(),
         active: null, skeleton, hips: new THREE.Vector3(), facing: new THREE.Vector3(0, 0, 1),
         visible: true, present: false, drawnAlpha: 0,
       });
@@ -423,38 +434,59 @@ export class LiveStage {
           return r.json();
         });
         const solver = new HumanoidSolver(av);
-        let model: THREE.Object3D | null = null;
-        let looks: LookMesh[] = [];
-        try {
-          const gltf = await this.loader.loadAsync(`${dir}/${costume}.glb`);
-          model = gltf.scene;
-          looks = this.toonify(model, MEMBER_COLORS[m.cid] ?? "#ffffff");
-        } catch {
-          model = null; // no exported costume yet: skeleton only
+        // Publish a skeleton-capable rig as soon as the tiny avatar JSON arrives so on-stage
+        // performers appear immediately as skeletons while their multi-MB GLB streams in.
+        const rig: Rig = {
+          costume,
+          solver,
+          model: null,
+          loading: true,
+          nodes: av.nodes.map(() => null),
+          faceFollow: [],
+          face: null,
+          sub: { move: [], rotate: [] },
+          subRest: { move: [], rotate: [] },
+          looks: [],
+          lookKey: "",
+        };
+        m.ready.set(costume, rig);
+
+        const [gltf, fj] = await Promise.all([
+          this.loader.loadAsync(`${dir}/${costume}.glb`).catch(() => null),
+          fetch(`${this.assetBase}/face/${costume}_face.json`)
+            .then((r) => (r.ok ? (r.json() as Promise<FaceJson>) : null))
+            .catch(() => null),
+        ]);
+        if (this.disposed) {
+          rig.loading = false;
+          return rig;
         }
-        const nodes = av.nodes.map((n) => model?.getObjectByName(THREE.PropertyBinding.sanitizeNodeName(n.name)) ?? null);
-        if (model) reattachFace(model, av.nodes[av.hips].name);
-        const faceFollow = model ? faceFollowPairs(model, av.nodes[av.hips].name) : [];
-        let face: FaceRig | null = null;
+        const model = gltf?.scene ?? null;
         if (model) {
+          const looks = this.toonify(model, MEMBER_COLORS[m.cid] ?? "#ffffff");
+          reattachFace(model, av.nodes[av.hips].name);
+          const faceFollow = faceFollowPairs(model, av.nodes[av.hips].name);
           model.visible = false;
           this.scene.add(model);
-          const fj: FaceJson | null = await fetch(`${this.assetBase}/face/${costume}_face.json`)
-            .then((r) => (r.ok ? r.json() : null))
-            .catch(() => null);
-          if (fj) face = new FaceRig(fj, model);
+          const byName = (n: string) => model.getObjectByName(THREE.PropertyBinding.sanitizeNodeName(n)) ?? null;
+          const sub = { move: (av.subBones?.move ?? []).map(byName), rotate: (av.subBones?.rotate ?? []).map(byName) };
+          rig.nodes = av.nodes.map((n) => byName(n.name));
+          rig.faceFollow = faceFollow;
+          rig.face = fj ? new FaceRig(fj, model) : null;
+          rig.sub = sub;
+          rig.subRest = {
+            move: sub.move.map((n) => n?.position.clone() ?? null),
+            rotate: sub.rotate.map((n) => n?.quaternion.clone() ?? null),
+          };
+          rig.looks = looks;
+          rig.lookKey = "";
+          rig.model = model;
         }
-        const byName = (n: string) => model?.getObjectByName(THREE.PropertyBinding.sanitizeNodeName(n)) ?? null;
-        const sub = { move: (av.subBones?.move ?? []).map(byName), rotate: (av.subBones?.rotate ?? []).map(byName) };
-        const subRest = {
-          move: sub.move.map((n) => n?.position.clone() ?? null),
-          rotate: sub.rotate.map((n) => n?.quaternion.clone() ?? null),
-        };
-        const rig: Rig = { costume, solver, model, nodes, faceFollow, face, sub, subRest, looks, lookKey: "costume|1" };
-        m.ready.set(costume, rig);
+        rig.loading = false;
         return rig;
       })().catch((e) => {
         console.warn(`[live] ${m.name} ${costume}:`, e);
+        m.failed.add(costume);
         return null;
       });
       m.rigs.set(costume, p);
@@ -515,6 +547,98 @@ export class LiveStage {
     });
     for (const l of looks) l.depth = this.depthTwin(l); // after the traversal, which would visit them
     return looks;
+  }
+
+  /**
+   * Show or hide the venue model (live/stage/<index.stage>.glb), downloading it on first show. It
+   * is exported in the same game space as the members, so it goes in at the origin.
+   */
+  setStage(show: boolean) {
+    this.showStage = show;
+    const id = this.index.stage;
+    if (show && id && !this.venueRequested) {
+      this.venueRequested = true;
+      this.loader
+        .loadAsync(`${this.assetBase}/stage/${id}.glb`)
+        .then(async (gltf) => {
+          await this.prepareVenue(gltf);
+          if (this.disposed) return;
+          this.venue = gltf.scene;
+          this.scene.add(gltf.scene);
+        })
+        .catch((e) => console.warn(`[live] stage ${id}:`, e))
+        .finally(() => {
+          this.venueSettled = true;
+          this.applyStage();
+        });
+    }
+    this.applyStage();
+  }
+
+  /** The venue model is shown but still downloading. */
+  get stageLoading(): boolean {
+    return this.showStage && this.venueRequested && !this.venueSettled;
+  }
+
+  private applyStage() {
+    const shown = this.showStage && !!this.venue;
+    if (this.venue) this.venue.visible = shown;
+    this.floor.visible = !shown;
+    this.grid.visible = !shown;
+  }
+
+  /**
+   * Swap the venue's exported PBR materials (the Unity shader is in their extras) for unlit ones:
+   * the hall is lit by its baked lightmaps, not by the scene lights that shade the members. The
+   * game renders in gamma space, so colour factors are read as sRGB like the textures, and three's
+   * linear-space product then encodes back to the game's plain product.
+   */
+  private async prepareVenue(gltf: GLTF) {
+    const off = new THREE.MeshBasicMaterial({ visible: false });
+    const convert = async (src: THREE.MeshStandardMaterial): Promise<THREE.Material> => {
+      src.dispose();
+      // Every additive material here is a light the show's cues drive (DMX beams and their floor
+      // decals, Densyoku string and flower lights, blinders, penlights; live/<live>/lighting/, not
+      // wired up yet). At rest they're dimmed to nothing, so the static stage leaves them out.
+      if (src.userData.additive) return off;
+      const { r, g, b } = src.color;
+      const m = new THREE.MeshBasicMaterial({
+        name: src.name, map: src.map, color: new THREE.Color().setRGB(r, g, b, THREE.SRGBColorSpace),
+        transparent: src.transparent, opacity: src.opacity, alphaTest: src.alphaTest, side: src.side,
+        depthWrite: src.depthWrite,
+      });
+      // Unity alpha-tests the texture alone; the factor's alpha (0 on the flowers) would cut it all.
+      if (src.alphaTest > 0) m.opacity = 1;
+      const lightMap = src.userData.lightMap;
+      if (typeof lightMap === "number") {
+        // RS_LightBake_*: colour × _Default_LightMap on uv1, plus _A_Lightmap channels whose colours
+        // the light cues animate (left out). Three's basic material scales lightmaps by 1/π.
+        // A copy: the loader caches the texture, and another material could use it on uv0.
+        const tex = ((await gltf.parser.getDependency("texture", lightMap)) as THREE.Texture).clone();
+        tex.colorSpace = THREE.SRGBColorSpace;
+        tex.channel = 1;
+        m.lightMap = tex;
+        m.lightMapIntensity = Math.PI;
+      }
+      return m;
+    };
+    const converted = new Map<THREE.Material, Promise<THREE.Material>>();
+    const meshes: THREE.Mesh[] = [];
+    gltf.scene.traverse((o) => {
+      if ((o as THREE.Mesh).isMesh) meshes.push(o as THREE.Mesh);
+    });
+    await Promise.all(
+      meshes.map(async (mesh) => {
+        const srcs = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+        const mats = await Promise.all(
+          srcs.map((s) => {
+            if (!converted.has(s)) converted.set(s, convert(s as THREE.MeshStandardMaterial));
+            return converted.get(s)!;
+          }),
+        );
+        mesh.material = Array.isArray(mesh.material) ? mats : mats[0];
+      }),
+    );
   }
 
   /**
@@ -579,9 +703,45 @@ export class LiveStage {
     }
   }
 
-  /** Preload every costume a member wears (cheap: a handful of GLBs). */
-  preload() {
-    for (const m of this.members.values()) for (const c of m.costumes) this.loadRig(m, c.costume);
+  /** Earliest time >= t when member m is on stage (t itself if she is; Infinity if never again). */
+  private nextOnStage(m: Member, t: number): number {
+    if (this.visibleAt(m, t)) return t;
+    for (const v of m.visibility) if (v.visible && v.t >= t) return v.t;
+    return Infinity;
+  }
+
+  /**
+   * Preload costumes in priority order: first the active costumes of members on stage at `t0`,
+   * then remaining costumes two at a time in the background so initial motion/model fetches aren't
+   * starved by off-stage members or encore outfits.
+   */
+  preload(t0 = 0) {
+    const first: Promise<Rig | null>[] = [];
+    const later: { m: Member; costume: string; sortKey: number }[] = [];
+    for (const m of this.members.values()) {
+      const active = this.costumeAt(m, t0);
+      const staged = this.visibleAt(m, t0);
+      const nextOnStage = this.nextOnStage(m, t0);
+      for (const c of m.costumes) {
+        if (staged && c.costume === active) {
+          first.push(this.loadRig(m, c.costume));
+        } else {
+          const dist = c.costume === active ? nextOnStage : Math.max(nextOnStage, c.from);
+          later.push({ m, costume: c.costume, sortKey: dist });
+        }
+      }
+    }
+    later.sort((a, b) => a.sortKey - b.sortKey);
+    void Promise.all(first).then(async () => {
+      let idx = 0;
+      const worker = async () => {
+        while (!this.disposed && idx < later.length) {
+          const item = later[idx++];
+          await this.loadRig(item.m, item.costume);
+        }
+      };
+      await Promise.all([worker(), worker()]);
+    });
   }
 
   /** Is member m between the camera at `cam` and the fan-cam target (within ~0.45 m of the sight line)? */
@@ -611,10 +771,24 @@ export class LiveStage {
       for (const c of m.costumes) {
         total++;
         const r = m.ready.get(c.costume);
-        if (r) r.model ? loaded++ : missing++;
+        if (r && !r.loading) r.model ? loaded++ : missing++;
+        else if (m.failed.has(c.costume)) missing++;
       }
     }
     return { loaded, total, missing };
+  }
+
+  /** Names of visible on-stage members at time `t` whose 3D costume GLB is still loading. */
+  pendingStageModels(t: number): string[] {
+    const out: string[] = [];
+    for (const m of this.members.values()) {
+      if (!m.visible || !this.visibleAt(m, t)) continue;
+      const costume = this.costumeAt(m, t);
+      if (!costume || m.failed.has(costume)) continue;
+      const r = m.ready.get(costume);
+      if (!r || r.loading) out.push(m.name);
+    }
+    return out;
   }
 
   private applyPose(rig: Rig, pose: Pose) {
@@ -704,10 +878,11 @@ export class LiveStage {
       m.drawnAlpha = 0;
       const costume = this.costumeAt(m, t);
       if (!costume) continue;
-      this.loadRig(m, costume);
+      m.onStage = this.visibleAt(m, t);
+      // Also start members entering soon, so they don't pop in as skeletons.
+      if (this.nextOnStage(m, t) < t + 15) this.loadRig(m, costume);
       const rig = m.ready.get(costume) ?? null;
       for (const r of m.ready.values()) if (r !== rig && r.model) r.model.visible = false;
-      m.onStage = this.visibleAt(m, t);
       const s = m.onStage ? this.store.sample(m.cid, t, this.muscles) : null;
       m.present = !!s;
       if (!rig || !s) {

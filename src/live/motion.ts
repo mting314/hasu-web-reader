@@ -17,6 +17,8 @@ export interface LiveIndex {
   chunkSeconds: number;
   fps: number;
   stageCentre: Vec3;
+  /** Venue model id (live/stage/<stage>.glb), when the stage has been exported. */
+  stage?: string;
   members: {
     characterId: number;
     name: string;
