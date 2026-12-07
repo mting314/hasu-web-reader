@@ -691,7 +691,8 @@ export class LiveStage {
       plain.visible = !g.plainHidden;
       return {
         mesh: g.mesh, array: false, costume: [g.mesh.material as THREE.Material], plain: [plain],
-        base: [{ transparent: false, opacity: 1 }], depth: null, twinSrc: [src], outline: g.outline,
+        // only the plain look reads base (setLook fades game materials by constant alpha)
+        base: [{ transparent: plain.transparent, opacity: plain.opacity }], depth: null, twinSrc: [src], outline: g.outline,
         order: g.order, objectSpace: g.objectSpace,
       };
     });
