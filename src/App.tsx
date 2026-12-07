@@ -35,7 +35,7 @@ import {
 } from "./components/StageCanvas";
 import { JapaneseLookupText } from "./components/JapaneseLookupText";
 import { CreditsPanel } from "./components/CreditsPanel";
-import { preloadStoryIndex, StorySelector } from "./components/StorySelector";
+import { StorySelector } from "./components/StorySelector";
 import { episodePartLabel, scriptIdFromSlug, slugForScriptId } from "./storySlug";
 import { dataUrl, rewriteAssetUrls } from "./remoteAssets";
 
@@ -120,6 +120,8 @@ export default function App() {
   const [langMenuOpen, setLangMenuOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [creditsOpen, setCreditsOpen] = useState(false);
+  const overlayOpenRef = useRef(false);
+  overlayOpenRef.current = sidebarOpen || creditsOpen;
   // The chapter drawer and the header popovers (volume, language) are never open together.
   const toggleSidebar = () => {
     setSidebarOpen((v) => !v);
@@ -226,17 +228,24 @@ export default function App() {
       if (!(navigator.userActivation?.hasBeenActive ?? true)) release();
     });
     // Keys that don't count as a user gesture (Escape) can't unlock audio, so they don't release.
-    // Neither do clicks that open or use the chapter drawer or credits: line 1 shouldn't start
-    // behind them (picking a part starts that part instead).
-    const onGesture = (e: Event) => {
-      if ((e.target as Element | null)?.closest?.("[data-keep-start-hold]")) return;
-      if (navigator.userActivation?.hasBeenActive ?? true) release();
+    // Neither do gestures that open, use or close the chapter drawer or the credits: line 1
+    // shouldn't start behind them (picking a part starts that part instead). Whether the gesture
+    // opened one is only known once its handlers have run, hence the timeout.
+    const timers: number[] = [];
+    const onGesture = () => {
+      if (overlayOpenRef.current) return;
+      timers.push(
+        window.setTimeout(() => {
+          if (!overlayOpenRef.current && (navigator.userActivation?.hasBeenActive ?? true)) release();
+        })
+      );
     };
     window.addEventListener("click", onGesture, { capture: true });
     window.addEventListener("keyup", onGesture, { capture: true });
     if (!AudioMixer.autoplayBlocked) release();
     return () => {
       unsubscribe();
+      timers.forEach((t) => window.clearTimeout(t));
       window.removeEventListener("click", onGesture, { capture: true });
       window.removeEventListener("keyup", onGesture, { capture: true });
     };
@@ -1181,7 +1190,10 @@ export default function App() {
                 <button
                   type="button"
                   aria-label="Clear search"
-                  onClick={() => setSearchQuery("")}
+                  onClick={() => {
+                    setSearchQuery("");
+                    setSidebarOpen(false);
+                  }}
                   className="text-slate-400 hover:text-white p-0.5"
                 >
                   <X className="w-3 h-3" />
@@ -1216,7 +1228,6 @@ export default function App() {
           <div className="flex items-center gap-2">
             <button
               type="button"
-              data-keep-start-hold
               onClick={() => {
                 setCreditsOpen(true);
                 setSidebarOpen(false);
@@ -1232,9 +1243,6 @@ export default function App() {
               type="button"
               aria-label={sidebarOpen ? "Close chapters menu" : "Open chapters menu"}
               aria-expanded={sidebarOpen}
-              data-keep-start-hold
-              onMouseEnter={preloadStoryIndex}
-              onFocus={preloadStoryIndex}
               onClick={toggleSidebar}
               className={`h-9 w-9 rounded-full border flex items-center justify-center transition ${
                 sidebarOpen
@@ -1310,9 +1318,6 @@ export default function App() {
             <button
               type="button"
               aria-expanded={sidebarOpen}
-              data-keep-start-hold
-              onMouseEnter={preloadStoryIndex}
-              onFocus={preloadStoryIndex}
               onClick={toggleSidebar}
               className="font-semibold text-slate-200 hover:text-white inline-flex items-center gap-1 transition"
             >
@@ -1439,9 +1444,6 @@ export default function App() {
                   type="button"
                   aria-label={`Back to ${scenario.episode.seriesTitleEn}`}
                   aria-expanded={sidebarOpen}
-                  data-keep-start-hold
-                  onMouseEnter={preloadStoryIndex}
-                  onFocus={preloadStoryIndex}
                   onClick={(e) => {
                     e.stopPropagation();
                     if (isFullscreen) {

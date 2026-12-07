@@ -40,10 +40,6 @@ function loadStoryIndex(): Promise<StoryIndex> {
   return indexPromise;
 }
 
-export function preloadStoryIndex(): void {
-  void loadStoryIndex().catch(() => {});
-}
-
 interface StorySelectorProps {
   open: boolean;
   /** the story being read, focused when the selector opens */
@@ -164,14 +160,8 @@ export const StorySelector: React.FC<StorySelectorProps> = ({
   };
 
   // On open, jump to the story being read before paint so the drawer slides down with it ready.
-  const focusedForOpenRef = useRef(false);
-  if (!open) focusedForOpenRef.current = false;
-  const enteredRef = useRef(entered);
-  enteredRef.current = entered;
-
   useLayoutEffect(() => {
-    if (!open || !index || focusedForOpenRef.current) return;
-    focusedForOpenRef.current = true;
+    if (!open || !index) return;
     focusSeries(currentSeries ?? index.series.find((s) => readableCount(s, readable) > 0) ?? index.series[0]);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, index]);
@@ -183,15 +173,26 @@ export const StorySelector: React.FC<StorySelectorProps> = ({
   const selected = shown.find((s) => s.id === seriesId) ?? shown[0] ?? null;
 
   // Center the selected monthly card inside the horizontal carousel only (never scrolling the page).
-  // While the drawer is still sliding in, jump there; once it's in view, scroll smoothly.
+  // While the drawer is still sliding in, jump there; once it's in view, scroll smoothly. The
+  // cards' widths animate when the selection changes, so centre again once they've settled.
+  const enteredRef = useRef(entered);
+  enteredRef.current = entered;
   useLayoutEffect(() => {
     if (!open || !selected) return;
     const carousel = carouselRef.current;
     const card = cardRefs.current.get(selected.id);
     if (!carousel || !card) return;
-    const targetLeft = Math.max(0, card.offsetLeft - (carousel.clientWidth - card.clientWidth) / 2);
     const smooth = enteredRef.current && !window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    carousel.scrollTo({ left: targetLeft, behavior: smooth ? "smooth" : "auto" });
+    const center = () => {
+      const left = Math.max(0, card.offsetLeft - (carousel.clientWidth - card.clientWidth) / 2);
+      carousel.scrollTo({ left, behavior: smooth ? "smooth" : "auto" });
+    };
+    center();
+    const onTransitionEnd = (e: TransitionEvent) => {
+      if (e.target === card && e.propertyName === "width") center();
+    };
+    card.addEventListener("transitionend", onTransitionEnd);
+    return () => card.removeEventListener("transitionend", onTransitionEnd);
   }, [open, selected?.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Move focus into the drawer while open. On close, give it back to the opener (unless the user
@@ -232,13 +233,17 @@ export const StorySelector: React.FC<StorySelectorProps> = ({
     if (wrapperRef.current) wrapperRef.current.inert = true;
   }, [open]);
 
-  // The page behind the drawer doesn't scroll while it's open.
+  // The page behind the drawer doesn't scroll while it's open. Where scrollbars take up space,
+  // pad for the hidden one so the reader (and the stage) don't shift sideways.
   useEffect(() => {
     if (!open) return;
-    const prev = document.body.style.overflow;
+    const { overflow, paddingRight } = document.body.style;
+    const scrollbar = window.innerWidth - document.documentElement.clientWidth;
     document.body.style.overflow = "hidden";
+    if (scrollbar > 0) document.body.style.paddingRight = `${scrollbar}px`;
     return () => {
-      document.body.style.overflow = prev;
+      document.body.style.overflow = overflow;
+      document.body.style.paddingRight = paddingRight;
     };
   }, [open]);
 
@@ -282,9 +287,10 @@ export const StorySelector: React.FC<StorySelectorProps> = ({
         const next = shown[i + (e.key === "ArrowRight" ? 1 : -1)];
         if (next) setSeriesId(next.id);
       } else if (e.key === " ") {
-        // keep Space for pressing a focused button in the dialog; never let the reader advance a line
+        // keep Space for pressing a focused button (in the drawer or the header above it); never
+        // let the reader advance a line
         e.stopImmediatePropagation();
-        if (t && dialogRef.current?.contains(t) && /^(BUTTON|A)$/.test(t.tagName)) return;
+        if (t && /^(BUTTON|A)$/.test(t.tagName)) return;
       } else {
         return;
       }
@@ -312,7 +318,6 @@ export const StorySelector: React.FC<StorySelectorProps> = ({
   return (
     <div
       ref={wrapperRef}
-      data-keep-start-hold
       className={`fixed inset-x-0 top-14 bottom-0 z-50 overflow-hidden ${
         open ? "pointer-events-auto" : "pointer-events-none"
       }`}
