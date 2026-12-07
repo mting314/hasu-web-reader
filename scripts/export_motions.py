@@ -31,7 +31,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import unity_assets as UA  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
-HASU_DUB_DIR = Path("/Users/michaelting/github/hasu-dub")
+STORY_DIR = ROOT / "data-inspect" / "story_main_txt"  # scripts/extract_story_scripts.py
 DEFAULT_INDEX = ROOT / ".inspect-tmp" / "ios_index.jsonl"
 DEFAULT_OUT = ROOT / "public" / "assets" / "3d" / "motions"
 CLIP_ORDER = ("@i", "@a", "@l", "@o")
@@ -40,7 +40,7 @@ CLIP_ORDER = ("@i", "@a", "@l", "@o")
 def motions_in_scripts(script_ids: list[str]) -> list[str]:
     found = {"mot_00_00010"}  # default standing motion every character spawns with
     for sid in script_ids:
-        text = (HASU_DUB_DIR / "story_main_txt" / f"story_main_{sid}.txt").read_text(encoding="utf-8")
+        text = (STORY_DIR / f"story_main_{sid}.txt").read_text(encoding="utf-8")
         found.update(re.findall(r"\[キャラモーション(?:即時)?再生\s+\S+\s+(mot_[0-9_]+)", text))
     return sorted(found)
 

@@ -27,6 +27,8 @@ PUBLIC_DIR = ROOT_DIR / "public"
 PUBLIC_ASSETS_DIR = PUBLIC_DIR / "assets"
 PUBLIC_DATA_DIR = PUBLIC_DIR / "data"
 HASU_DUB_DIR = Path("/Users/michaelting/github/hasu-dub")
+# the game's story scripts, recovered from the raw dump by scripts/extract_story_scripts.py
+STORY_DIR = ROOT_DIR / "data-inspect" / "story_main_txt"
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import idolst_en  # noqa: E402
@@ -410,10 +412,10 @@ def compile_script(
     episode_meta: dict[str, Any],
     assets_by_id: dict[str, Any],
     motions_meta_by_id: dict[str, Any],
-    bgm_map: dict[str, Any],
+    bgm_titles: dict[str, str],
     lexer: jp_lexer.Lexer | None = None,
 ) -> dict[str, Any]:
-    txt_path = HASU_DUB_DIR / "story_main_txt" / f"story_main_{script_id}.txt"
+    txt_path = STORY_DIR / f"story_main_{script_id}.txt"
     raw_lines = txt_path.read_text(encoding="utf-8").splitlines()
 
     # Load translations (Hasu-KO numbers a series' parts by their position, not by script id)
@@ -1099,13 +1101,12 @@ def compile_script(
             bgm_id = normalize_bgm_id(args[0])
             vol = float(args[2]) if len(args) > 2 and re.match(r"^[\d.]+$", args[2]) else 1.0
             fade_sec = float(args[3]) if len(args) > 3 and re.match(r"^[\d.]+$", args[3]) else 0.0
-            bgm_info = bgm_map.get(bgm_id) or {}
             bgm_url, bgm_loop, bgm_fallback = bgm_source(bgm_id, script_id)
             state["audio"]["bgmId"] = bgm_id
             state["audio"]["bgmUrl"] = bgm_url
             state["audio"]["bgmLoop"] = bgm_loop
             state["audio"]["bgmFallbackUrl"] = bgm_fallback
-            state["audio"]["bgmTitle"] = bgm_info.get("official_title") or bgm_id
+            state["audio"]["bgmTitle"] = bgm_titles.get(bgm_id) or bgm_id
             state["audio"]["bgmVolume"] = vol
             attach_event({"type": "bgm_play", "bgmId": bgm_id, "bgmUrl": bgm_url, "volume": vol, "fadeSec": fade_sec})
             continue
@@ -1586,7 +1587,7 @@ def resolve_script_ids(ids: list[str], catalog_path: Path) -> list[str]:
     out: list[str] = []
     for i in ids:
         if re.fullmatch(r"\d{6}", i):
-            out += sorted(p.stem.split("_")[-1] for p in (HASU_DUB_DIR / "story_main_txt").glob(f"story_main_{i}??.txt"))
+            out += sorted(p.stem.split("_")[-1] for p in STORY_DIR.glob(f"story_main_{i}??.txt"))
         elif re.fullmatch(r"\d{8}", i):
             out.append(i)
         else:
@@ -1616,9 +1617,8 @@ def main() -> None:
         motions_list = (motions_list.get("data") or {}).get("motions") or motions_list.get("motions") or []
     motions_meta_by_id = {m["id"]: m for m in motions_list if isinstance(m, dict) and "id" in m}
 
-    bgm_map_path = HASU_DUB_DIR / "bgm_map.json"
-    bgm_map_raw = json.loads(bgm_map_path.read_text(encoding="utf-8")) if bgm_map_path.exists() else {}
-    bgm_map = bgm_map_raw.get("ep1_part1_required", {})
+    # official Japanese titles of the few tracks that have one on record (from hasu-dub's bgm_map.json)
+    bgm_titles = json.loads((DATA_CACHE_DIR / "bgm_titles.json").read_text(encoding="utf-8"))
 
     lexer = load_lexer()
 
@@ -1633,7 +1633,7 @@ def main() -> None:
         ep = {"slug": slug, **ep}
         print(f"Compiling scenario {slug} ({sid}: {ep['seriesTitleEn']} - {ep['partTitleEn']})...")
         try:
-            compiled = compile_script(sid, ep, assets_by_id, motions_meta_by_id, bgm_map, lexer)
+            compiled = compile_script(sid, ep, assets_by_id, motions_meta_by_id, bgm_titles, lexer)
         except Exception as e:  # noqa: BLE001 - report it and build the other parts
             print(f"  [FAIL] {slug}: {e!r}")
             failed.append(sid)

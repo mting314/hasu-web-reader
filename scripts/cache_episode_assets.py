@@ -146,7 +146,7 @@ def cache_scripts(script_ids: list[str]) -> None:
     for sid in script_ids:
         txt_path = DATA_CACHE_DIR / "story_main_txt" / f"story_main_{sid}.txt"
         if not txt_path.exists():
-            txt_path = HASU_DUB_DIR / "story_main_txt" / f"story_main_{sid}.txt"
+            txt_path = ROOT_DIR / "data-inspect" / "story_main_txt" / f"story_main_{sid}.txt"
         if not txt_path.exists():
             raise FileNotFoundError(f"Missing script file: {txt_path}")
         text = txt_path.read_text(encoding="utf-8")

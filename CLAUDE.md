@@ -266,7 +266,7 @@ under node (`scripts/vgmstream_wasm.cjs`; native binaries are blocked on this Ma
 loops an `AudioBufferSourceNode` with `loopStart`/`loopEnd`, which is also what Cleista does
 (`audio/native-loop.js`). Tracks without a re-export still use the MP3, looped whole.
 
-## Story scripts (`../hasu-dub/story_main_txt/story_main_<scriptId>.txt`)
+## Story scripts (`data-inspect/story_main_txt/story_main_<scriptId>.txt`)
 
 One `[command args…]` per line, with `#` comments; scene names come from `#背景` comments.
 Coordinates are Unity's: the player flips z (`x, y, -z`) and character yaw becomes `180 - ry`.
@@ -336,6 +336,16 @@ index (`containers`); rebuild the index with
 `uv run scripts/build_bundle_index.py .inspect-tmp/ios_index.jsonl data-inspect/ios-full/ios`.
 Clips and Avatars are self-contained; meshes and materials reference other bundles through
 `deps` (CAB names, `BundleIndex.by_cab`). `read_typetree()` gives plain dicts.
+
+**Story scripts.** The game loads a part as the raw file `story_main_{0:D8}.txt`; in
+`llll-assets-raw.7z` the small raw files (text, tables) are AES-encrypted under hashed names and
+the catalog that holds their names and keys isn't in the dump, so the scripts can't be extracted
+from it (only the CRI media files are stored readable). The full scripts (all 398 parts, every
+stage command) come from `story_main_txt.zip`, sent to the user directly; unzip it to
+`data-inspect/story_main_txt/` (git-ignored game data). A copy is in the bucket
+(`dump/story_main_txt.zip`). `scripts/build_scenarios.py`, `export_motions.py`,
+`export_voices.py`, `export_item_sockets.py` and `cache_episode_assets.py` read the scripts from
+there (they used to come from the old `../hasu-dub` checkout).
 
 **Converting motions** (`uv run scripts/export_motions.py --scripts 10300101 10300102 --check`,
 or explicit `mot_…` ids). The clips are Mecanim *humanoid* clips: curves hold muscle values,

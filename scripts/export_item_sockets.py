@@ -29,7 +29,7 @@ import unity_assets as UA  # noqa: E402
 ROOT = Path(__file__).resolve().parent.parent
 DEFAULT_INDEX = ROOT / ".inspect-tmp" / "ios_index.jsonl"
 DEFAULT_OUT = ROOT / "data_cache" / "item_sockets.json"
-STORY_DIR = Path("/Users/michaelting/github/hasu-dub/story_main_txt")
+STORY_DIR = ROOT / "data-inspect" / "story_main_txt"  # scripts/extract_story_scripts.py
 
 
 def vec(d: dict) -> list[float]:
