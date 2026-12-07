@@ -2,7 +2,7 @@
 """Find spins, turns and travelling steps in a Fes×LIVE recording, for the choreo viewer's cues.
 
 Reads <live dir>/index.json and motion/chunk_NNNN.bin (alst_export.py) and writes
-<live dir>/moves.json. Only the root (Animator.bodyPosition / bodyRotation) is used:
+<live dir>/moves.json. Only the body root (HumanPose bodyPosition / bodyRotation) is used:
 
   spin  the body's heading turns one way by >= SPIN_DEG within a short burst
   turn  a sustained facing change of TURN_DEG..SPIN_DEG: the heading holds before and after
@@ -28,7 +28,9 @@ Headings ("facing") are degrees in the same frame: 0 = facing the audience, 90 =
 right, -90 = facing stage left, ±180 = back to the audience. A positive heading change is
 clockwise seen from above, which is a turn to the performer's right whichever way she faces.
 Positions written out ("from"/"to"/"at") are the viewer's three.js stage space, [x, z] in
-metres, formation offset included (LiveStage: hips = toGltfT(root + offset), i.e. x = -unity x).
+metres, placed like LiveStage.stageRoot: the packet's HumanPose body position is relative to the
+costume's avatar root (index.json root/rootRotation) and normalized by the avatar's humanScale, so
+stage = root + rootRotation * (position * humanScale), then x = -unity x for three.js.
 
 moves.json:
   {"format": "live-moves/1", "params": {...}, "members": {"<cid>": [event, ...]}}
@@ -209,21 +211,33 @@ def direction(dx: float, dz: float) -> tuple[float, str]:
     return ang, names[int(((ang + 22.5) % 360) // 45)]
 
 
-def stage_xz(xz: np.ndarray, off: dict | None, centre: list[float]) -> list[float]:
-    """Unity root (x, z) -> viewer (three.js) floor position [x, z], as LiveStage draws it."""
-    if off:
-        ux, uz = xz[0] + off["dx"], xz[1] + off["dz"]
-    else:
-        ux, uz = xz[0] - centre[0], xz[1] - centre[2]
-    return [round(-float(ux), 3), round(float(uz), 3)]
+def stage_xz(xz: np.ndarray) -> list[float]:
+    """Unity stage (x, z) -> viewer (three.js) floor position [x, z], as LiveStage draws it."""
+    return [round(-float(xz[0]), 3), round(float(xz[1]), 3)]
 
 
-def offset_at(offsets: list[dict], t: float) -> dict | None:
-    o = None
-    for e in offsets:
-        if t >= e["from"] - 0.5:
-            o = e
-    return o or (offsets[0] if offsets else None)
+def qmul(a: np.ndarray, b: np.ndarray) -> np.ndarray:
+    """Hamilton product of x, y, z, w quaternions (broadcasting)."""
+    ax, ay, az, aw = np.moveaxis(a, -1, 0)
+    bx, by, bz, bw = np.moveaxis(b, -1, 0)
+    return np.stack([aw * bx + ax * bw + ay * bz - az * by, aw * by - ax * bz + ay * bw + az * bx,
+                     aw * bz + ax * by - ay * bx + az * bw, aw * bw - ax * bx - ay * by - az * bz], axis=-1)
+
+
+def to_stage(t: np.ndarray, p: np.ndarray, q: np.ndarray, costumes: list[dict], scales: dict[str, float]):
+    """Packet body position/rotation (HumanPose: relative to the avatar root, position normalized by
+    humanScale) -> Unity stage space, as LiveStage.stageRoot does: root + rootRotation * (p * scale)."""
+    p, q = p.copy(), q.copy()
+    for i, c in enumerate(costumes):
+        lo = c["from"] - 0.5 if i else -np.inf
+        hi = costumes[i + 1]["from"] - 0.5 if i + 1 < len(costumes) else np.inf
+        sel = (t >= lo) & (t < hi)
+        r = np.asarray(c["rootRotation"], float)
+        v = np.concatenate([p[sel] * scales[c["costume"]], np.zeros((sel.sum(), 1))], axis=1)
+        conj = r * [-1, -1, -1, 1]
+        p[sel] = qmul(qmul(r, v), conj)[:, :3] + np.asarray(c["root"], float)
+        q[sel] = qmul(r, q[sel])
+    return p, q
 
 
 def song_at(songs: list[tuple[float, float, str]], t: float) -> str | None:
@@ -280,6 +294,8 @@ def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("live_dir", type=Path)
     ap.add_argument("--out", type=Path, help="default: <live dir>/moves.json")
+    ap.add_argument("--avatars", type=Path,
+                    help="costume dir with <costume>/<costume>_avatar.json (humanScale); default: <live dir>/../costume")
     ap.add_argument("--check", nargs="*", default=[], metavar="CID:T0:T1",
                     help="print the heading/position trace of a member over a time range")
     a = ap.parse_args()
@@ -291,7 +307,9 @@ def main() -> None:
     songs = [(max(0.0, x["start"]), tl[i + 1]["start"] if i + 1 < len(tl) else duration,
               x.get("label") or x["timeline"]) for i, x in enumerate(tl) if x.get("kind") == "song"]
     titles = {x.get("label"): x.get("titleEn") or x.get("label") for x in tl}
-    centre = index.get("stageCentre", [0, 0, 0])
+    avatars = a.avatars or a.live_dir.parent / "costume"
+    scales = {c["costume"]: json.loads((avatars / c["costume"] / f"{c['costume']}_avatar.json").read_text())["scale"]
+              for m in index["members"] for c in m["costumes"]}
 
     result: dict[str, list] = {}
     for m in index["members"]:
@@ -299,6 +317,7 @@ def main() -> None:
         if cid not in tracks:
             continue
         t_all, p_all, q_all = tracks[cid]
+        p_all, q_all = to_stage(t_all, p_all, q_all, m["costumes"], scales)
         events: list[dict] = []
         for s0, s1 in on_stage_spans(m.get("visibility") or [], duration):
             sel = (t_all >= s0) & (t_all <= s1)
@@ -320,17 +339,16 @@ def main() -> None:
                 qg /= np.linalg.norm(qg, axis=1, keepdims=True)
                 for e in detect(g, pg, qg):
                     t0, t1 = float(g[e["i0"]]), float(g[e["i1"]])
-                    off = offset_at(m.get("offsets") or [], t0)
                     out = {
                         "kind": e["kind"], "start": round(t0, 3), "end": round(t1, 3), "song": song_at(songs, t0),
                         "facingFrom": round(wrap(float(e["yaw0"])), 1), "facingTo": round(wrap(float(e["yaw1"])), 1),
-                        "at": stage_xz(e["p0"], off, centre),
+                        "at": stage_xz(e["p0"]),
                     }
                     if e["kind"] == "walk":
                         heading_deg, name = direction(float(e["d"][0]), float(e["d"][1]))
                         rel = abs(wrap(heading_deg - e["yawMid"]))
                         out.update({
-                            "from": out["at"], "to": stage_xz(e["p1"], off, centre),
+                            "from": out["at"], "to": stage_xz(e["p1"]),
                             "distance": round(float(np.hypot(*e["d"])), 2), "heading": round(heading_deg, 1),
                             "direction": name,
                             "relFacing": "forwards" if rel <= 50 else "backwards" if rel >= 130 else "sideways",
@@ -368,9 +386,11 @@ def main() -> None:
         cid_s, t0_s, t1_s = spec.split(":")
         cid, t0, t1 = int(cid_s), float(t0_s), float(t1_s)
         t, p, q = tracks[cid]
+        m = next(m for m in index["members"] if m["characterId"] == cid)
+        p, q = to_stage(t, p, q, m["costumes"], scales)
         sel = (t >= t0) & (t <= t1)
         yaw = heading(q[sel])
-        print(f"\n{names[cid]} {t0}–{t1}: time, heading (unwrapped), unity x, z")
+        print(f"\n{names[cid]} {t0}–{t1}: time, heading (unwrapped), unity stage x, z")
         for i in range(0, int(sel.sum()), 3):
             print(f"  {t[sel][i]:9.2f} {yaw[i]:8.1f} {p[sel][i, 0]:8.2f} {p[sel][i, 2]:6.2f}")
         for e in result[str(cid)]:

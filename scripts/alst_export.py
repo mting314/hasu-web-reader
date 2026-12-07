@@ -3,9 +3,15 @@
 
 Reads an archive/alst/<live>/ folder (playlist + *_segmentNNNNN.ts, see alst_decode.py) and writes:
 
-  <out>/index.json            members (character id, name, costume), chunk list, stage centre,
-                              duration, time base
+  <out>/index.json            members (character id, name, costumes with their avatar root),
+                              chunk list, duration, time base
   <out>/motion/chunk_NNNN.bin  CHUNK_SECONDS of every member's MotionCommunicator stream
+
+Placement on stage comes from the stream itself: each costume spawn (3d_costume_*) carries a
+CharacterModelInitialData (character id, costume id, position, rotation): the avatar's root, which
+the game never moves in these recordings (no CharacterPositionCommunicator updates, no
+CharacterMove timeline tracks). The client applies each packet with HumanPoseHandler.SetHumanPose,
+so a body position on stage is root + rotation * (packet position * the avatar's humanScale).
 
 Times are seconds on the archive video's clock (0 = the live's start, the same clock as
 archive/hls/<date>/index.m3u8). Each packet carries the sender's own time (seconds since the room
@@ -17,8 +23,9 @@ chunk_NNNN.bin, little-endian:
   per member:
     u16 character id, u16 reserved, u32 frame count n
     f32 time[n]
-    f32 body_position[n][3]   Unity world space, meters (Animator.bodyPosition)
-    f32 body_rotation[n][4]   Unity quaternion x, y, z, w (Animator.bodyRotation)
+    f32 body_position[n][3]   HumanPose.bodyPosition: relative to the avatar root, divided by
+                              the avatar's humanScale (not world metres)
+    f32 body_rotation[n][4]   HumanPose.bodyRotation, Unity quaternion x, y, z, w
     i16 muscles[n][95]        Unity HumanTrait muscle order, value * 1000
     (zero padding to a multiple of 4 bytes)
 
@@ -60,12 +67,23 @@ def costume_owner(blob: bytes) -> int | None:
     return None
 
 
+def costume_root(blob: bytes) -> tuple[list[float], list[float]] | None:
+    """Costume spawn field 11 is a MemoryPack Inspix.CharacterModelInitialData behind a u8 + i32 +
+    i32 length header: i32 CharacterId, i32 CostumeId, Vector3 Position, Quaternion Rotation.
+    -> (position, rotation x/y/z/w) of the avatar root."""
+    if len(blob) < 9 + 36 or struct.unpack_from("<i", blob, 5)[0] != 36:
+        return None
+    vals = struct.unpack_from("<3f4f", blob, 9 + 8)
+    return [round(v, 6) for v in vals[:3]], [round(v, 6) for v in vals[3:]]
+
+
 def scan_segment(path: Path, live_start_us: int, owners: dict, costumes: dict, offsets: list,
                  timeline_events: list | None = None, receivers: dict | None = None,
-                 visibility: dict | None = None, faces: dict | None = None):
+                 visibility: dict | None = None, faces: dict | None = None, roots: dict | None = None):
     """-> {character id: list of (packet time, pos, quat, muscles bytes)} for one segment.
 
     costumes: character id -> {costume: first record time (s since live start)}
+    roots: (character id, costume) -> set of (position, rotation) avatar roots seen in its spawns
     timeline_events: (packet time, timeline id) from TimelineReceiver updates
     visibility: character id -> set of (packet time of change, visible) from VisibleCommunicator
       (16-byte updates: u8 visible, 7 bytes padding, f64 time of the change on the packet clock)
@@ -100,6 +118,9 @@ def scan_segment(path: Path, live_start_us: int, owners: dict, costumes: dict, o
                         cid = costume_owner(extra)
                         if cid:
                             costumes.setdefault(cid, {}).setdefault(name, (rec_ts - live_start_us) / 1e6)
+                            root = costume_root(extra)
+                            if root and roots is not None:
+                                roots.setdefault((cid, name), set()).add((tuple(root[0]), tuple(root[1])))
                 elif kind == 129 and isinstance(receivers.get(tid), tuple):
                     what, cid = receivers[tid]
                     for blob in fields.get(10, []):
@@ -272,10 +293,11 @@ def main() -> None:
                        "frames": {str(c): len(f) for c, f in members.items()}})
         pending.pop(idx, None)
 
-    costumes, timeline_events, receivers, visibility = {}, [], {}, {}
+    costumes, timeline_events, receivers, visibility, roots = {}, [], {}, {}, {}
     faces = {"lip": {}, "expr": {}} if a.faces else None
     for i, seg in enumerate(segments):
-        per_member = scan_segment(seg, live_start_us, owners, costumes, [], timeline_events, receivers, visibility, faces)
+        per_member = scan_segment(seg, live_start_us, owners, costumes, [], timeline_events, receivers, visibility,
+                                  faces, roots)
         if a.faces:
             if i % 50 == 0:
                 print(f"  segment {i}/{len(segments)} (faces)", flush=True)
@@ -338,7 +360,15 @@ def main() -> None:
                 out.append({"t": round(t - offset, 3), "visible": vis})
                 prev = vis
         return out
-    centre = [sum(s[k] for s in sums.values()) / max(1, sum(n_frames.values())) for k in range(3)]
+
+    def costume_entry(cid: int, costume: str, t: float) -> dict:
+        entry = {"from": round(max(0.0, t), 3), "costume": costume}
+        seen_roots = sorted(roots.get((cid, costume), set()))
+        if len(seen_roots) > 1:
+            print(f"warning: {costume} ({cid}) spawned at {len(seen_roots)} different roots; using the first")
+        if seen_roots:
+            entry["root"], entry["rootRotation"] = list(seen_roots[0][0]), list(seen_roots[0][1])
+        return entry
 
     # Setlist: each distinct (timeline id, start) the TimelineReceiver announced, on video time.
     timelines, seen = [], set()
@@ -356,24 +386,23 @@ def main() -> None:
         "duration": last_t,
         "chunkSeconds": a.chunk_seconds,
         "fps": 15,
-        "stageCentre": centre,
         "members": [{"characterId": cid, "name": A.CHARACTERS.get(cid, str(cid)),
-                     "costumes": [{"from": round(max(0.0, t), 3), "costume": c}
+                     "costumes": [costume_entry(cid, c, t)
                                   for c, t in sorted(costumes.get(cid, {}).items(), key=lambda kv: kv[1])],
                      "visibility": changes(visibility.get(cid, set())),
                      "frames": n_frames.get(cid, 0)} for cid in sorted(sums)],
         "timelines": timelines,
         "chunks": sorted(chunks, key=lambda c: c["start"]),
     }
-    # Keep what later steps added to an existing index: live_formation.py's member offsets and
-    # live_setlist.py's timeline labels/titles.
+    # Keep what later steps added to an existing index: top-level keys this script doesn't write
+    # (stage, videoDelay, ...) and live_setlist.py's timeline labels/titles. stageCentre and member
+    # offsets were the old placement guess, superseded by the costume roots.
     prev_path = a.out_dir / "index.json"
     if prev_path.exists():
         prev = json.loads(prev_path.read_text())
-        offsets = {m["characterId"]: m["offsets"] for m in prev.get("members", []) if "offsets" in m}
-        for m in index["members"]:
-            if m["characterId"] in offsets:
-                m["offsets"] = offsets[m["characterId"]]
+        for k, v in prev.items():
+            if k not in index and k != "stageCentre":
+                index[k] = v
         notes = {(t["timeline"], round(t["start"], 1)): t for t in prev.get("timelines", [])}
         for t in index["timelines"]:
             old_t = notes.get((t["timeline"], round(t["start"], 1)), {})

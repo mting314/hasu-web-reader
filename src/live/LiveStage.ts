@@ -9,7 +9,7 @@
 import * as THREE from "three";
 import { GLTFLoader, type GLTF } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
-import { HumanoidSolver, toGltfQ, toGltfT, type AvatarJson, type Pose, type Vec3 } from "./humanoid";
+import { HumanoidSolver, qmul, qrot, toGltfQ, toGltfT, type AvatarJson, type Pose, type Quat, type Vec3 } from "./humanoid";
 import { ChunkStore, MUSCLE_COUNT, type LiveIndex } from "./motion";
 import { FaceRig, LipStore, blinkAt, expressionAt, type ExpressionTrack, type FaceJson } from "./face";
 import { SubBoneStore } from "./subbones";
@@ -94,8 +94,9 @@ function faceFollowPairs(model: THREE.Object3D, bodyHipsName: string): Rig["face
 interface Member {
   cid: number;
   name: string;
-  costumes: { from: number; costume: string }[];
-  offsets: { from: number; dx: number; dz: number }[];
+  costumes: { from: number; costume: string; root: Vec3; rootRotation: Quat }[];
+  /** Avatar humanScale per costume, once that costume's avatar JSON has loaded (see stageRoot). */
+  scales: Map<string, number>;
   visibility: { t: number; visible: boolean }[];
   /** On stage at the last update (from the recording's VisibleCommunicator). */
   onStage: boolean;
@@ -118,6 +119,8 @@ const UNLIT = /^(Face|Eye|Brow|EyeHi|EyeShadow|EyeLens)/i;
 /** Reflection through the x = 0 plane. */
 const MIRROR_X = new THREE.Matrix4().makeScale(-1, 1, 1);
 const HIDDEN_MESHES = /^(EyeLens|EyeShadow)$/;
+/** Avatar root for indexes exported without costumes[].root: fes-20260330's spawns all carry this. */
+const LEGACY_ROOT: Vec3 = [100, 0, 0];
 
 export class LiveStage {
   readonly renderer: THREE.WebGLRenderer;
@@ -158,7 +161,6 @@ export class LiveStage {
   private aheadPos: Vec3 = [0, 0, 0];
   private aheadRoot: Vec3 = [0, 0, 0];
   private gradient: THREE.DataTexture;
-  private centre: Vec3;
   /** Placeholder floor and grid, hidden while the venue model is shown. */
   private floor: THREE.Mesh;
   private grid: THREE.GridHelper;
@@ -199,7 +201,6 @@ export class LiveStage {
     this.controls = new OrbitControls(this.camera, this.renderer.domElement);
     this.controls.enableDamping = true;
     this.controls.target.set(0, 1.0, 0);
-    this.centre = [index.stageCentre[0], 0, index.stageCentre[2]];
 
     this.scene.background = new THREE.Color("#10131b");
     this.scene.add(new THREE.HemisphereLight("#ffffff", "#2a2f3d", 1.4));
@@ -229,7 +230,8 @@ export class LiveStage {
       skeleton.renderOrder = 1000; // after the ghosts, whose render order goes up with their count
       this.scene.add(skeleton);
       this.members.set(m.characterId, {
-        cid: m.characterId, name: m.name, costumes: m.costumes, offsets: m.offsets ?? [],
+        cid: m.characterId, name: m.name, scales: new Map(),
+        costumes: m.costumes.map((c) => ({ ...c, root: c.root ?? LEGACY_ROOT, rootRotation: c.rootRotation ?? [0, 0, 0, 1] })),
         visibility: m.visibility ?? [], onStage: true, rigs: new Map(), ready: new Map(), failed: new Set(),
         active: null, skeleton, hips: new THREE.Vector3(), facing: new THREE.Vector3(0, 0, 1),
         visible: true, present: false, drawnAlpha: 0,
@@ -391,38 +393,47 @@ export class LiveStage {
     return new Set([...this.members.values()].filter((m) => m.onStage).map((m) => m.cid));
   }
 
-  private offsetAt(m: Member, t: number): { dx: number; dz: number } | null {
-    let o: { dx: number; dz: number } | null = null;
-    for (const e of m.offsets) if (t >= e.from - 0.5) o = e;
-    return o ?? m.offsets[0] ?? null;
+  /**
+   * Body position on the stage (Unity space) from a packet's. The game spawns each costume's
+   * avatar at a root carried in the stream (CharacterModelInitialData, in the index as
+   * root/rootRotation), never moves its anchor in these lives, and applies the packet with
+   * HumanPoseHandler.SetHumanPose (MotionController.UpdateHumanoidParameters), whose bodyPosition is
+   * relative to that root and normalized by the avatar's humanScale.
+   */
+  private stageRoot(c: Member["costumes"][number], pos: Vec3, humanScale: number, out: Vec3): Vec3 {
+    const p = qrot(c.rootRotation, [pos[0] * humanScale, pos[1] * humanScale, pos[2] * humanScale]);
+    for (let i = 0; i < 3; i++) out[i] = c.root[i] + p[i];
+    return out;
   }
 
-  /** Root position (game space) on the stage: the sample's capture-space pos moved to her formation slot. */
-  private stageRoot(m: Member, t: number, pos: Vec3, out: Vec3): Vec3 {
-    const off = this.offsetAt(m, t);
-    out[0] = off ? pos[0] + off.dx : pos[0] - this.centre[0];
-    out[1] = pos[1];
-    out[2] = off ? pos[2] + off.dz : pos[2] - this.centre[2];
-    return out;
+  /** Body rotation on the stage (Unity space): HumanPose.bodyRotation is relative to the root too. */
+  private stageRotation(c: Member["costumes"][number], rot: Quat): Quat {
+    return qmul(c.rootRotation, rot);
   }
 
   /**
    * Where member cid's hips are at time t (three.js world space, same placement as update), for
-   * looking ahead of the playhead. False while she's off stage or that motion chunk isn't loaded.
+   * looking ahead of the playhead. False while she's off stage, that motion chunk isn't loaded or
+   * her costume's avatar (with its humanScale) hasn't arrived.
    */
   positionAt(cid: number, t: number, out: THREE.Vector3): boolean {
     const m = this.members.get(cid);
-    if (!m || !this.visibleAt(m, t)) return false;
-    if (!this.store.samplePosition(cid, t, this.aheadPos)) return false;
-    const r = this.stageRoot(m, t, this.aheadPos, this.aheadRoot);
+    const c = m && this.visibleAt(m, t) ? this.costumeEntryAt(m, t) : null;
+    const humanScale = c ? m!.scales.get(c.costume) : undefined;
+    if (!c || humanScale === undefined || !this.store.samplePosition(cid, t, this.aheadPos)) return false;
+    const r = this.stageRoot(c, this.aheadPos, humanScale, this.aheadRoot);
     out.set(-r[0], r[1], r[2]); // toGltfT
     return true;
   }
 
+  private costumeEntryAt(m: Member, t: number): Member["costumes"][number] | null {
+    let c: Member["costumes"][number] | null = null;
+    for (const e of m.costumes) if (t >= e.from - 0.5) c = e;
+    return c ?? m.costumes[0] ?? null;
+  }
+
   private costumeAt(m: Member, t: number): string | null {
-    let c: string | null = null;
-    for (const e of m.costumes) if (t >= e.from - 0.5) c = e.costume;
-    return c ?? m.costumes[0]?.costume ?? null;
+    return this.costumeEntryAt(m, t)?.costume ?? null;
   }
 
   private loadRig(m: Member, costume: string): Promise<Rig | null> {
@@ -434,6 +445,7 @@ export class LiveStage {
           return r.json();
         });
         const solver = new HumanoidSolver(av);
+        m.scales.set(costume, av.scale);
         // Publish a skeleton-capable rig as soon as the tiny avatar JSON arrives so on-stage
         // performers appear immediately as skeletons while their multi-MB GLB streams in.
         const rig: Rig = {
@@ -876,8 +888,9 @@ export class LiveStage {
     if (this.subBones) this.subs.prefetch(t);
     for (const m of this.members.values()) {
       m.drawnAlpha = 0;
-      const costume = this.costumeAt(m, t);
-      if (!costume) continue;
+      const entry = this.costumeEntryAt(m, t);
+      if (!entry) continue;
+      const costume = entry.costume;
       m.onStage = this.visibleAt(m, t);
       // Also start members entering soon, so they don't pop in as skeletons.
       if (this.nextOnStage(m, t) < t + 15) this.loadRig(m, costume);
@@ -890,11 +903,12 @@ export class LiveStage {
         m.skeleton.visible = false;
         continue;
       }
-      const rootT = this.stageRoot(m, t, s.pos, [0, 0, 0]);
-      const pose = rig.solver.solve(s.muscles, rootT, s.rot);
+      const rootT = this.stageRoot(entry, s.pos, m.scales.get(costume) ?? 1, [0, 0, 0]);
+      const rootQ = this.stageRotation(entry, s.rot);
+      const pose = rig.solver.solve(s.muscles, rootT, rootQ);
       const hipsWorld = toGltfT(rootT);
       m.hips.set(hipsWorld[0], hipsWorld[1], hipsWorld[2]);
-      const rq = toGltfQ(s.rot);
+      const rq = toGltfQ(rootQ);
       const fwd = new THREE.Vector3(0, 0, 1).applyQuaternion(new THREE.Quaternion(rq[0], rq[1], rq[2], rq[3])).setY(0);
       if (fwd.lengthSq() > 1e-6) m.facing.copy(fwd.normalize());
       if (rig.model) {
