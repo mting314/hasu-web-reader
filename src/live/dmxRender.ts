@@ -19,7 +19,9 @@
  *   stencil is 0), so they never land on the members; renderers on layer 25 (IgnoreBeamDecal: chairs,
  *   seat floor, stage edge, speakers) don't get them either. Here the same result comes from the draw
  *   order: venue receivers, then the pools (depth from the receivers only), then members and the
- *   layer-25 renderers over them. The pools are drawn at full resolution (no blocky upsampling).
+ *   layer-25 renderers over them. The pools are drawn at full resolution (no blocky upsampling),
+ *   depth-tested GreaterEqual against the receivers (an exact cull of the volume's empty footprint),
+ *   and the receivers' depth is redrawn only when a view's camera or size changes (they never move).
  * - Densyoku string lights (Shader Graphs/RS_DensyokuLight_2508, ...SphereLight_2603): the setter's
  *   _BaseColor on their mesh.
  * Renderers are enabled while dim > minimumDim (strobe applied first, CalculateStrobeFade 0x4FC4B6C).
@@ -38,6 +40,9 @@ const BLEND: Record<number, THREE.BlendingSrcFactor> = {
 const SIDE = [THREE.DoubleSide, THREE.BackSide, THREE.FrontSide];
 /** The layer DMX meshes draw on, left out of the decals' depth pass. */
 export const DMX_LAYER = 3;
+/** Layers of the pools' receivers in their depth pass, by how it draws them: front-, double- or
+ *  back-sided with a shared depth-only material, or alpha-tested with their own (cutout kept). */
+const RECEIVER_LAYERS = { front: 4, double: 5, back: 6, alpha: 7 } as const;
 
 /** Color32 round trip (FixturePropertySetter.SetColor, 0x4FC500C) */
 const c32 = (x: number) => Math.round(Math.min(1, Math.max(0, x)) * 255) / 255;
@@ -323,8 +328,16 @@ export class DmxRenderer {
   };
   /** The pools' depth per view (main, back), like LiveStage's bloomViews. */
   private depthTargets: THREE.WebGLRenderTarget[] = [];
-  /** Depth-only stand-ins for the receivers' materials (alpha test, texture, side kept). */
+  /** Depth-only stand-ins: one per side for the plain receivers, one per alpha-tested material. */
   private depthMaterials = new Map<THREE.Material, THREE.Material>();
+  private sideDepth = [THREE.FrontSide, THREE.DoubleSide, THREE.BackSide].map(
+    (side) => new THREE.MeshBasicMaterial({ colorWrite: false, side }),
+  );
+  /** Alpha-tested receivers (their materials are swapped for depth ones during the pass). */
+  private alphaReceivers: THREE.Mesh[] = [];
+  /** Camera and size each view's depth was drawn with: the receivers never move, so it is redrawn
+   *  only when the view changes. */
+  private depthKeys: Float64Array[] = [];
   /** Unity's default for an unassigned _BaseMap/_MainTex: "white". */
   private white = (() => {
     const t = new THREE.DataTexture(new Uint8Array([255, 255, 255, 255]), 1, 1);
@@ -336,6 +349,8 @@ export class DmxRenderer {
   private receivers = new Set<THREE.Object3D>();
   /** Fixtures drawn (beam cones, floor pools, coloured meshes) at the last update. */
   stats = { beams: 0, pools: 0, colors: 0 };
+  /** Depth passes drawn so far (they're redrawn only when a view's camera or size changes). */
+  depthPasses = 0;
 
   constructor(private engine: DmxEngine, venue: THREE.Object3D, private textureBase: string) {
     const byPid = new Map<number, THREE.Object3D>();
@@ -397,11 +412,24 @@ export class DmxRenderer {
       if (mats.some((x) => x.transparent || !x.visible)) return;
       m.renderOrder = -2;
       this.receivers.add(o);
+      if (mats.some((x) => this.alphaTested(x))) {
+        o.layers.enable(RECEIVER_LAYERS.alpha);
+        this.alphaReceivers.push(m);
+      } else {
+        const side = mats[0].side;
+        o.layers.enable(side === THREE.DoubleSide ? RECEIVER_LAYERS.double : side === THREE.BackSide ? RECEIVER_LAYERS.back : RECEIVER_LAYERS.front);
+      }
     });
     for (const b of this.bound) {
       if (!b.gobo) continue;
-      b.gobo.mat.transparent = false; // opaque queue: drawn after the receivers, before the members
+      const mat = b.gobo.mat;
+      mat.transparent = false; // opaque queue: drawn after the receivers, before the members
       b.gobo.mesh.renderOrder = -1;
+      // Only pixels whose scene surface lies in front of the volume's back faces can be inside it,
+      // and the depth buffer holds just the receivers at this point: an exact early cull of the
+      // volume's screen footprint (sky, far walls), which ZTest Off would shade in full.
+      mat.depthTest = true;
+      mat.depthFunc = THREE.GreaterEqualDepth;
     }
   }
 
@@ -603,7 +631,8 @@ export class DmxRenderer {
         }
         if (b.gobo) {
           const u = b.gobo.mat.uniforms;
-          b.gobo.mesh.visible = on && s.goboAlpha > 0;
+          // a Zero/One blend leaves the frame as it is: skip the draw (and its full-volume fill)
+          b.gobo.mesh.visible = on && s.goboAlpha > 0 && s.goboSrcBlend !== 0;
           if (b.gobo.mesh.visible) stats.pools++;
           u._Color.value.set(color[0], color[1], color[2], color[3]);
           u._SourceDiameter.value = dMin / dMax;
@@ -646,34 +675,17 @@ export class DmxRenderer {
       this.depthTargets[view] = target;
     }
     const cam = camera as THREE.PerspectiveCamera;
-    // the pools' depth: the receivers only (no members, layer-25 renderers or transparents), each
-    // with a depth-only material that keeps its alpha test, texture and side
-    const hidden: THREE.Object3D[] = [];
-    const swapped: [THREE.Mesh, THREE.Material | THREE.Material[]][] = [];
-    scene.traverseVisible((o) => {
-      if (!(o as THREE.Mesh).isMesh && !(o as THREE.Line).isLine && !(o as THREE.Points).isPoints) return;
-      if (!this.receivers.has(o)) {
-        hidden.push(o);
-        return;
-      }
-      const m = o as THREE.Mesh;
-      swapped.push([m, m.material]);
-      m.material = Array.isArray(m.material) ? m.material.map((x) => this.depthMaterial(x)) : this.depthMaterial(m.material);
-    });
-    for (const o of hidden) o.visible = false;
-    const prevTarget = renderer.getRenderTarget();
-    const prevMask = cam.layers.mask;
-    const prevBackground = scene.background;
-    cam.layers.disable(DMX_LAYER);
-    scene.background = null;
-    renderer.setRenderTarget(target);
-    renderer.clear(true, true, false);
-    renderer.render(scene, cam);
-    renderer.setRenderTarget(prevTarget);
-    scene.background = prevBackground;
-    cam.layers.mask = prevMask;
-    for (const o of hidden) o.visible = true;
-    for (const [m, mat] of swapped) m.material = mat;
+    const key = this.depthKeys[view] ?? (this.depthKeys[view] = new Float64Array(34));
+    const m = cam.matrixWorld.elements, pm = cam.projectionMatrix.elements;
+    let same = key[32] === w && key[33] === h;
+    for (let k = 0; k < 16 && same; k++) same = key[k] === m[k] && key[16 + k] === pm[k];
+    if (!same) {
+      key.set(m, 0);
+      key.set(pm, 16);
+      key[32] = w;
+      key[33] = h;
+      this.drawDepth(renderer, scene, cam, target);
+    }
     this.shared.uDepth.value = target.depthTexture;
     this.shared.uViewport.value.set(Math.floor(viewport.x * pr), Math.floor(viewport.y * pr), w, h); // as setViewport floors it
     this.shared.uNearFar.value.set(cam.near, cam.far);
@@ -683,7 +695,52 @@ export class DmxRenderer {
     }
   }
 
-  /** A depth-only material for a receiver's material: alpha-tested ones keep their cutout. */
+  /**
+   * The pools' depth: the receivers only (no members, layer-25 renderers or transparents), selected by
+   * camera layer, the plain ones with a shared depth-only material per side, the alpha-tested ones with
+   * a depth material that keeps their cutout.
+   */
+  private drawDepth(renderer: THREE.WebGLRenderer, scene: THREE.Scene, cam: THREE.Camera, target: THREE.WebGLRenderTarget) {
+    this.depthPasses++;
+    const prevTarget = renderer.getRenderTarget();
+    const prevMask = cam.layers.mask;
+    const prevBackground = scene.background;
+    const prevOverride = scene.overrideMaterial;
+    const prevAutoClear = renderer.autoClear;
+    scene.background = null;
+    renderer.setRenderTarget(target);
+    renderer.clear(true, true, false);
+    renderer.autoClear = false;
+    const layers = [RECEIVER_LAYERS.front, RECEIVER_LAYERS.double, RECEIVER_LAYERS.back];
+    layers.forEach((layer, i) => {
+      cam.layers.set(layer);
+      scene.overrideMaterial = this.sideDepth[i];
+      renderer.render(scene, cam);
+    });
+    if (this.alphaReceivers.length) {
+      scene.overrideMaterial = null;
+      const saved = this.alphaReceivers.map((r) => r.material);
+      for (const r of this.alphaReceivers) {
+        r.material = Array.isArray(r.material) ? r.material.map((x) => this.depthMaterial(x)) : this.depthMaterial(r.material);
+      }
+      cam.layers.set(RECEIVER_LAYERS.alpha);
+      renderer.render(scene, cam);
+      this.alphaReceivers.forEach((r, i) => (r.material = saved[i]));
+    }
+    renderer.autoClear = prevAutoClear;
+    renderer.setRenderTarget(prevTarget);
+    scene.overrideMaterial = prevOverride;
+    scene.background = prevBackground;
+    cam.layers.mask = prevMask;
+  }
+
+  private alphaTested(src: THREE.Material): boolean {
+    const sm = src as THREE.ShaderMaterial;
+    if (sm.isShaderMaterial && sm.userData.lightbake) return (sm.uniforms.uAlphaTest?.value ?? 0) > 0;
+    return (src.alphaTest ?? 0) > 0;
+  }
+
+  /** A depth-only material for an alpha-tested receiver's material: it keeps the cutout. */
   private depthMaterial(src: THREE.Material): THREE.Material {
     let d = this.depthMaterials.get(src);
     if (d) return d;
@@ -715,6 +772,7 @@ export class DmxRenderer {
   dispose() {
     for (const t of this.depthTargets) t?.dispose();
     for (const m of this.depthMaterials.values()) m.dispose();
+    for (const m of this.sideDepth) m.dispose();
     for (const t of this.textures.values()) t.dispose();
   }
 }

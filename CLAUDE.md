@@ -685,7 +685,8 @@ Unity's own humanoid look-at, ported in `src/engine/storyLookAt.ts`:
     scale 0.5, blended back bilinearly with stencil Equal 0), so they never land on the members, and
     renderers on layer 25 (`CoreLayerDefine.IgnoreBeamDecal`: chairs, seat floor, stage edge, speakers;
     `dmx.json` `ignoreDecal`) don't get them; the viewer gets the same result from the draw order
-    (receivers, pools, then members and layer 25) with a full-resolution depth pass of the receivers.
+    (receivers, pools, then members and layer 25) with a full-resolution depth pass of the receivers
+    (camera layers, redrawn only when the view changes; pools depth-tested GreaterEqual against it).
     `RS_DensyokuLight_2508` (sRGB(_BaseColor) × texture × intensity × dim, overlay
     with a world-space noise texture; Blend SrcAlpha One). The cones and pools are the scene's first
     content above 1 in the half-float bloom target, so they bloom like the game's (OneMinusDstColor

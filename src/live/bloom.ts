@@ -129,13 +129,15 @@ export class InspixBloom {
   }
 
   /**
-   * MSAA samples for the half-float target, up to the canvas's 4: GL_MAX_SAMPLES covers every
-   * format, but some drivers allow fewer (or none) for RGBA16F, and asking for more fails.
+   * MSAA samples for the half-float target: 2, like the game's InspixLiveURPAsset (MSAA 2x; see
+   * CLAUDE.md, Bloom), which also halves the fill cost of the additive beams and floor pools. The
+   * largest count the driver supports for RGBA16F up to that (GL_MAX_SAMPLES covers every format,
+   * but some drivers allow fewer or none for RGBA16F, and asking for more fails).
    */
   static samples(renderer: THREE.WebGLRenderer): number {
     const gl = renderer.getContext() as WebGL2RenderingContext;
     const counts = gl.getInternalformatParameter(gl.RENDERBUFFER, gl.RGBA16F, gl.SAMPLES) as Int32Array | null;
-    return Math.min(4, counts?.length ? Math.max(...counts) : 0);
+    return Math.max(0, ...[...(counts ?? [])].filter((n) => n <= 2));
   }
 
   /** Targets for a view of w × h device pixels: the camera image and the game's downsample chain. */
