@@ -13,6 +13,9 @@ import { HumanoidSolver, qmul, qrot, toGltfQ, toGltfT, type AvatarJson, type Pos
 import { ChunkStore, MUSCLE_COUNT, type LiveIndex } from "./motion";
 import { FaceRig, LipStore, blinkAt, expressionAt, type ExpressionTrack, type FaceJson } from "./face";
 import { SubBoneStore } from "./subbones";
+import {
+  StageLighting, copyLightbakeMaterial, createLightbakeMaterial, isLightbake, type ReflectionProbe, type RenderersJson,
+} from "./stageLighting";
 
 export const MEMBER_COLORS: Record<number, string> = {
   1021: "#68be8d", 1022: "#ba2636", 1023: "#e5a1c3",
@@ -22,6 +25,40 @@ export const MEMBER_COLORS: Record<number, string> = {
 };
 
 export type CameraPreset = "front" | "back" | "left" | "right" | "top";
+
+/**
+ * Materials (one per submesh) of each renderer in a venue GLB, by scene path (export_live_stage.py):
+ * paths from the glTF node names (GLTFLoader renames duplicates, so they come from parser.json),
+ * static-batched renderers from their extras.renderer.
+ */
+function venuePaths(gltf: GLTF): Map<string, THREE.Material[]> {
+  const json = gltf.parser.json as { nodes: { name?: string }[] };
+  const assoc = gltf.parser.associations;
+  const nodeName = (o: THREE.Object3D): string | null => {
+    const a = assoc.get(o) as { nodes?: number } | undefined;
+    return a?.nodes !== undefined ? (json.nodes[a.nodes].name ?? "") : null;
+  };
+  const materials = (o: THREE.Object3D): THREE.Material[] =>
+    (o as THREE.Mesh).isMesh
+      ? [(o as THREE.Mesh).material as THREE.Material]
+      : o.children // a multi-primitive mesh: one child Mesh per primitive
+          .filter((c) => (c as THREE.Mesh).isMesh && nodeName(c) === null)
+          .map((c) => (c as THREE.Mesh).material as THREE.Material);
+  const out = new Map<string, THREE.Material[]>();
+  const visit = (o: THREE.Object3D, path: string) => {
+    for (const c of o.children) {
+      const n = nodeName(c);
+      if (n === null) continue;
+      const p = path ? `${path}/${n}` : n;
+      const m = materials(c);
+      if (c.userData.renderer) out.set(c.userData.renderer, m);
+      else if (m.length) out.set(p, m);
+      visit(c, p);
+    }
+  };
+  for (const root of gltf.scene.children) visit(root, ""); // the root node (the stage id) isn't in the paths
+  return out;
+}
 
 interface Rig {
   costume: string;
@@ -167,6 +204,9 @@ export class LiveStage {
   /** The venue model (index.stage), downloaded on first show. */
   private venue: THREE.Object3D | null = null;
   private venueRequested = false;
+  /** The venue's renderer materials by scene path, and the timelines' material lighting on them. */
+  private venuePaths = new Map<string, THREE.Material[]>();
+  private lighting: StageLighting | null = null;
   private venueSettled = false;
   private showStage = false;
   private disposed = false;
@@ -183,7 +223,7 @@ export class LiveStage {
     private store: ChunkStore,
     private index: LiveIndex,
     private assetBase: string,
-    liveBase: string,
+    private liveBase: string,
   ) {
     this.lips = new LipStore(liveBase, index.chunkSeconds);
     this.subs = new SubBoneStore(liveBase, index.chunkSeconds);
@@ -577,6 +617,7 @@ export class LiveStage {
           if (this.disposed) return;
           this.venue = gltf.scene;
           this.scene.add(gltf.scene);
+          void this.loadStageLighting();
         })
         .catch((e) => console.warn(`[live] stage ${id}:`, e))
         .finally(() => {
@@ -607,12 +648,31 @@ export class LiveStage {
    */
   private async prepareVenue(gltf: GLTF) {
     const off = new THREE.MeshBasicMaterial({ visible: false });
+    const texture = (i: number) => gltf.parser.getDependency("texture", i) as Promise<THREE.Texture>;
+    // Reflection probes (export_live_stage.py): six face images each, reflected by the URP Lit variants
+    const parser = gltf.parser as unknown as {
+      loadImageSource(i: number, loader: THREE.Loader): Promise<THREE.Texture>;
+      textureLoader: THREE.Loader;
+    };
+    type ProbeJson = { name: string; intensity: number; faces: number[] };
+    const probes: ReflectionProbe[] = await Promise.all(
+      ((gltf.scene.userData.reflectionProbes ?? []) as ProbeJson[]).map(async (p) => {
+        const faces = await Promise.all(p.faces.map((i) => parser.loadImageSource(i, parser.textureLoader)));
+        const cube = new THREE.CubeTexture(faces.map((t) => t.image));
+        cube.colorSpace = THREE.NoColorSpace;
+        cube.needsUpdate = true;
+        return { name: p.name, intensity: p.intensity, cube };
+      }),
+    );
     const convert = async (src: THREE.MeshStandardMaterial): Promise<THREE.Material> => {
       src.dispose();
       // Every additive material here is a light the show's cues drive (DMX beams and their floor
       // decals, Densyoku string and flower lights, blinders, penlights; live/<live>/lighting/, not
       // wired up yet). At rest they're dimmed to nothing, so the static stage leaves them out.
       if (src.userData.additive) return off;
+      // Venue exports with the full Unity material (export_live_stage.py): the game's lightbake
+      // shading, which the timelines' renderer tracks drive (stageLighting.ts).
+      if (isLightbake(src)) return createLightbakeMaterial(src, texture, probes);
       const { r, g, b } = src.color;
       const m = new THREE.MeshBasicMaterial({
         name: src.name, map: src.map, color: new THREE.Color().setRGB(r, g, b, THREE.SRGBColorSpace),
@@ -643,14 +703,33 @@ export class LiveStage {
       meshes.map(async (mesh) => {
         const srcs = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
         const mats = await Promise.all(
-          srcs.map((s) => {
+          srcs.map(async (s) => {
             if (!converted.has(s)) converted.set(s, convert(s as THREE.MeshStandardMaterial));
-            return converted.get(s)!;
+            const m = await converted.get(s)!;
+            // one instance per renderer: the timelines set properties per renderer, like Unity's
+            // material instances
+            if (m === off) return m;
+            return m.userData.lightbake ? copyLightbakeMaterial(m as THREE.ShaderMaterial) : m.clone();
           }),
         );
         mesh.material = Array.isArray(mesh.material) ? mats : mats[0];
       }),
     );
+    // Renderers the game starts disabled (DMX beams, effects) stay hidden.
+    gltf.scene.traverse((o) => {
+      if (o.userData.rendererEnabled === false) o.visible = false;
+    });
+    this.venuePaths = venuePaths(gltf);
+  }
+
+  /** Per-segment material lighting of the live (renderers.json), once the venue is in. */
+  private async loadStageLighting() {
+    const data: RenderersJson | null = await fetch(`${this.liveBase}/renderers.json`)
+      .then((r) => (r.ok ? r.json() : null))
+      .catch(() => null);
+    if (!data || this.disposed) return;
+    const paths = this.venuePaths;
+    this.lighting = new StageLighting(data, this.index.timelines, (p) => paths.get(p) ?? [], this.liveBase);
   }
 
   /**
@@ -883,6 +962,7 @@ export class LiveStage {
   update(t: number) {
     if (this.disposed) return;
     this.time = t;
+    if (this.venue?.visible) this.lighting?.update(t);
     this.store.prefetch(t);
     this.lips.prefetch(t);
     if (this.subBones) this.subs.prefetch(t);

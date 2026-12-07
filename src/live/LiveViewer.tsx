@@ -581,7 +581,7 @@ export default function LiveViewer() {
               Formation minimap (N)
             </label>
             {index?.stage && (
-              <label className="flex items-center gap-2" title="The venue as exported from the game, with its baked lighting (no light show yet); a ~26 MB download the first time (T)">
+              <label className="flex items-center gap-2" title="The venue as exported from the game, lit like each song and MC in the game (house lights and coloured washes; no moving lights yet). A ~33 MB download the first time (T)">
                 <input type="checkbox" checked={showStage} onChange={(e) => update({ stage: e.target.checked })} className="accent-amber-500" />
                 3D stage (T)
               </label>

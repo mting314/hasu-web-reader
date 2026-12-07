@@ -1,0 +1,229 @@
+#!/usr/bin/env python3
+"""Export the per-segment material lighting of a Fes×LIVE recording for the choreo viewer.
+
+Each song/MC segment of a live plays a 3d_timeline_* (index.json "timelines"). Its Root timeline
+starts sub-timelines through ControlTracks (BG, CharacterLighting, Effect, Pinspot, ...). Two kinds
+of track there set material properties, and that is how the game dims the hall and colours the
+stage:
+
+- Inspix.Timeline.RendererTrack (mostly in BG): on the renderers at targetObjects (scene paths
+  such as Sc_bg026_Hall_2/seat/wall), sets colour/float/texture properties of the venue's
+  lightbake shaders: _BaseColor/_BaseColor_intensity scale the house lightmap, the
+  _A_Lightmap_R/G/B/A colours and intensities light the four layers of the _A_Lightmap texture,
+  which some tracks swap (LM tracks).
+- Inspix.Timeline.Avatar.AvatarRendererTrack (CharacterLighting): the same on the members' toon
+  materials (materialSlotResolver.characterIds / modelPartCategoryIndexes), e.g.
+  _MainLightIntensity, shadow steps, rim and specular.
+
+Mixing, as RendererMixerBehaviour / IntegratedRendererClip.FindActiveClips do it: at time t the
+clips containing t are found; one clip -> its values; two overlapping clips (a, then b) ->
+w = mixOut((t - b.start) / (a.end - b.start)) with mixOut = AnimationCurve.EaseInOut(0, 1, 1, 0)
+(w > 0.99 -> a only, w < 0.01 -> b only), value = a * w + b * (1 - w); textures/keywords are not
+blended; no clip -> the track is blank and the material keeps its own value.
+
+Writes <out>/renderers.json:
+  {"format": "live-renderers/1", "textures": {name: "renderers/<name>.png"},
+   "timelines": {"3d_timeline_...": {"tracks": [
+     {"name", "kind": "renderer" | "avatar", "targets": [scene paths] | "characters": [ids],
+      "parts": [category indexes], "materialIndex", "colors": [property names], "floats": [...],
+      "textures": [...], "clips": [[start, end, [[r, g, b, a], ...], [floats], [texture names]]]}]}}}
+Times are seconds from the segment's start (the timeline's start in index.json), clips sorted by
+start. Textures that tracks assign are written to <out>/renderers/<name>.png.
+
+Usage (main checkout's uv environment):
+  uv run python -I scripts/export_live_lighting.py public/assets/live/fes-20260330
+The dump is untrusted input: always run with `python -I`.
+"""
+from __future__ import annotations
+
+import argparse
+import collections
+import json
+import math
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))  # python -I leaves the script dir off sys.path
+import unity_assets as UA  # noqa: E402
+
+
+def r6(x: float) -> float:
+    return round(float(x), 6) if math.isfinite(x) else 0.0
+
+
+class TimelineReader:
+    def __init__(self, env):
+        self.env = env
+        self.by_pid = {o.path_id: o for o in env.objects}
+        self.scripts: dict[int, str] = {}
+        self.textures: dict[str, object] = {}
+        self.notes: list[str] = []
+
+    def script(self, o) -> str | None:
+        if o.path_id not in self.scripts:
+            try:
+                self.scripts[o.path_id] = o.read().m_Script.read().m_ClassName
+            except Exception:  # noqa: BLE001
+                self.scripts[o.path_id] = None
+        return self.scripts[o.path_id]
+
+    def get(self, pptr: dict):
+        return self.by_pid.get(pptr.get("m_PathID")) if pptr and pptr.get("m_PathID") else None
+
+    def tracks(self, timeline_tt: dict):
+        """(track object, typetree) for every unmuted track of a TimelineAsset, groups expanded."""
+        stack = [(r, False) for r in timeline_tt.get("m_Tracks", [])]
+        while stack:
+            ref, muted = stack.pop(0)
+            o = self.get(ref)
+            if o is None:
+                continue
+            tt = o.read_typetree()
+            m = muted or bool(tt.get("m_Muted"))
+            if self.script(o) == "GroupTrack":
+                stack[:0] = [(c, m) for c in tt.get("m_Children", [])]
+            elif not m:
+                yield o, tt
+
+    def sub_timelines(self):
+        """(TimelineAsset typetree, offset) for every sub-timeline the Root director's ControlTracks play,
+        offset = root time at sub-timeline time 0, plus the Root timeline itself at 0."""
+        directors = [o for o in self.env.objects if o.type.name == "PlayableDirector"]
+        root = None
+        for d in directors:
+            go = d.read().m_GameObject.read()
+            tr = go.m_Transform.read()
+            if not tr.m_Father.m_PathID or go.m_Name == "Root":
+                root = d
+                break
+        if root is None:
+            raise RuntimeError("no Root PlayableDirector")
+        rtt = root.read_typetree()
+        exposed = {}
+        for e in rtt.get("m_ExposedReferences", {}).get("m_References", []):
+            name, ref = (e[0], e[1]) if isinstance(e, (list, tuple)) else (e.get("first"), e.get("second"))
+            exposed[str(name)] = ref
+        director_of = {d.read().m_GameObject.m_PathID: d for d in directors}
+        root_tl = self.get(rtt["m_PlayableAsset"])
+        out = [(root_tl.read_typetree(), 0.0, math.inf)]
+        for o, tt in self.tracks(out[0][0]):
+            if self.script(o) != "ControlTrack":
+                continue
+            for c in tt.get("m_Clips", []):
+                asset = self.get(c["m_Asset"])
+                if asset is None:
+                    continue
+                at = asset.read_typetree()
+                src = at.get("sourceGameObject", {})
+                go_ref = exposed.get(str(src.get("exposedName"))) or src.get("defaultValue")
+                d = director_of.get((go_ref or {}).get("m_PathID"))
+                if d is None:
+                    continue
+                sub = self.get(d.read_typetree()["m_PlayableAsset"])
+                if sub is None:
+                    continue
+                out.append((sub.read_typetree(), c["m_Start"] - c.get("m_ClipIn", 0.0), c["m_Start"] + c["m_Duration"]))
+        return out
+
+    def values(self, data: dict, n_col: int, n_flt: int, n_tex: int):
+        cols = [[r6(c[k]) for k in "rgba"] for c in (data.get("colorValues") or [])][:n_col]
+        flts = [r6(f) for f in (data.get("floatValues") or [])][:n_flt]
+        texs = []
+        for p in (data.get("textureValues") or [])[:n_tex]:
+            t = self.get(p)
+            if t is None:
+                texs.append(None)
+                continue
+            name = t.read().m_Name
+            self.textures.setdefault(name, t)
+            texs.append(name)
+        return cols, flts, texs
+
+    def export_track(self, o, tt: dict, offset: float, end: float) -> dict | None:
+        kind = {"RendererTrack": "renderer", "AvatarRendererTrack": "avatar"}.get(self.script(o))
+        if kind is None:
+            return None
+        cn, fn, xn = tt.get("colorPropertyNames", []), tt.get("floatPropertyNames", []), tt.get("texturePropertyNames", [])
+        if not (cn or fn or xn):
+            return None
+        track = {"name": tt.get("m_Name"), "kind": kind, "materialIndex": tt.get("materialIndex", 0),
+                 "colors": cn, "floats": fn, "textures": xn, "clips": []}
+        if kind == "renderer":
+            track["targets"] = [t["objectName"] for t in tt.get("targetObjects", [])]
+        else:
+            res = tt.get("materialSlotResolver", {})
+            track["characters"] = list(res.get("characterIds", []))
+            track["parts"] = list(res.get("modelPartCategoryIndexes", []))
+        for c in tt.get("m_Clips", []):
+            asset = self.get(c["m_Asset"])
+            if asset is None:
+                continue
+            at = asset.read_typetree()
+            c0 = offset + c["m_Start"]
+            c1 = min(c0 + c["m_Duration"], end)
+            if "clips" in at and "clipDataTemplates" in at:  # IntegratedRendererClip
+                tmpl = at["clipDataTemplates"]
+                for ic in at["clips"]:
+                    s, e = c0 + ic["StartSec"] - c.get("m_ClipIn", 0.0), c0 + ic["EndSec"] - c.get("m_ClipIn", 0.0)
+                    if e <= c0 or s >= c1:
+                        continue
+                    cols, flts, texs = self.values(tmpl[ic["ClipTemplateIndex"]], len(cn), len(fn), len(xn))
+                    track["clips"].append([r6(max(s, c0)), r6(min(e, c1)), cols, flts, texs])
+            else:
+                cols, flts, texs = self.values(at, len(cn), len(fn), len(xn))
+                track["clips"].append([r6(c0), r6(c1), cols, flts, texs])
+        track["clips"].sort(key=lambda k: (k[0], k[1]))
+        return track if track["clips"] else None
+
+
+def export_timeline(index: UA.BundleIndex, container: str, textures: dict) -> dict:
+    env, _ = index.load_closure(container)
+    rd = TimelineReader(env)
+    tracks = []
+    for tl_tt, offset, end in rd.sub_timelines():
+        for o, tt in rd.tracks(tl_tt):
+            t = rd.export_track(o, tt, offset, end)
+            if t:
+                tracks.append(t)
+    textures.update(rd.textures)
+    return {"tracks": tracks}
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("live_dir", type=Path, help="live folder with index.json (renderers.json is written here)")
+    a = ap.parse_args()
+    here = Path(__file__).resolve().parent
+    for p in [here.parent, *here.parents]:
+        if (p / ".inspect-tmp" / "ios_index.jsonl").exists():
+            index = UA.BundleIndex(p / ".inspect-tmp" / "ios_index.jsonl")
+            break
+    else:
+        raise SystemExit("no .inspect-tmp/ios_index.jsonl in this checkout or its parents")
+    live = json.loads((a.live_dir / "index.json").read_text())
+    textures: dict[str, object] = {}
+    out = {"format": "live-renderers/1", "textures": {}, "timelines": {}}
+    stats = collections.Counter()
+    for tl in sorted({t["timeline"] for t in live["timelines"]}):
+        if tl not in index.by_container:
+            print(f"  {tl}: not in the bundle index, skipped")
+            continue
+        out["timelines"][tl] = data = export_timeline(index, tl, textures)
+        kinds = collections.Counter(t["kind"] for t in data["tracks"])
+        stats.update(kinds)
+        print(f"  {tl}: {kinds.get('renderer', 0)} renderer tracks, {kinds.get('avatar', 0)} avatar tracks, "
+              f"{sum(len(t['clips']) for t in data['tracks'])} clips")
+    tex_dir = a.live_dir / "renderers"
+    tex_dir.mkdir(parents=True, exist_ok=True)
+    for name, t in sorted(textures.items()):
+        img = t.read().image
+        img.save(tex_dir / f"{name}.png")
+        out["textures"][name] = f"renderers/{name}.png"
+    path = a.live_dir / "renderers.json"
+    path.write_text(json.dumps(out, separators=(",", ":"), ensure_ascii=False))
+    print(f"wrote {path} ({path.stat().st_size / 1e3:.0f} kB): {stats['renderer']} renderer and {stats['avatar']} avatar "
+          f"tracks over {len(out['timelines'])} timelines, {len(textures)} textures")
+
+
+if __name__ == "__main__":
+    main()
