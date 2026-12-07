@@ -539,6 +539,34 @@ Unity's own humanoid look-at, ported in `src/engine/storyLookAt.ts`:
   Read from the 5.1.0 `libil2cpp.so` (in `.inspect-tmp/llll-alfa/`) with an Il2CppDumper run on its
   own metadata; its file offset = RVA - 0x4000, unlike 5.0.1's `dump.cs`.
 
+### Live venue and its lighting (`export_live_stage.py`, `export_live_lighting.py`)
+
+- **Venue**: `scripts/export_live_stage.py 3d_stage_39` exports the scene bundle
+  (`Assets/.../Live/3d/Scenes/3d_stage_39.unity`) to `live/stage/<stage>.glb`: node pids =
+  Transform path ids (what `<stage>_fixtures.json` uses), TEXCOORD_0/1/2 + COLOR_0, static-batched
+  renderers cut out of their combined mesh into `<name> (batched)` nodes with `extras.renderer`,
+  LOD 1+ skipped, disabled renderers flagged, blending read from the shader's forward-pass `m_State`,
+  every material property in `extras.unity`. (The first `3d_stage_39.glb` came from an uncommitted
+  exporter; `--compare` checks a new export against it.)
+- **Lightbake shading** (all `RS_LightBake_*` variants): `base(uv0) × _BaseColor ×
+  _BaseColor_intensity × clamp(vertexColour + _VertexColor) × _Default_LightMap(uv1) + Σ_c
+  _A_Lightmap(uv2).c × _A_Lightmap_c_Intensity × _A_Lightmap_c` (c = R, G, B, A light layers).
+  `RS_LightBake_Ref` (stage floor) and `RS_FlowerSeal` add URP specular/reflections/dynamic lights
+  on top (not ported). The venue's only post-processing is `InspixBloomVolume` (threshold 1,
+  intensity 1.5); no tone mapping.
+- **Per-segment lighting**: each 3d_timeline's Root timeline starts sub-timelines through
+  ControlTracks (BG, CharacterLighting, Effect, Pinspot, FixtureSequence, ...). `RendererTrack`s
+  (BG) set the venue's `_BaseColor`/`_A_Lightmap_*` (and swap `_A_Lightmap` textures) per
+  renderer: the hall's house light runs at ~0.1-0.2 in songs and dark MCs, and the layers carry the
+  coloured washes. `AvatarRendererTrack`s set member material values (`_MainLightIntensity` stays
+  1.0 on face/body). Mixing (`RendererMixerBehaviour`, `IntegratedRendererClip.FindActiveClips`):
+  first two clips containing t, w = EaseInOut(0,1,1,0)((t - b.start)/(a.end - b.start)), value =
+  a·w + b·(1-w), w > 0.99 / < 0.01 snap; no clip -> the material's own value.
+  `export_live_lighting.py <live dir>` writes all of it to `renderers.json` (+ swapped textures);
+  `src/live/stageLighting.ts` applies it. Members are lit by `ChLight` (white directional,
+  intensity 1, layer 21, not animated); the moving lights (DMX cues in `live/<live>/lighting/`,
+  beams, Densyoku, blinders, penlights) aren't played yet.
+
 ## Inspecting the reference reader (Cleista, `pjsk.cleista.cc`)
 
 Cleista (`https://pjsk.cleista.cc`) is the reference web story reader for UI/UX behaviour (stage

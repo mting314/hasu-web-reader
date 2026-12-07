@@ -1,0 +1,369 @@
+/**
+ * The venue's baked lighting and the per-segment material changes the live's timelines make
+ * (renderers.json, scripts/export_live_lighting.py).
+ *
+ * Lightbake shading, from the game's RS_LightBake_* programs (all variants share it):
+ *   layers = Σ_c A_Lightmap(uv2).c × _A_Lightmap_c_Intensity × _A_Lightmap_c     (c = R, G, B, A)
+ *   colour = base(uv0) × _BaseColor × _BaseColor_intensity [× _BaseColorSuppress]
+ *            × clamp(vertexColour + _VertexColor) [× _DefaultLightMap_Color] × _Default_LightMap(uv1)
+ *            + layers
+ * RS_LightBake_Ref (stage floor) and RS_FlowerSeal add URP specular/reflection terms that this
+ * leaves out. The project renders in gamma space, so textures are sampled raw and the result is
+ * written as is.
+ *
+ * Timeline mixing, as RendererMixerBehaviour / IntegratedRendererClip.FindActiveClips: one clip
+ * covering t -> its values; two (a, then b) -> w = mixOut((t - b.start) / (a.end - b.start)),
+ * mixOut = EaseInOut(0, 1, 1, 0), value = a·w + b·(1 - w) (w > 0.99 -> a, w < 0.01 -> b; textures
+ * aren't blended); none -> the track is blank and the material keeps its own value.
+ */
+import * as THREE from "three";
+
+export interface RendererTrack {
+  name: string;
+  kind: "renderer" | "avatar";
+  targets?: string[];
+  characters?: number[];
+  parts?: number[];
+  materialIndex: number;
+  colors: string[];
+  floats: string[];
+  textures: string[];
+  /** [start, end, colours rgba[], floats[], texture names (or null)[]], sorted by start. */
+  clips: [number, number, number[][], number[], (string | null)[]][];
+}
+
+export interface RenderersJson {
+  format: string;
+  textures: Record<string, string>;
+  timelines: Record<string, { tracks: RendererTrack[] }>;
+}
+
+const VERT = /* glsl */ `
+attribute vec2 uv1;
+attribute vec2 uv2;
+attribute vec4 color;
+varying vec2 vUv0;
+varying vec2 vUv1;
+varying vec2 vUv2;
+varying vec3 vColor;
+void main() {
+  vUv0 = uv;
+  vUv1 = uv1;
+  vUv2 = uv2;
+  vColor = color.rgb;
+  gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+}`;
+
+const FRAG = /* glsl */ `
+uniform sampler2D uBase;
+uniform sampler2D uDlm;
+uniform sampler2D uALm;
+uniform vec4 uBaseColor;
+uniform float uBaseIntensity;
+uniform float uSuppress;
+uniform vec3 uVertexColor;
+uniform vec3 uDlmColor;
+uniform vec4 uRepeat;
+uniform vec3 uAColor[4];
+uniform float uAIntensity[4];
+uniform float uAlphaTest;
+uniform float uBlend;
+varying vec2 vUv0;
+varying vec2 vUv1;
+varying vec2 vUv2;
+varying vec3 vColor;
+void main() {
+  vec4 base = texture2D(uBase, vUv0 * uRepeat.xy + uRepeat.zw);
+  if (uAlphaTest > 0.0 && base.a < uAlphaTest) discard;
+  vec3 c = base.rgb * uBaseColor.rgb * uBaseIntensity * uSuppress;
+  vec3 vc = clamp(vColor + uVertexColor, 0.0, 1.0) * uDlmColor;
+  vec3 dlm = texture2D(uDlm, vUv1).rgb;
+  vec4 a = texture2D(uALm, vUv2) * vec4(uAIntensity[0], uAIntensity[1], uAIntensity[2], uAIntensity[3]);
+  vec3 layers = a.r * uAColor[0] + a.g * uAColor[1] + a.b * uAColor[2] + a.a * uAColor[3];
+  gl_FragColor = vec4(c * vc * dlm + layers, uBlend > 0.5 ? base.a * uBaseColor.a : 1.0);
+}`;
+
+const CHANNELS = ["R", "G", "B", "A"] as const;
+
+function solid(r: number, g: number, b: number, a: number): THREE.DataTexture {
+  const t = new THREE.DataTexture(new Uint8Array([r, g, b, a]), 1, 1, THREE.RGBAFormat);
+  t.needsUpdate = true;
+  return t;
+}
+const WHITE = solid(255, 255, 255, 255);
+const BLACK = solid(0, 0, 0, 0);
+
+interface UnityMaterial {
+  floats: Record<string, number>;
+  colors: Record<string, number[]>;
+  textures: Record<string, number>;
+}
+
+const vec3Of = (c: number[] | undefined, d: number): THREE.Vector3 =>
+  c ? new THREE.Vector3(c[0], c[1], c[2]) : new THREE.Vector3(d, d, d);
+
+/** Is this exported venue material one of the lightbake shaders (it has a house lightmap)? */
+export function isLightbake(src: THREE.Material): boolean {
+  const u = src.userData.unity as UnityMaterial | undefined;
+  return !!u?.textures && u.textures._Default_LightMap !== undefined;
+}
+
+/** A lightbake material with the game's shading, from an exported venue material. */
+export async function createLightbakeMaterial(
+  src: THREE.MeshStandardMaterial,
+  texture: (index: number) => Promise<THREE.Texture>,
+): Promise<THREE.ShaderMaterial> {
+  const u = src.userData.unity as UnityMaterial;
+  const shader: string = src.userData.unityShader ?? "";
+  const raw = async (slot: string, fallback: THREE.Texture) => {
+    const i = u.textures[slot];
+    if (i === undefined) return fallback;
+    const t = (await texture(i)).clone(); // the loader caches textures; another material may use it differently
+    t.colorSpace = THREE.NoColorSpace; // gamma-space project: sample as stored
+    t.needsUpdate = true;
+    return t;
+  };
+  const baseSlot = ["_Base_color", "_BaseMap", "_MainTex", "_Base"].find((s) => u.textures[s] !== undefined);
+  const f = u.floats, c = u.colors;
+  const repeat = shader.includes("RS_LightBake_Ref") && c._Repeat ? c._Repeat : [1, 1, 0, 0];
+  const threshold = f._Threshold ?? f._AlphaClipThreshold ?? f._Cutoff ?? 0.5;
+  const m = new THREE.ShaderMaterial({
+    name: src.name,
+    vertexShader: VERT,
+    fragmentShader: FRAG,
+    uniforms: {
+      uBase: { value: baseSlot ? await raw(baseSlot, WHITE) : WHITE },
+      uDlm: { value: await raw("_Default_LightMap", WHITE) },
+      uALm: { value: await raw("_A_Lightmap", BLACK) },
+      uBaseColor: { value: new THREE.Vector4(...((c._BaseColor ?? [1, 1, 1, 1]) as [number, number, number, number])) },
+      uBaseIntensity: { value: f._BaseColor_intensity ?? 1 },
+      uSuppress: { value: shader.includes("Both_Flower") ? (f._BaseColorSuppress ?? 1) : 1 },
+      uVertexColor: { value: vec3Of(c._VertexColor, 1) },
+      uDlmColor: { value: vec3Of(c._DefaultLightMap_Color, 1) },
+      uRepeat: { value: new THREE.Vector4(...(repeat as [number, number, number, number])) },
+      uAColor: { value: CHANNELS.map((ch) => vec3Of(c[`_A_Lightmap_${ch}`], 0)) },
+      uAIntensity: { value: CHANNELS.map((ch) => f[`_A_Lightmap_${ch}_Intensity`] ?? 1) },
+      uAlphaTest: { value: src.alphaTest > 0 ? threshold : 0 },
+      uBlend: { value: src.transparent ? 1 : 0 },
+    },
+    transparent: src.transparent,
+    side: src.side,
+    depthWrite: src.depthWrite,
+  });
+  m.userData = { ...src.userData, lightbake: true };
+  return m;
+}
+
+/**
+ * A per-renderer copy of a lightbake material. ShaderMaterial.clone() would also clone every
+ * uniform texture; the copies share them and only get their own colours and numbers.
+ */
+export function copyLightbakeMaterial(m: THREE.ShaderMaterial): THREE.ShaderMaterial {
+  const uniforms: Record<string, THREE.IUniform> = {};
+  for (const [k, u] of Object.entries(m.uniforms)) {
+    const v = u.value;
+    uniforms[k] = {
+      value: Array.isArray(v) ? v.map((x) => (typeof x === "number" ? x : x.clone())) : v?.isTexture || typeof v !== "object" ? v : v.clone(),
+    };
+  }
+  const c = new THREE.ShaderMaterial({
+    name: m.name, vertexShader: m.vertexShader, fragmentShader: m.fragmentShader, uniforms,
+    transparent: m.transparent, side: m.side, depthWrite: m.depthWrite,
+  });
+  c.userData = m.userData;
+  return c;
+}
+
+/** One material property a track can set, with how to read the material's own value and write one. */
+interface Slot {
+  reset(): void;
+  color(v: number[]): void;
+  float(v: number): void;
+  texture(t: THREE.Texture | null): void;
+}
+
+/** Bind a Unity property name on a converted venue material (lightbake shader or basic material). */
+function bindProperty(m: THREE.Material, prop: string): Slot | null {
+  if ((m as THREE.ShaderMaterial).isShaderMaterial && m.userData.lightbake) {
+    const un = (m as THREE.ShaderMaterial).uniforms;
+    const ch = /^_A_Lightmap_([RGBA])(_Intensity)?$/.exec(prop);
+    if (prop === "_BaseColor") {
+      const d = (un.uBaseColor.value as THREE.Vector4).clone();
+      return { reset: () => un.uBaseColor.value.copy(d), color: (v) => un.uBaseColor.value.set(v[0], v[1], v[2], v[3]), float: () => {}, texture: () => {} };
+    }
+    if (prop === "_BaseColor_intensity") {
+      const d = un.uBaseIntensity.value as number;
+      return { reset: () => (un.uBaseIntensity.value = d), color: () => {}, float: (v) => (un.uBaseIntensity.value = v), texture: () => {} };
+    }
+    if (prop === "_VertexColor" || prop === "_DefaultLightMap_Color") {
+      const u = prop === "_VertexColor" ? un.uVertexColor : un.uDlmColor;
+      const d = (u.value as THREE.Vector3).clone();
+      return { reset: () => u.value.copy(d), color: (v) => u.value.set(v[0], v[1], v[2]), float: () => {}, texture: () => {} };
+    }
+    if (ch) {
+      const i = CHANNELS.indexOf(ch[1] as (typeof CHANNELS)[number]);
+      if (ch[2]) {
+        const arr = un.uAIntensity.value as number[];
+        const d = arr[i];
+        return { reset: () => (arr[i] = d), color: () => {}, float: (v) => (arr[i] = v), texture: () => {} };
+      }
+      const arr = un.uAColor.value as THREE.Vector3[];
+      const d = arr[i].clone();
+      return { reset: () => arr[i].copy(d), color: (v) => arr[i].set(v[0], v[1], v[2]), float: () => {}, texture: () => {} };
+    }
+    if (prop === "_A_Lightmap") {
+      const d = un.uALm.value as THREE.Texture;
+      return { reset: () => (un.uALm.value = d), color: () => {}, float: () => {}, texture: (t) => (un.uALm.value = t ?? d) };
+    }
+    return null;
+  }
+  const b = m as THREE.MeshBasicMaterial;
+  if (b.isMeshBasicMaterial && prop === "_BaseColor") {
+    const d = b.color.clone();
+    const dOpacity = b.opacity;
+    return {
+      reset: () => {
+        b.color.copy(d);
+        b.opacity = dOpacity;
+      },
+      color: (v) => {
+        b.color.setRGB(v[0], v[1], v[2], THREE.SRGBColorSpace);
+        if (b.transparent) b.opacity = v[3];
+      },
+      float: () => {},
+      texture: () => {},
+    };
+  }
+  return null;
+}
+
+interface BoundTrack {
+  track: RendererTrack;
+  /** maxEnd[i] = latest end among clips 0..i (non-decreasing), to find the first clip covering t. */
+  maxEnd: number[];
+  colors: Slot[][]; // per property, every target material's slot
+  floats: Slot[][];
+  textures: Slot[][];
+}
+
+/** Ease-in-out from 1 to 0 over [0, 1] (Unity AnimationCurve.EaseInOut with flat tangents). */
+const mixOut = (t: number) => 1 - t * t * (3 - 2 * t);
+
+/** Applies the active segment's renderer tracks to the venue's materials. */
+export class StageLighting {
+  private bound = new Map<string, BoundTrack[]>();
+  private textures = new Map<string, THREE.Texture>();
+  private current: string | null = null;
+
+  /**
+   * @param materialsAt materials of the renderer at a scene path (one per submesh), or [] if the
+   *   venue export doesn't have it (timeline-owned effects, inactive objects).
+   */
+  constructor(
+    private data: RenderersJson,
+    private segments: { start: number; timeline: string }[],
+    private materialsAt: (path: string) => THREE.Material[],
+    textureBase: string,
+  ) {
+    const loader = new THREE.TextureLoader();
+    for (const [name, file] of Object.entries(data.textures)) {
+      const t = loader.load(`${textureBase}/${file}`);
+      t.flipY = false; // the venue GLB's UVs follow glTF (v flipped at export)
+      t.colorSpace = THREE.NoColorSpace;
+      this.textures.set(name, t);
+    }
+  }
+
+  private bind(timeline: string): BoundTrack[] {
+    let b = this.bound.get(timeline);
+    if (b) return b;
+    b = [];
+    for (const track of this.data.timelines[timeline]?.tracks ?? []) {
+      if (track.kind !== "renderer" || !track.targets) continue;
+      const mats = track.targets.map((p) => this.materialsAt(p)[track.materialIndex]).filter((m): m is THREE.Material => !!m);
+      if (!mats.length) continue;
+      const slots = (names: string[]) => names.map((p) => mats.map((m) => bindProperty(m, p)).filter((s): s is Slot => !!s));
+      const maxEnd: number[] = [];
+      for (const c of track.clips) maxEnd.push(Math.max(c[1], maxEnd[maxEnd.length - 1] ?? -Infinity));
+      b.push({ track, maxEnd, colors: slots(track.colors), floats: slots(track.floats), textures: slots(track.textures) });
+    }
+    this.bound.set(timeline, b);
+    return b;
+  }
+
+  /** Set the materials for video time t. */
+  update(t: number) {
+    let seg: { start: number; timeline: string } | null = null;
+    for (const s of this.segments) if (s.start <= t) seg = s;
+    const tl = seg?.timeline ?? null;
+    if (tl !== this.current) {
+      if (this.current) for (const b of this.bind(this.current)) this.reset(b);
+      this.current = tl;
+    }
+    if (!tl || !seg) return;
+    const local = t - seg.start;
+    const tracks = this.bind(tl);
+    for (const b of tracks) this.reset(b);
+    for (const b of tracks) this.apply(b, local);
+  }
+
+  private reset(b: BoundTrack) {
+    for (const group of [b.colors, b.floats, b.textures]) for (const slots of group) for (const s of slots) s.reset();
+  }
+
+  private apply(b: BoundTrack, t: number) {
+    const clips = b.track.clips;
+    // The game takes the first two clips (in start order) that contain t. Clips are sorted by
+    // start: they lie before `end` (first start > t) and from `first` (first maxEnd >= t) on.
+    const search = (pred: (i: number) => boolean) => {
+      let lo = 0, hi = clips.length;
+      while (lo < hi) {
+        const mid = (lo + hi) >> 1;
+        if (pred(mid)) hi = mid;
+        else lo = mid + 1;
+      }
+      return lo;
+    };
+    const end = search((i) => clips[i][0] > t);
+    let a: (typeof clips)[number] | null = null, c: (typeof clips)[number] | null = null;
+    for (let i = search((i) => b.maxEnd[i] >= t); i < end; i++) {
+      if (clips[i][1] < t) continue;
+      if (!a) a = clips[i];
+      else {
+        c = clips[i];
+        break;
+      }
+    }
+    if (!a) return; // blank: the material keeps its own value
+    let w = 1;
+    if (c) {
+      const span = a[1] - c[0];
+      w = span > 0 ? mixOut(Math.min(1, Math.max(0, (t - c[0]) / span))) : 0;
+      if (w > 0.99) c = null;
+      else if (w < 0.01) {
+        a = c;
+        c = null;
+        w = 1;
+      }
+    }
+    b.colors.forEach((slots, i) => {
+      const va = a![2][i];
+      if (!va) return;
+      const vb = c?.[2][i];
+      const v = vb ? va.map((x, k) => x * w + vb[k] * (1 - w)) : va;
+      for (const s of slots) s.color(v);
+    });
+    b.floats.forEach((slots, i) => {
+      const va = a![3][i];
+      if (va === undefined) return;
+      const vb = c?.[3][i];
+      const v = vb !== undefined ? va * w + vb * (1 - w) : va;
+      for (const s of slots) s.float(v);
+    });
+    b.textures.forEach((slots, i) => {
+      const name = a![4][i];
+      const tex = name ? (this.textures.get(name) ?? null) : null;
+      for (const s of slots) s.texture(tex);
+    });
+  }
+}
