@@ -13,6 +13,7 @@ import { HumanoidSolver, qmul, qrot, toGltfQ, toGltfT, type AvatarJson, type Pos
 import { ChunkStore, MUSCLE_COUNT, type LiveIndex } from "./motion";
 import { FaceRig, LipStore, blinkAt, expressionAt, type ExpressionTrack, type FaceJson } from "./face";
 import { SubBoneStore } from "./subbones";
+import { InspixBloom } from "./bloom";
 import {
   StageLighting, copyLightbakeMaterial, createLightbakeMaterial, isLightbake, type ReflectionProbe, type RenderersJson,
 } from "./stageLighting";
@@ -217,6 +218,14 @@ export class LiveStage {
    * object matrix is then mirrored, three flips triangle winding (culling, two-sided normals) itself.
    */
   private readonly mirrorCamera = new THREE.PerspectiveCamera();
+  /**
+   * The venue's bloom (bloom.ts), on while the venue is shown: its InspixBloomVolume lives in the
+   * venue scene, and without it the game's volume stack has intensity 0 and the pass draws nothing.
+   * Set false to compare. One per view (main, back).
+   */
+  bloom = true;
+  private readonly bloomSupported: boolean;
+  private bloomViews: InspixBloom[] = [];
 
   constructor(
     private container: HTMLElement,
@@ -234,6 +243,7 @@ export class LiveStage {
     this.renderer = new THREE.WebGLRenderer({ antialias: true });
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
+    this.bloomSupported = InspixBloom.supported(this.renderer);
     this.mirrorCamera.matrixAutoUpdate = false;
     this.mirrorCamera.matrixWorldAutoUpdate = false;
     container.appendChild(this.renderer.domElement);
@@ -284,6 +294,7 @@ export class LiveStage {
   dispose() {
     this.disposed = true;
     this.controls.dispose();
+    for (const b of this.bloomViews) b.dispose();
     this.renderer.dispose();
     this.renderer.domElement.remove();
   }
@@ -331,13 +342,19 @@ export class LiveStage {
       back.lookAt(target);
     }
     const views = this.layout();
+    const bloom = this.bloom && this.bloomSupported && !!this.venue?.visible;
+    const draw = (cam: THREE.Camera, i: number, v: (typeof views)[number]) => {
+      if (!bloom) return this.renderer.render(this.scene, cam);
+      this.bloomViews[i] ??= new InspixBloom(Math.min(4, this.renderer.capabilities.maxSamples));
+      this.bloomViews[i].render(this.renderer, this.scene, cam, v.w, v.h);
+    };
     this.renderer.setScissorTest(this.split);
-    for (const v of views) {
+    for (const [i, v] of views.entries()) {
       this.renderer.setViewport(v.x, 0, v.w, v.h);
       this.renderer.setScissor(v.x, 0, v.w, v.h);
       this.prepareView(v.cam); // in unmirrored stage space: the mirror is applied below
       if (!v.mirror) {
-        this.renderer.render(this.scene, v.cam);
+        draw(v.cam, i, v);
         continue;
       }
       const mc = this.mirrorCamera;
@@ -350,7 +367,7 @@ export class LiveStage {
       mc.matrixWorld.copy(MIRROR_X).multiply(v.cam.matrixWorld).multiply(MIRROR_X);
       mc.matrixWorldInverse.copy(mc.matrixWorld).invert();
       this.scene.scale.x = -1;
-      this.renderer.render(this.scene, mc);
+      draw(mc, i, v);
       this.scene.scale.x = 1;
       this.scene.updateMatrixWorld(); // posing next frame reads world matrices
     }
