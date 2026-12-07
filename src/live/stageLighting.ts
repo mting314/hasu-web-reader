@@ -20,7 +20,9 @@
  * Timeline mixing, as RendererMixerBehaviour / IntegratedRendererClip.FindActiveClips: one clip
  * covering t -> its values; two (a, then b) -> w = mixOut((t - b.start) / (a.end - b.start)),
  * mixOut = EaseInOut(0, 1, 1, 0), value = a·w + b·(1 - w) (w > 0.99 -> a, w < 0.01 -> b; textures
- * aren't blended); none -> the track is blank and the material keeps its own value.
+ * aren't blended); none -> the track is blank and the material keeps its own value. Avatar tracks
+ * (CharacterLighting) mix the same way, and their values go to the members' toon materials
+ * (memberToon.ts), vectors included (_MainLightOffset, set with Material.SetVector).
  */
 import * as THREE from "three";
 
@@ -29,13 +31,18 @@ export interface RendererTrack {
   kind: "renderer" | "avatar";
   targets?: string[];
   characters?: number[];
+  /** Avatar tracks: CharacterMeshCategory indexes (every slot of those renderers)... */
   parts?: number[];
+  /** ...or named renderers and their slots (AvatarRendererTrack.materialRefDataArray). */
+  meshes?: { name: string; materialIndexes: number[] }[];
   materialIndex: number;
   colors: string[];
   floats: string[];
   textures: string[];
-  /** [start, end, colours rgba[], floats[], texture names (or null)[]], sorted by start. */
-  clips: [number, number, number[][], number[], (string | null)[]][];
+  /** Vector properties (the track's textureStPropertyNames, set with Material.SetVector). */
+  vectors?: string[];
+  /** [start, end, colours rgba[], floats[], texture names (or null)[], vectors xyzw[] (with vectors)], sorted by start. */
+  clips: [number, number, number[][], number[], (string | null)[], number[][]?][];
 }
 
 export interface RenderersJson {
@@ -306,21 +313,35 @@ interface BoundTrack {
 /** Ease-in-out from 1 to 0 over [0, 1] (Unity AnimationCurve.EaseInOut with flat tangents). */
 const mixOut = (t: number) => 1 - t * t * (3 - 2 * t);
 
-/** Applies the active segment's renderer tracks to the venue's materials. */
+/** An avatar track's mixed values at the current time (null = not set by the active clip). */
+export interface AvatarValues {
+  colors: (number[] | null)[];
+  floats: (number | null)[];
+  vectors: (number[] | null)[];
+}
+
+/**
+ * Applies the active segment's renderer tracks to the venue's materials, and hands its avatar
+ * tracks' values (the members' CharacterLighting) to `applyAvatar`, in track order.
+ */
 export class StageLighting {
   private bound = new Map<string, BoundTrack[]>();
+  private avatarTracks = new Map<string, { track: RendererTrack; maxEnd: number[] }[]>();
   private textures = new Map<string, THREE.Texture>();
   private current: string | null = null;
 
   /**
    * @param materialsAt materials of the renderer at a scene path (one per submesh), or [] if the
    *   venue export doesn't have it (timeline-owned effects, inactive objects).
+   * @param applyAvatar receives each active avatar track's values; the caller resets what it wrote
+   *   before every update (a blank track leaves the members' own values).
    */
   constructor(
     private data: RenderersJson,
     private segments: { start: number; timeline: string }[],
     private materialsAt: (path: string) => THREE.Material[],
     textureBase: string,
+    private applyAvatar?: (track: RendererTrack, values: AvatarValues) => void,
   ) {
     const loader = new THREE.TextureLoader();
     for (const [name, file] of Object.entries(data.textures)) {
@@ -340,9 +361,7 @@ export class StageLighting {
       const mats = track.targets.map((p) => this.materialsAt(p)[track.materialIndex]).filter((m): m is THREE.Material => !!m);
       if (!mats.length) continue;
       const slots = (names: string[]) => names.map((p) => mats.map((m) => bindProperty(m, p)).filter((s): s is Slot => !!s));
-      const maxEnd: number[] = [];
-      for (const c of track.clips) maxEnd.push(Math.max(c[1], maxEnd[maxEnd.length - 1] ?? -Infinity));
-      b.push({ track, maxEnd, colors: slots(track.colors), floats: slots(track.floats), textures: slots(track.textures) });
+      b.push({ track, maxEnd: maxEnds(track), colors: slots(track.colors), floats: slots(track.floats), textures: slots(track.textures) });
     }
     this.bound.set(timeline, b);
     return b;
@@ -362,6 +381,16 @@ export class StageLighting {
     const tracks = this.bind(tl);
     for (const b of tracks) this.reset(b);
     for (const b of tracks) this.apply(b, local);
+    if (this.applyAvatar) for (const a of this.avatars(tl)) this.applyAvatarTrack(a.track, a.maxEnd, local);
+  }
+
+  private avatars(timeline: string) {
+    let out = this.avatarTracks.get(timeline);
+    if (!out) {
+      out = (this.data.timelines[timeline]?.tracks ?? []).filter((t) => t.kind === "avatar").map((track) => ({ track, maxEnd: maxEnds(track) }));
+      this.avatarTracks.set(timeline, out);
+    }
+    return out;
   }
 
   private reset(b: BoundTrack) {
@@ -369,58 +398,92 @@ export class StageLighting {
   }
 
   private apply(b: BoundTrack, t: number) {
-    const clips = b.track.clips;
-    // The game takes the first two clips (in start order) that contain t. Clips are sorted by
-    // start: they lie before `end` (first start > t) and from `first` (first maxEnd >= t) on.
-    const search = (pred: (i: number) => boolean) => {
-      let lo = 0, hi = clips.length;
-      while (lo < hi) {
-        const mid = (lo + hi) >> 1;
-        if (pred(mid)) hi = mid;
-        else lo = mid + 1;
-      }
-      return lo;
-    };
-    const end = search((i) => clips[i][0] > t);
-    let a: (typeof clips)[number] | null = null, c: (typeof clips)[number] | null = null;
-    for (let i = search((i) => b.maxEnd[i] >= t); i < end; i++) {
-      if (clips[i][1] < t) continue;
-      if (!a) a = clips[i];
-      else {
-        c = clips[i];
-        break;
-      }
-    }
-    if (!a) return; // blank: the material keeps its own value
-    let w = 1;
-    if (c) {
-      const span = a[1] - c[0];
-      w = span > 0 ? mixOut(Math.min(1, Math.max(0, (t - c[0]) / span))) : 0;
-      if (w > 0.99) c = null;
-      else if (w < 0.01) {
-        a = c;
-        c = null;
-        w = 1;
-      }
-    }
+    const act = activeClips(b.track.clips, b.maxEnd, t);
+    if (!act) return; // blank: the material keeps its own value
+    const { a, c, w } = act;
     b.colors.forEach((slots, i) => {
-      const va = a![2][i];
-      if (!va) return;
-      const vb = c?.[2][i];
-      const v = vb ? va.map((x, k) => x * w + vb[k] * (1 - w)) : va;
-      for (const s of slots) s.color(v);
+      const v = mixVector(a[2][i], c?.[2][i], w);
+      if (v) for (const s of slots) s.color(v);
     });
     b.floats.forEach((slots, i) => {
-      const va = a![3][i];
-      if (va === undefined) return;
-      const vb = c?.[3][i];
-      const v = vb !== undefined ? va * w + vb * (1 - w) : va;
-      for (const s of slots) s.float(v);
+      const v = mixFloat(a[3][i], c?.[3][i], w);
+      if (v !== null) for (const s of slots) s.float(v);
     });
     b.textures.forEach((slots, i) => {
-      const name = a![4][i];
+      const name = a[4][i];
       const tex = name ? (this.textures.get(name) ?? null) : null;
       for (const s of slots) s.texture(tex);
     });
   }
+
+  private applyAvatarTrack(track: RendererTrack, maxEnd: number[], t: number) {
+    const act = activeClips(track.clips, maxEnd, t);
+    if (!act) return;
+    const { a, c, w } = act;
+    this.applyAvatar!(track, {
+      colors: track.colors.map((_, i) => mixVector(a[2][i], c?.[2][i], w)),
+      floats: track.floats.map((_, i) => mixFloat(a[3][i], c?.[3][i], w)),
+      // RendererMixerBehaviour blends the textureSt vectors like the colours
+      vectors: (track.vectors ?? []).map((_, i) => mixVector(a[5]?.[i], c?.[5]?.[i], w)),
+    });
+  }
+}
+
+type Clip = RendererTrack["clips"][number];
+
+/** maxEnd[i] = latest end among clips 0..i. */
+function maxEnds(track: RendererTrack): number[] {
+  const out: number[] = [];
+  for (const c of track.clips) out.push(Math.max(c[1], out[out.length - 1] ?? -Infinity));
+  return out;
+}
+
+/**
+ * The game's choice of clips at t: the first two (in start order) that contain t, and the weight
+ * of the first. Clips are sorted by start: they lie before `end` (first start > t) and from
+ * `first` (first maxEnd >= t) on. null = no clip (the track is blank).
+ */
+function activeClips(clips: Clip[], maxEnd: number[], t: number): { a: Clip; c: Clip | null; w: number } | null {
+  const search = (pred: (i: number) => boolean) => {
+    let lo = 0, hi = clips.length;
+    while (lo < hi) {
+      const mid = (lo + hi) >> 1;
+      if (pred(mid)) hi = mid;
+      else lo = mid + 1;
+    }
+    return lo;
+  };
+  const end = search((i) => clips[i][0] > t);
+  let a: Clip | null = null, c: Clip | null = null;
+  for (let i = search((i) => maxEnd[i] >= t); i < end; i++) {
+    if (clips[i][1] < t) continue;
+    if (!a) a = clips[i];
+    else {
+      c = clips[i];
+      break;
+    }
+  }
+  if (!a) return null;
+  let w = 1;
+  if (c) {
+    const span = a[1] - c[0];
+    w = span > 0 ? mixOut(Math.min(1, Math.max(0, (t - c[0]) / span))) : 0;
+    if (w > 0.99) c = null;
+    else if (w < 0.01) {
+      a = c;
+      c = null;
+      w = 1;
+    }
+  }
+  return { a, c, w };
+}
+
+function mixVector(va: number[] | undefined, vb: number[] | undefined, w: number): number[] | null {
+  if (!va) return null;
+  return vb ? va.map((x, k) => x * w + vb[k] * (1 - w)) : va;
+}
+
+function mixFloat(va: number | undefined, vb: number | undefined, w: number): number | null {
+  if (va === undefined) return null;
+  return vb !== undefined ? va * w + vb * (1 - w) : va;
 }
