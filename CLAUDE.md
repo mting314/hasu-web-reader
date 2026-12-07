@@ -16,7 +16,7 @@ setup). This file records what we've learned about how the game's assets work.
 - The user sometimes runs another agent in this repo at the same time. Check `git status`
   before editing shared files; put separate work in a git worktree.
 - **Read the game's code before guessing a behavior.** The client's Il2Cpp dump is in
-  `data-inspect/client-dump/` (see "The game's code" below). If a question is "how does the game
+  `data-inspect/client-dump-5.1.0/` (see "The game's code" below). If a question is "how does the game
   do X" (blend times, what a command argument means, packet layouts), grep `dump.cs` for the class
   and disassemble the method. Don't brute-force it from data or tune it by eye.
 - **Do not reinvent Unity, glTF, or Three.js from scratch.** Before writing custom solvers,
@@ -76,7 +76,14 @@ long/immutable caching with versioned paths.
 `archive/` in the bucket holds the Fes×LIVE / With×MEETS stream archive, copied from the
 community dump on MEGA with the game server's layout kept (`archive/hls/<stream>/` byte-range
 fMP4 HLS, `archive/alst/<live>/` the live-motion recording). Only the best video and audio
-rendition per stream is kept. Docs media lives in the separate public bucket
+rendition per stream is kept. **Only one live has motion data:** the 2026-03-30 Bloom Garden Party
+Fes×LIVE. In the API's archive details (`data-inspect/mega-metadata/archives/`, 398 archives) it is
+the only one with an `archive_url` / `external_link` to `archive/alst/`; every other Fes×LIVE and
+With×MEETS archive is video-only, and the HAR captures agree. The members' motion was live mocap:
+the song timelines (`3d_timeline_*`) hold only stage and camera clips (no humanoid clips), so
+other lives' choreography can't be rebuilt from the assets. Of the other 3D Fes×LIVEs, only
+竜胆祭 (2025-10-31) and The Buds after Snowmelt (2025-12-28) still have their timeline bundles in
+the iOS dump. Docs media lives in the separate public bucket
 `gs://hasu-web-reader-docs`.
 
 The app reads assets as `/assets/<path>`. With `VITE_ASSET_BASE_URL` set (see `.env.local`),
@@ -337,6 +344,36 @@ index (`containers`); rebuild the index with
 Clips and Avatars are self-contained; meshes and materials reference other bundles through
 `deps` (CAB names, `BundleIndex.by_cab`). `read_typetree()` gives plain dicts.
 
+**Where the dumps come from.** The community MEGA folder
+`https://mega.nz/folder/ODpmFLjC#y0cayHNmpPBiUImPhQVR4w` has `Assets/` (the 7z dumps and
+`archive/`; the old link `KSQ2GAjA` is this subfolder), `Metadata/` (resource catalogs, the API's
+archive / gacha details, the 5.1.0 masterdata schema), `Captures/` (HAR files), `Apps/` and
+`Patches/`. `.inspect-tmp/tools/mega/mega_folder.py list|get` downloads single files (brew isn't
+writable here). The metadata we use is in `data-inspect/mega-metadata/`.
+
+**Decoding raw assets (Hailstorm).** `llll-assets-raw.7z` (`raw/xx/<26 base32 chars>`) is named
+and keyed by the resource catalog, which the 7z dumps don't include. The decrypted R2606002 catalog
+(client 5.1.0) is in the MEGA folder's `Metadata/Versions/{iOS,Android}/` as `manifest.sqlite`;
+we use `data-inspect/mega-metadata/ios/R2606002/manifest.sqlite`. Its
+`record(label, type, resource_type, priority, size, checksum, seed)` table covers every raw file.
+Verified on 2026-12-07 against the 5.1.0 code: all 5,603 raw records match a dump file of the same
+size, and `story_main_10400703.txt` decodes byte-identical to `story_main_txt.zip`. The decoder
+(`uv run --group data --with lz4 python -I .inspect-tmp/tools/hailstorm/hailstorm.py <manifest.sqlite> <label> <in> <out>`)
+and its notes are in `.inspect-tmp/tools/hailstorm/`.
+- File name (`Catalog.Entry.GetRealName`, 5.1.0 RVA 0x4E4AF1C) = lowercase unpadded base32 of
+  `MD5(BE64 checksum ‖ BE64 crc64(label) ‖ LEB128 size)`. `HashLib.Crc64` is CRC-64/ECMA
+  (poly `0x42F0E1EBA9EA3693`, MSB-first, init 0, no xorout) over the low byte of each UTF-16 char.
+  The SQLite stores `checksum`/`seed` as signed int64.
+- `resource_type` 128 (CRI `.acb/.awb/.usm`, `.mp4`) is stored plain, which is why
+  `extract_cri_banks.py` works without the catalog.
+- `resource_type` 192 (`EncodedBin0File`: `.txt/.tsv/.csv/.bytes`; `AssetDecoder.DecodeRaw`,
+  RVA 0x4EA2BE0): `SHA-256(blob64 ‖ BE64 (seed & 0x7fff…) ‖ BE64 crc64(label) ‖ BE32 crc32("raw") ‖ LEB128 size)`.
+  Bytes 0–15 are the AES-128 key and 16–31 the IV; decrypt with AES-CBC/PKCS7, then decompress an
+  LZ4 frame. `blob64` is a `<PrivateImplementationDetails>` `FieldRVA` array: 5.1.0
+  `global-metadata.dat` field-default entry 5121 (it's in `hailstorm.py`). Masterdata `.tsv`
+  decode to a binary table format, and rhythm-game `.bytes` charts still look scrambled after this
+  step (another layer, not looked at yet).
+
 **Converting motions** (`uv run scripts/export_motions.py --scripts 10300101 10300102 --check`,
 or explicit `mot_…` ids). The clips are Mecanim *humanoid* clips: curves hold muscle values,
 root motion and IK goals, not bone transforms. `scripts/unity_assets.py` does it:
@@ -365,20 +402,29 @@ that CPU renderer predates the ground rule above and doesn't exercise the shader
 retargeting; it's kept only for the old proof videos. `3d/metadata/motions.json` has the Japanese
 description of each motion, which is useful for checking what you see.
 
-## The game's code (`data-inspect/client-dump/`)
+## The game's code (`data-inspect/client-dump-5.1.0/`)
 
-Pulled from the transfer VM (`hasu-archive-mover`, `~/client/dump/` and the APK's
-`lib/arm64-v8a/`); git-ignored like the rest of `data-inspect/`.
+Git-ignored like the rest of `data-inspect/`. **`dump.cs` and `libil2cpp.so` must come from the
+same build**; RVAs differ between versions.
 
-| File | What it is |
+| Path | What it is |
 | --- | --- |
-| `dump.cs` (66 MB) | Il2CppDumper output: every C# class, field (with offsets), enum, constant and method signature, with each method's `RVA`. No method bodies. |
-| `stringliteral.json` | The 27,915 C# string literals (metadata addresses, not VAs in the .so). |
-| `libil2cpp.so` (161 MB) | The compiled ARM64 game code. Method bodies live here at the RVA from `dump.cs` (VA = RVA). |
+| `client-dump-5.1.0/dump.cs` (66 MB) | Il2CppDumper output for client 5.1.0 (the last version): every C# class, field (with offsets), enum, constant and method signature, with each method's `RVA`. No method bodies. |
+| `client-dump-5.1.0/libil2cpp.so` (161 MB) | The matching compiled ARM64 game code. Method bodies live here at the RVA from `dump.cs` (VA = RVA). |
+| `client-dump/dump.cs`, `stringliteral.json` | The older Android **5.0.1** dump (no matching `.so`; the `hasu-archive-mover` VM it came from is gone). **The RVAs quoted elsewhere in this file are 5.0.1's**: find the method by name in the 5.1.0 `dump.cs` before disassembling. |
+
+The 5.1.0 `global-metadata.dat` (string literals, field default / `FieldRVA` data) is in
+`.inspect-tmp/llll-alfa/re/assets/bin/Data/Managed/Metadata/`. The MEGA folder (above) also has
+decrypted IPAs and APKs for 4.12.0, 5.0.1 and 5.1.0.
 
 How to read a method: find it in `dump.cs` (`grep -n "class CharaMotionCommand" …`), take its
 RVA, and disassemble that range with
-`/usr/bin/objdump -d --start-address=0x… --stop-address=0x… data-inspect/client-dump/libil2cpp.so`.
+`/usr/bin/objdump -d --start-address=0x… --stop-address=0x… data-inspect/client-dump-5.1.0/libil2cpp.so`.
+`.inspect-tmp/tools/hailstorm/dis.py <dump.cs> <libil2cpp.so> <rva>` does the same and names the
+`bl` targets. A global the code loads through `adrp`/`ldr` and passes to
+`il2cpp_codegen_initialize_runtime_metadata` is a metadata slot: `slots.py` follows its
+relocation to an encoded token (type 5 = string literal, 7 = `FieldRVA`) and `meta.py` reads the
+literal from `global-metadata.dat`.
 Float literals are `mov w8, #0x…` / `fmov` immediates or loads from `.rodata` (read them with
 `struct.unpack('<f')`; the first PT_LOAD maps file offset = VA). Static fields are reached through
 `[class + 0xb8]` + the field offset from `dump.cs`. Namespaces: `Tecotec.*` = story (ADV) engine,
