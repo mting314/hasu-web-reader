@@ -551,9 +551,12 @@ Unity's own humanoid look-at, ported in `src/engine/storyLookAt.ts`:
 - **Lightbake shading** (all `RS_LightBake_*` variants): `base(uv0) × _BaseColor ×
   _BaseColor_intensity × clamp(vertexColour + _VertexColor) × _Default_LightMap(uv1) + Σ_c
   _A_Lightmap(uv2).c × _A_Lightmap_c_Intensity × _A_Lightmap_c` (c = R, G, B, A light layers).
-  `RS_LightBake_Ref` (stage floor) and `RS_FlowerSeal` add URP specular/reflections/dynamic lights
-  on top (not ported). The venue's only post-processing is `InspixBloomVolume` (threshold 1,
-  intensity 1.5); no tone mapping.
+  That is the output of `RS_LightBake_Add*`. `RS_LightBake_Ref` (stage floor) and `RS_FlowerSeal`
+  use it as the **albedo** of URP Lit instead: ambient is 0 (Skybox ambient, intensity 0) and
+  `ChLight`'s culling mask (layer 21) leaves the floor (layer 0) unlit, so they show only the
+  reflection probe (custom cubemaps, `scenes[0].extras.reflectionProbes`; ported) and the DMX spot
+  pools (additional lights; not yet). The venue's only post-processing is `InspixBloomVolume`
+  (threshold 1, intensity 1.5); no tone mapping.
 - **Per-segment lighting**: each 3d_timeline's Root timeline starts sub-timelines through
   ControlTracks (BG, CharacterLighting, Effect, Pinspot, FixtureSequence, ...). `RendererTrack`s
   (BG) set the venue's `_BaseColor`/`_A_Lightmap_*` (and swap `_A_Lightmap` textures) per

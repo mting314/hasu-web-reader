@@ -7,9 +7,15 @@
  *   colour = base(uv0) × _BaseColor × _BaseColor_intensity [× _BaseColorSuppress]
  *            × clamp(vertexColour + _VertexColor) [× _DefaultLightMap_Color] × _Default_LightMap(uv1)
  *            + layers
- * RS_LightBake_Ref (stage floor) and RS_FlowerSeal add URP specular/reflection terms that this
- * leaves out. The project renders in gamma space, so textures are sampled raw and the result is
- * written as is.
+ * In RS_LightBake_Add* that is the output. RS_LightBake_Ref (stage floor) and RS_FlowerSeal (the
+ * flower seal) feed it to URP's Lit lighting as the albedo instead: diffuse = albedo × 0.96(1 - m)
+ * × (ambient + main light + additional lights) + the reflection probe × specular. In the venue the
+ * ambient is 0 (Skybox ambient at intensity 0), ChLight only lights layer 21 (the members) and the
+ * additional lights are the DMX spots (not played yet), so these surfaces show only their probe
+ * reflection: env(reflect, mip = pr(1.7 - 0.7pr)·6) × intensity × 1/(r² + 1) ×
+ * lerp(F0, grazing, (1 - N·V)⁴), F0 = lerp(0.04, albedo, m), grazing = saturate(smoothness + 1 -
+ * 0.96(1 - m)), pr = 1 - smoothness, r = max(pr², 1/128). The project renders in gamma space, so
+ * textures are sampled raw and the result is written as is.
  *
  * Timeline mixing, as RendererMixerBehaviour / IntegratedRendererClip.FindActiveClips: one clip
  * covering t -> its values; two (a, then b) -> w = mixOut((t - b.start) / (a.end - b.start)),
@@ -46,12 +52,17 @@ varying vec2 vUv0;
 varying vec2 vUv1;
 varying vec2 vUv2;
 varying vec3 vColor;
+varying vec3 vWorldPos;
+varying vec3 vWorldNormal;
 void main() {
   vUv0 = uv;
   vUv1 = uv1;
   vUv2 = uv2;
   vColor = color.rgb;
-  gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+  vec4 wp = modelMatrix * vec4(position, 1.0);
+  vWorldPos = wp.xyz;
+  vWorldNormal = normalize(mat3(modelMatrix) * normal);
+  gl_Position = projectionMatrix * viewMatrix * wp;
 }`;
 
 const FRAG = /* glsl */ `
@@ -68,10 +79,18 @@ uniform vec3 uAColor[4];
 uniform float uAIntensity[4];
 uniform float uAlphaTest;
 uniform float uBlend;
+uniform samplerCube uEnv;
+uniform float uEnvIntensity;
+uniform sampler2D uMetalMap;
+uniform float uMetalUv2;
+uniform float uMetallic;
+uniform float uSmoothness;
 varying vec2 vUv0;
 varying vec2 vUv1;
 varying vec2 vUv2;
 varying vec3 vColor;
+varying vec3 vWorldPos;
+varying vec3 vWorldNormal;
 void main() {
   vec4 base = texture2D(uBase, vUv0 * uRepeat.xy + uRepeat.zw);
   if (uAlphaTest > 0.0 && base.a < uAlphaTest) discard;
@@ -80,7 +99,26 @@ void main() {
   vec3 dlm = texture2D(uDlm, vUv1).rgb;
   vec4 a = texture2D(uALm, vUv2) * vec4(uAIntensity[0], uAIntensity[1], uAIntensity[2], uAIntensity[3]);
   vec3 layers = a.r * uAColor[0] + a.g * uAColor[1] + a.b * uAColor[2] + a.a * uAColor[3];
-  gl_FragColor = vec4(c * vc * dlm + layers, uBlend > 0.5 ? base.a * uBaseColor.a : 1.0);
+  vec3 core = c * vc * dlm + layers;
+#ifdef PBR
+  // URP Lit with core as the albedo: no ambient, no main light (see the header), probe reflection
+  float k = texture2D(uMetalMap, uMetalUv2 > 0.5 ? vUv2 : vUv1).r;
+  float metallic = clamp(k * uMetallic, 0.0, 1.0);
+  float smoothness = clamp(k * uSmoothness, 0.0, 1.0);
+  float oneMinusReflectivity = 0.96 - 0.96 * metallic;
+  vec3 f0 = mix(vec3(0.04), core, metallic);
+  float pr = 1.0 - smoothness;
+  float r = max(pr * pr, 0.0078125);
+  vec3 n = normalize(vWorldNormal);
+  if (!gl_FrontFacing) n = -n;
+  vec3 v = normalize(cameraPosition - vWorldPos);
+  vec3 refl = reflect(-v, n);
+  vec3 env = textureLod(uEnv, vec3(-refl.x, refl.y, refl.z), pr * (1.7 - 0.7 * pr) * 6.0).rgb * uEnvIntensity;
+  float fresnel = pow(1.0 - clamp(dot(n, v), 0.0, 1.0), 4.0);
+  float grazing = clamp(smoothness + 1.0 - oneMinusReflectivity, 0.0, 1.0);
+  core = env * (1.0 / (r * r + 1.0)) * mix(f0, vec3(grazing), fresnel);
+#endif
+  gl_FragColor = vec4(core, uBlend > 0.5 ? base.a * uBaseColor.a : 1.0);
 }`;
 
 const CHANNELS = ["R", "G", "B", "A"] as const;
@@ -109,9 +147,16 @@ export function isLightbake(src: THREE.Material): boolean {
 }
 
 /** A lightbake material with the game's shading, from an exported venue material. */
+export interface ReflectionProbe {
+  name: string;
+  intensity: number;
+  cube: THREE.CubeTexture;
+}
+
 export async function createLightbakeMaterial(
   src: THREE.MeshStandardMaterial,
   texture: (index: number) => Promise<THREE.Texture>,
+  probes: ReflectionProbe[],
 ): Promise<THREE.ShaderMaterial> {
   const u = src.userData.unity as UnityMaterial;
   const shader: string = src.userData.unityShader ?? "";
@@ -127,11 +172,23 @@ export async function createLightbakeMaterial(
   const f = u.floats, c = u.colors;
   const repeat = shader.includes("RS_LightBake_Ref") && c._Repeat ? c._Repeat : [1, 1, 0, 0];
   const threshold = f._Threshold ?? f._AlphaClipThreshold ?? f._Cutoff ?? 0.5;
+  // URP Lit variants: metallic/smoothness from _MetallicMap (uv2, × _Metallic/_Glossiness) on the
+  // floor, from _Mask (uv1, × _Metallic/_Smoothness) on the seal; the seal reflects its own probe
+  const seal = shader.includes("RS_FlowerSeal");
+  const pbr = seal || shader.includes("RS_LightBake_Ref");
+  const probe = probes.find((p) => p.name.includes("Seal") === seal) ?? probes[0];
   const m = new THREE.ShaderMaterial({
     name: src.name,
     vertexShader: VERT,
     fragmentShader: FRAG,
+    defines: pbr && probe ? { PBR: "" } : {},
     uniforms: {
+      uEnv: { value: probe?.cube ?? null },
+      uEnvIntensity: { value: probe?.intensity ?? 0 },
+      uMetalMap: { value: await raw(seal ? "_Mask" : "_MetallicMap", WHITE) },
+      uMetalUv2: { value: seal ? 0 : 1 },
+      uMetallic: { value: f._Metallic ?? 0 },
+      uSmoothness: { value: (seal ? f._Smoothness : f._Glossiness) ?? 0.5 },
       uBase: { value: baseSlot ? await raw(baseSlot, WHITE) : WHITE },
       uDlm: { value: await raw("_Default_LightMap", WHITE) },
       uALm: { value: await raw("_A_Lightmap", BLACK) },
@@ -163,12 +220,12 @@ export function copyLightbakeMaterial(m: THREE.ShaderMaterial): THREE.ShaderMate
   for (const [k, u] of Object.entries(m.uniforms)) {
     const v = u.value;
     uniforms[k] = {
-      value: Array.isArray(v) ? v.map((x) => (typeof x === "number" ? x : x.clone())) : v?.isTexture || typeof v !== "object" ? v : v.clone(),
+      value: Array.isArray(v) ? v.map((x) => (typeof x === "number" ? x : x.clone())) : v === null || v.isTexture || typeof v !== "object" ? v : v.clone(),
     };
   }
   const c = new THREE.ShaderMaterial({
     name: m.name, vertexShader: m.vertexShader, fragmentShader: m.fragmentShader, uniforms,
-    transparent: m.transparent, side: m.side, depthWrite: m.depthWrite,
+    defines: { ...m.defines }, transparent: m.transparent, side: m.side, depthWrite: m.depthWrite,
   });
   c.userData = m.userData;
   return c;

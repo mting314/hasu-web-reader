@@ -13,6 +13,8 @@ writes <out>/<stage>.glb and <out>/<stage>_report.json:
   combined world-space mesh; their submeshes are cut out into a root-level node
   "<name> (batched)" with extras.renderer = the renderer's scene path. Renderers in LOD 1+ of a
   LODGroup are skipped; disabled renderers get extras.rendererEnabled = false.
+- Reflection probes with custom cubemaps: scenes[0].extras.reflectionProbes (position, box,
+  intensity, the six cubemap faces as glTF images), reflected by the PBR lightbake variants.
 - Materials: base colour factor/texture, alpha mode and culling from the Unity material; extras
   unityShader, additive (One/One blending), lightMap (glTF texture index of _Default_LightMap,
   kept for older viewers) and unity = {floats, colors, textures: {slot: glTF texture index}} with
@@ -42,14 +44,14 @@ from pathlib import Path
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))  # python -I leaves the script dir off sys.path
-from export_live_costume import FLOAT, UBYTE, UINT, USHORT, Gltf, load_closure, ref_key, try_deref  # noqa: F401
+from export_live_costume import FLOAT, UBYTE, UINT, USHORT, Gltf, load_closure, ref_key, trs_mat, try_deref  # noqa: F401
 import unity_assets as UA
 import pygltflib as G
 from UnityPy.helpers.MeshHelper import MeshHandler
 
 BASE_SLOTS = ("_Base_color", "_BaseMap", "_MainTex", "_Base", "_BaseColorMap", "_Texture2D")
 # Texture slots embedded besides the base texture: what the lightbake shaders sample.
-LIGHTBAKE_SLOTS = ("_Default_LightMap", "_A_Lightmap", "_Mask", "_NormalMap")
+LIGHTBAKE_SLOTS = ("_Default_LightMap", "_A_Lightmap", "_Mask", "_NormalMap", "_MetallicMap")
 ADDITIVE_SHADERS = ("Inspix/InGame/Light/", "Densyoku", "rs_penlight", "RS_Fixture2504")
 
 
@@ -268,7 +270,7 @@ class StageExporter:
             nodes.append(b)
             nodes[0].children.append(len(nodes) - 1)
         g.nodes = nodes
-        g.scenes = [G.Scene(name=self.stage, nodes=[0])]
+        g.scenes = [G.Scene(name=self.stage, nodes=[0], extras={"reflectionProbes": self.probes(by_type)})]
         g.scene = 0
         out_dir.mkdir(parents=True, exist_ok=True)
         glb = out_dir / f"{self.stage}.glb"
@@ -278,6 +280,67 @@ class StageExporter:
         rep = out_dir / f"{self.stage}_report.json"
         rep.write_text(json.dumps(report, indent=1, ensure_ascii=False))
         return glb, rep
+
+    def probes(self, by_type) -> list[dict]:
+        """Reflection probes with custom cubemaps: position (glTF space), box, intensity and the six faces
+        (+X, -X, +Y, -Y, +Z, -Z in Unity's axes) as glTF image indices. The PBR lightbake variants
+        (RS_LightBake_Ref, RS_FlowerSeal) reflect them."""
+        out = []
+        for o in by_type["ReflectionProbe"]:
+            tt = o.read_typetree()
+            go = o.read().m_GameObject.read()
+            cube = try_deref(o.read().m_CustomBakedTexture) if tt.get("m_Mode") == 2 else None
+            if not go.m_IsActive or not tt.get("m_Enabled") or cube is None:
+                continue
+            faces = self.cubemap_faces(cube)
+            if faces is None:
+                continue
+            tr = go.m_Transform.read()
+            # world position: walk up the hierarchy (probes sit under plain transforms)
+            m = np.eye(4)
+            t = tr
+            while t is not None:
+                lp, lr, ls = t.m_LocalPosition, t.m_LocalRotation, t.m_LocalScale
+                m = trs_mat([lp.x, lp.y, lp.z], [lr.x, lr.y, lr.z, lr.w], [ls.x, ls.y, ls.z]) @ m
+                t = try_deref(t.m_Father).read() if t.m_Father.m_PathID else None
+            pos = UA.unity_to_gltf_t(m[:3, 3] + np.array([tt["m_BoxOffset"][k] for k in "xyz"]))
+            out.append({"name": go.m_Name, "position": [round(float(x), 4) for x in pos],
+                        "boxSize": [round(float(tt["m_BoxSize"][k]), 4) for k in "xyz"],
+                        "intensity": float(tt.get("m_IntensityMultiplier", 1.0)), "faces": faces,
+                        "cubemap": cube.read().m_Name})
+        return out
+
+    def cubemap_faces(self, cube_r) -> list[int] | None:
+        """Decode a Cubemap's six mip-0 faces (ASTC only, what the iOS bundles use) into glTF images."""
+        import texture2ddecoder
+        from PIL import Image
+        c = cube_r.read()
+        fmt = int(c.m_TextureFormat)
+        astc = {48: 4, 49: 5, 50: 6, 51: 8, 52: 10, 53: 12}.get(fmt)
+        if astc is None:
+            self.notes.append(f"cubemap {c.m_Name}: format {fmt} not decoded")
+            return None
+        data = bytes(c.image_data or b"")
+        sd = getattr(c, "m_StreamData", None)
+        if not data and sd is not None and sd.size:  # pixels in the bundle's .resS
+            from UnityPy.helpers import ResourceReader
+            data = bytes(ResourceReader.get_resource_data(sd.path, c.object_reader.assets_file, sd.offset, sd.size))
+        w, h, mips = c.m_Width, c.m_Height, max(1, c.m_MipCount)
+        blocks = lambda n: (n + astc - 1) // astc  # noqa: E731
+        face_bytes = sum(blocks(max(1, w >> i)) * blocks(max(1, h >> i)) * 16 for i in range(mips))
+        if len(data) < 6 * face_bytes:
+            self.notes.append(f"cubemap {c.m_Name}: {len(data)} bytes for 6 x {face_bytes}")
+            return None
+        out = []
+        for f in range(6):
+            mip0 = data[f * face_bytes: f * face_bytes + blocks(w) * blocks(h) * 16]
+            img = Image.frombuffer("RGBA", (w, h), texture2ddecoder.decode_astc(mip0, w, h, astc, astc), "raw", "BGRA")
+            buf = io.BytesIO()
+            img.save(buf, format="PNG")  # rows as stored (bottom-up in Unity's convention)
+            g = self.out.g
+            g.images.append(G.Image(name=f"{c.m_Name}_{f}", mimeType="image/png", bufferView=self.out.view(buf.getvalue())))
+            out.append(len(g.images) - 1)
+        return out
 
     def renderer(self, mr_o, mf_o, node: G.Node, path: str, lod_skip: set, batched: list):
         if mr_o.path_id in lod_skip:

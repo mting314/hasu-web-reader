@@ -13,7 +13,9 @@ import { HumanoidSolver, qmul, qrot, toGltfQ, toGltfT, type AvatarJson, type Pos
 import { ChunkStore, MUSCLE_COUNT, type LiveIndex } from "./motion";
 import { FaceRig, LipStore, blinkAt, expressionAt, type ExpressionTrack, type FaceJson } from "./face";
 import { SubBoneStore } from "./subbones";
-import { StageLighting, copyLightbakeMaterial, createLightbakeMaterial, isLightbake, type RenderersJson } from "./stageLighting";
+import {
+  StageLighting, copyLightbakeMaterial, createLightbakeMaterial, isLightbake, type ReflectionProbe, type RenderersJson,
+} from "./stageLighting";
 
 export const MEMBER_COLORS: Record<number, string> = {
   1021: "#68be8d", 1022: "#ba2636", 1023: "#e5a1c3",
@@ -647,6 +649,21 @@ export class LiveStage {
   private async prepareVenue(gltf: GLTF) {
     const off = new THREE.MeshBasicMaterial({ visible: false });
     const texture = (i: number) => gltf.parser.getDependency("texture", i) as Promise<THREE.Texture>;
+    // Reflection probes (export_live_stage.py): six face images each, reflected by the URP Lit variants
+    const parser = gltf.parser as unknown as {
+      loadImageSource(i: number, loader: THREE.Loader): Promise<THREE.Texture>;
+      textureLoader: THREE.Loader;
+    };
+    type ProbeJson = { name: string; intensity: number; faces: number[] };
+    const probes: ReflectionProbe[] = await Promise.all(
+      ((gltf.scene.userData.reflectionProbes ?? []) as ProbeJson[]).map(async (p) => {
+        const faces = await Promise.all(p.faces.map((i) => parser.loadImageSource(i, parser.textureLoader)));
+        const cube = new THREE.CubeTexture(faces.map((t) => t.image));
+        cube.colorSpace = THREE.NoColorSpace;
+        cube.needsUpdate = true;
+        return { name: p.name, intensity: p.intensity, cube };
+      }),
+    );
     const convert = async (src: THREE.MeshStandardMaterial): Promise<THREE.Material> => {
       src.dispose();
       // Every additive material here is a light the show's cues drive (DMX beams and their floor
@@ -655,7 +672,7 @@ export class LiveStage {
       if (src.userData.additive) return off;
       // Venue exports with the full Unity material (export_live_stage.py): the game's lightbake
       // shading, which the timelines' renderer tracks drive (stageLighting.ts).
-      if (isLightbake(src)) return createLightbakeMaterial(src, texture);
+      if (isLightbake(src)) return createLightbakeMaterial(src, texture, probes);
       const { r, g, b } = src.color;
       const m = new THREE.MeshBasicMaterial({
         name: src.name, map: src.map, color: new THREE.Color().setRGB(r, g, b, THREE.SRGBColorSpace),
