@@ -539,7 +539,7 @@ Unity's own humanoid look-at, ported in `src/engine/storyLookAt.ts`:
   Read from the 5.1.0 `libil2cpp.so` (in `.inspect-tmp/llll-alfa/`) with an Il2CppDumper run on its
   own metadata; its file offset = RVA - 0x4000, unlike 5.0.1's `dump.cs`.
 
-### Live venue and its lighting (`export_live_stage.py`, `export_live_lighting.py`)
+### Live venue and its lighting (`export_live_stage.py`, `export_live_lighting.py`, `export_live_dmx.py`)
 
 - **Venue**: `scripts/export_live_stage.py 3d_stage_39` exports the scene bundle
   (`Assets/.../Live/3d/Scenes/3d_stage_39.unity`) to `live/stage/<stage>.glb`: node pids =
@@ -554,8 +554,10 @@ Unity's own humanoid look-at, ported in `src/engine/storyLookAt.ts`:
   That is the output of `RS_LightBake_Add*`. `RS_LightBake_Ref` (stage floor) and `RS_FlowerSeal`
   use it as the **albedo** of URP Lit instead: ambient is 0 (Skybox ambient, intensity 0) and
   `ChLight`'s culling mask (layer 21) leaves the floor (layer 0) unlit, so they show only the
-  reflection probe (custom cubemaps, `scenes[0].extras.reflectionProbes`; ported) and the DMX spot
-  pools (additional lights; not yet).
+  reflection probe (custom cubemaps, `scenes[0].extras.reflectionProbes`; ported). **The scene has no
+  other Light** (ChLight is its only `Light`, and no code creates one): the light pools on the floor
+  are the fixtures' `BeamDecal` projector meshes drawn over it (see "Moving lights" below), not
+  additional lights, so the PBR branch has no light term to add.
 - **Bloom** (`src/live/bloom.ts`): the venue scene's only volume is a global `Volume` with
   `GlobalVolumeProfile2504` holding one `Inspix.PostProcessing.InspixBloomVolume` (iteration 4,
   threshold 1, intensity 1.5, tempTexRes 0.75; lowResolution not overridden, so the ctor default
@@ -589,8 +591,7 @@ Unity's own humanoid look-at, ported in `src/engine/storyLookAt.ts`:
   first two clips containing t, w = EaseInOut(0,1,1,0)((t - b.start)/(a.end - b.start)), value =
   a·w + b·(1-w), w > 0.99 / < 0.01 snap; no clip -> the material's own value.
   `export_live_lighting.py <live dir>` writes all of it to `renderers.json` (+ swapped textures);
-  `src/live/stageLighting.ts` applies it. The moving lights (DMX cues in `live/<live>/lighting/`,
-  beams, Densyoku, blinders, penlights) aren't played yet.
+  `src/live/stageLighting.ts` applies it.
 - **Member shading** (`src/live/memberToon.ts`): the live costumes use the very same shader objects
   as the story ones (`MELPOT/Toon/UberToonShader` from the same bundle, `Character/ToonShader_
   CharacterEye`, `..._CharacterHighlight`, `Highlight_Distortion` on the inactive EyeLens), so the
@@ -614,10 +615,87 @@ Unity's own humanoid look-at, ported in `src/engine/storyLookAt.ts`:
   `Material.SetVector` (`RendererTrackCore.FlushAllValues`), blended like colours: `_MainLightOffset`
   (added to the light direction; body (0, 1..5, 0)). Songs set `_OverrideMainLightColor` 1 with a
   dim `_KeyLightColor` × `_MainLightIntensity` (1.0 on face/hair/cloth/skin), so members sit near
-  the ambient floor until the DMX additional lights (not played) add to them. `_MainLightOffsetMode`
+  the ambient floor (there are no additional lights, and the DMX floor pools never land on members). `_MainLightOffsetMode`
   is keyword-backed and only changes the float. Tracks apply only with the 3D stage shown; the
   plain floor view keeps the materials' own values under ChLight. Not applied: the highlight's
   values (its program isn't converted; `createEyeHighlightMaterial` is the story's hand port).
+- **Moving lights** (`Inspix.Dmx`, a lighting console; `scripts/export_live_dmx.py <live dir>` ->
+  `dmx.json` + `dmx/<timeline>.json` + `dmx/*.png`; `src/live/dmx.ts` plays, `dmxRender.ts` draws;
+  `node --experimental-strip-types scripts/check_live_dmx.mjs <live dir> --cue <t>...` checks the
+  playback without a browser). The old `live/<live>/lighting/` files came from an uncommitted exporter
+  and aren't used. RVAs below are the 5.1.0 `libil2cpp.so`:
+  - Scene: one `Fixture` per light (`fixtureId`; every `FixtureProperty`'s default as a `RangedFloat`
+    {normalized value, min, length}: real value = min + value × length; gobo/beam texture lists) with a
+    `BasePropertySetter`. 162 moving heads (Spot/Wash/set) have a `FixturePropertySetter` with
+    pan/tilt transforms, a `BeamCylinder` cone and a `BeamDecal` floor pool (93 of them through
+    `CompoundFixturePropertySetter` together with a `VlbFixturePropertySetter`, a VolumetricLightBeam
+    variant that `VolumetricLightBeamSwitchingTrack` clips swap in); 41 Densyoku/Mole lights drive
+    their mesh's `_BaseColor`; 24 lasers use `Noriben/noribenLaserLightSc`. HASU, MB, truss, the 16
+    `demsyoku` and Baloon fixtures sit on inactive objects (not in the GLB, not drawn by the game).
+  - `FixtureProperty` codes: 101 Dim; 201 Pan, 202 Tilt, 203 Roll (degrees); 301-303 Color R/G/B;
+    401 BeamZoom (cone angle, degrees), 402 BeamRange (m), 403 SourceDiameterWS, 404/405 ShaperX/Y;
+    501 BeamBaseTexture, 502 StrobeSwitch, 503 StrobeSpeed, 504 BeamRotateSpeed, 505 BeamFresnel,
+    506 BeamZoomAtten, 507 BeamRangeAtten, 508 BeamMesh, 509-511 RootBoost power/range/atten;
+    601 Gobo2BaseTexture (gobo wheel index), 602 GoboZoom, 603/604 GoboRangeMin/Max, 605
+    GoboAttenuation, 606 GoboBaseMapFactor, 607 GoboAlphaCoefficient, 608 Gobo1BaseTexture, 609
+    GoboSrcColorBlendMode (the pool's `_SrcBlend`; a BlendMode field, range 0..10, not a RangedFloat); 701-703 transform offsets. Layer index =
+    category × 11 + code % 100 - 12 (`FixturePropertyLayer.GetIndex`). Values are real units, clamped
+    to the fixture's range (`FixturePropertyLayer.SetValue`, 0x4FBF524).
+  - Playback: each segment's `FixtureSequence` and `ManualFixtureSequence` sub-timelines have a
+    `FixtureSequenceTrack` (bound GameObject = the `FixtureCue`s, in `GetComponentsInChildren`
+    order); clip `cueIndex` is 1-based into that list. `FixtureSequenceMixerBehaviour.ProcessFrame`
+    (0x4FCBA28) takes clips with Timeline input weight > 0.001 (EaseInOut blends/eases), time =
+    `syncEffectTime` + clip time, `WeightData.Create` (0x4FB69B8; fadePosition/Color/Focus give
+    category weights time/fade, individualFade per fixture+property, individualDelay), marks the earlier
+    of two clips as fading out, and calls `FixtureCue.PlayCues` (0x4FB1850): value layers (weight from
+    `WeightData.GetWeight` 0x4FB2BB0; `Fixture.AddProgrammerValue` 0x4FB0254: programmer value =
+    lerp(current value, cue value, w), so values persist across cues and frames; a fading-in cue snaps
+    non-dim properties of fixtures that were dark in the previous cue), flush, effect layers
+    (`EffectLayerData.GetValue` 0x4FB29DC: phase = time/60 × BPM speed × speedScale, direction,
+    phase offset, width, then a Form curve remapped low..high; effect value = programmer value + (v -
+    programmer) × w), flush, and the shader globals `global_BeamIntensity`/`global_GoboIntensity` = Σ
+    cue intensity × clip weight. Both tracks run every frame; in fes-20260330 FixtureSequence carries the
+    value layers and ManualFixtureSequence the intensities plus more effects, so the viewer evaluates
+    them in Root track order (FS, then MFS: the globals end up from MFS). That order is an inference;
+    the game's sub-director update order isn't in the data. `FixtureCue.Prepare` (0x4FB243C) resets the
+    programmer values at a segment's first frame; `FixtureCue.Stop` at graph stop flushes effect
+    properties back to programmer values; the fixtures otherwise keep their state into the next
+    segment.
+  - Forms (waveforms: Sin, Pwm, Chase, colour chases...): `Inspix.XmlExportedForms`, loaded with
+    `Resources.Load` from `scriptableobjects/xmlexporteddata/xmlexportedformdata` in the APK's
+    `data.unity3d` (not in the bundles; read without a type tree, fields in dump.cs order).
+  - Setter (`FixturePropertySetter`; in play mode it caches values and applies them in `LateUpdate`,
+    0x4FC3C30): pan/tilt `localRotation = AngleAxis(angle, localRotation × axis)` (all rest rotations
+    are about the axis); strobe multiplies dim by `1 + clamp01(switch)(0.5 cos(12π t speed) - 0.5)`,
+    zeroed below 0.9; `_BaseColor` (cone) / `_Color` (pool) = (r, g, b, dim) through Color32 (clamped to
+    0..1, quantized); renderers enabled while dim > minimumDim (pool also needs goboAlpha > 0); cone
+    transform scale (D shaperX, range, D shaperY) with D = 2 tan(zoom/2) range + sourceDiameter,
+    `_SourceDiameter` = sourceDiameter / D; the pool volume spans goboRangeMin..Max along the beam
+    (`InternalSetGoboScale` 0x4FC2120); `_BaseScroll` integrates rotateSpeed × 0.3 per frame; zoom also
+    sets `_BaseMapFactor` of the pool = remap(1 - zoom01) into goboBaseMapFactor's range. Gobo index =
+    floor(clamp01((v - min)/length) × count) (`GetArrayIndex` 0x4FC26F8).
+  - Shaders (Metal programs in the shader bundles, extracted from the LZ4 `compressedBlob`):
+    `BeamCylinder` (cone mesh y -1..0, source end scaled by `_SourceDiameter`, fresnel, root boost,
+    range/zoom attenuation; Blend OneMinusDstColor One, Cull Front, ZWrite off); `BeamDecal` (a
+    projector box y -1..0: scene position from `_LowResolutionDepthTex`, gobo texture over a cone cross
+    section, distance falloff by `_LightRange`/`_NearAtten`; Blend [_SrcBlend] One with _SrcBlend 1 or
+    2 = DstColor, ZTest off, Cull Front; the `_IS_ANDROID` variant this client enables multiplies by 0.9
+    for additive blends). The game draws the pools with the "IgnoreAvatarDecal"
+    `LowResolutionRenderFeature` (APK `resources.assets`: passTag BeamDecal, BeforeRenderingTransparents,
+    scale 0.5, blended back bilinearly with stencil Equal 0), so they never land on the members, and
+    renderers on layer 25 (`CoreLayerDefine.IgnoreBeamDecal`: chairs, seat floor, stage edge, speakers;
+    `dmx.json` `ignoreDecal`) don't get them; the viewer gets the same result from the draw order
+    (receivers, pools, then members and layer 25) with a full-resolution depth pass of the receivers
+    (camera layers, redrawn only when the view changes; pools depth-tested GreaterEqual against it).
+    `RS_DensyokuLight_2508` (sRGB(_BaseColor) × texture × intensity × dim, overlay
+    with a world-space noise texture; Blend SrcAlpha One). The cones and pools are the scene's first
+    content above 1 in the half-float bloom target, so they bloom like the game's (OneMinusDstColor
+    and DstColor blends are unclamped on float targets there too).
+  - Not played yet: `LightLookAtTrack` (follow spots that aim fixtures at members' bones,
+    `LightLookAtMixerBehaviour.ProcessFrame` 0x4FF3048), the VolumetricLightBeam cones the switching
+    tracks select (the viewer always draws the `BeamCylinder`), lasers, `BeamRootBoostTrack`,
+    `MimicLensFlareByBeamCylinder` lens flares, Densyoku/blinder renderers not attached to fixtures,
+    and the audience penlights (`AudiencePenlightTrack`).
 
 ## Inspecting the reference reader (Cleista, `pjsk.cleista.cc`)
 

@@ -17,7 +17,8 @@
  *   (_OverrideMainLightColor + _KeyLightColor × _MainLightIntensity replace the light colour,
  *   _MainLightOffset tilts its direction, shadow steps/colours, rim, specular, matcap, ambient
  *   colour); stageLighting.ts mixes them and applyAvatarTrack writes them to these materials.
- * The DMX moving lights (URP additional lights) aren't included.
+ * The venue has no additional lights: the DMX moving lights are meshes (dmxRender.ts) whose floor
+ * pools the game keeps off the members.
  */
 import * as THREE from "three";
 import {

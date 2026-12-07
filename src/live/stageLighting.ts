@@ -11,8 +11,8 @@
  * flower seal) feed it to URP's Lit lighting as the albedo instead: diffuse = albedo × 0.96(1 - m)
  * × (ambient + main light + additional lights) + the reflection probe × specular. In the venue the
  * ambient is 0 (Skybox ambient at intensity 0), ChLight only lights layer 21 (the members) and the
- * additional lights are the DMX spots (not played yet), so these surfaces show only their probe
- * reflection: env(reflect, mip = pr(1.7 - 0.7pr)·6) × intensity × 1/(r² + 1) ×
+ * scene has no other light (the floor's light pools are the DMX fixtures' BeamDecal meshes drawn
+ * over it, dmxRender.ts), so these surfaces show only their probe reflection: env(reflect, mip = pr(1.7 - 0.7pr)·6) × intensity × 1/(r² + 1) ×
  * lerp(F0, grazing, (1 - N·V)⁴), F0 = lerp(0.04, albedo, m), grazing = saturate(smoothness + 1 -
  * 0.96(1 - m)), pr = 1 - smoothness, r = max(pr², 1/128). The project renders in gamma space, so
  * textures are sampled raw and the result is written as is.
