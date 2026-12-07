@@ -555,8 +555,31 @@ Unity's own humanoid look-at, ported in `src/engine/storyLookAt.ts`:
   use it as the **albedo** of URP Lit instead: ambient is 0 (Skybox ambient, intensity 0) and
   `ChLight`'s culling mask (layer 21) leaves the floor (layer 0) unlit, so they show only the
   reflection probe (custom cubemaps, `scenes[0].extras.reflectionProbes`; ported) and the DMX spot
-  pools (additional lights; not yet). The venue's only post-processing is `InspixBloomVolume`
-  (threshold 1, intensity 1.5); no tone mapping.
+  pools (additional lights; not yet).
+- **Bloom** (`src/live/bloom.ts`): the venue scene's only volume is a global `Volume` with
+  `GlobalVolumeProfile2504` holding one `Inspix.PostProcessing.InspixBloomVolume` (iteration 4,
+  threshold 1, intensity 1.5, tempTexRes 0.75; lowResolution not overridden, so the ctor default
+  false; ctor RVA 0x4FAB8F4: defaults 5 / 0.5 / 0 / 0.6, threshold clamped to [0, 1]). No timeline
+  has an InspixBloomTrack. It isn't URP's Bloom: `InspixPostFXRendererFeature` (on Fes live's
+  renderer `FesLiveURPData`, pass event 500 = AfterRenderingTransparents) runs
+  `InspixPostFXRenderPass.Execute` (0x4FAB00C) for cameras with `CameraInspixPostFXSetting` enabled,
+  `Render` (0x4FAB1C0) skips intensity <= 0, `ApplyBloom` (0x4FAB2C4): copy the camera target
+  (`_SourceTex`), pass 0 into (int)(0.75 × Screen) / 2, pass 1 for each further iteration (halving,
+  stopping before a side < 4), pass 2 from the smallest target back onto the camera target. The
+  temp targets are `GetTemporaryRT(id, w, h, 0, Bilinear)` = default LDR format, 8-bit. Shader
+  `Inspix/InGame/PostProcessing/Bloom` (`InspixBloomMaterial`, `resources.assets` in the 5.1.0 APK's `data.unity3d`, `.inspect-tmp/llll-alfa/dl/`): pass 0 =
+  average of 4 bilinear taps at (±1, ±1) source texels × max(b - threshold, 0) / max(b, 1e-5),
+  b = max(r, g, b) (hard threshold, no knee); pass 1 = the same taps; pass 2 = source + intensity ×
+  4 taps at (±0.5, ±0.5) of the smallest target; pass 3 = debug. **HDR**: the Fes live view
+  (`School.LiveMain.DynamicCamera` → `Inspix.AlphaBlendCamera` ctor 0x4F3CF08) renders into
+  `B10G11R11_UFloatPack32` render textures and URP takes the camera target format from the target
+  texture, so values above 1 survive (the URP asset `InspixLiveURPAsset`, chosen for Fes by
+  `InLiveSettingChanger.SwitchToLiveSceneSetting`, also has HDR on, 32-bit precision, MSAA 2x;
+  `CameraManager.AddCamera` sets every live camera's `allowHDR` to `isActiveAntialias`, which nothing
+  sets, but that doesn't apply to a camera with a target texture). URP post is on for live cameras
+  but has no overrides (LDR grading: clamp + neutral LUT), and `Hidden/AlphaBlend` clamps the RTs
+  for display: no tone mapping. The reader renders into a half-float target only while the venue is
+  shown (the plain floor has no venue scene, hence no volume: the stack's intensity is 0).
 - **Per-segment lighting**: each 3d_timeline's Root timeline starts sub-timelines through
   ControlTracks (BG, CharacterLighting, Effect, Pinspot, FixtureSequence, ...). `RendererTrack`s
   (BG) set the venue's `_BaseColor`/`_A_Lightmap_*` (and swap `_A_Lightmap` textures) per
