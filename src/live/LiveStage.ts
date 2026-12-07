@@ -392,7 +392,7 @@ export class LiveStage {
       // where the view lands in the target the scene is drawn into (the bloom source starts at 0)
       this.dmxViewport.set(bloom ? 0 : v.x, 0, v.w, v.h);
       if (!v.mirror) {
-        if (this.venue?.visible) this.dmxRender?.beforeRender(this.renderer, this.scene, v.cam, this.dmxViewport);
+        if (this.venue?.visible) this.dmxRender?.beforeRender(this.renderer, this.scene, v.cam, this.dmxViewport, i);
         draw(v.cam, i, v);
         continue;
       }
@@ -411,7 +411,7 @@ export class LiveStage {
       this.scene.scale.x = -1;
       if (this.venue?.visible && this.dmxRender) {
         this.scene.updateMatrixWorld(); // the decals' object space comes from the mirrored matrices
-        this.dmxRender.beforeRender(this.renderer, this.scene, mc, this.dmxViewport);
+        this.dmxRender.beforeRender(this.renderer, this.scene, mc, this.dmxViewport, i);
       }
       draw(mc, i, v);
       this.scene.scale.x = 1;

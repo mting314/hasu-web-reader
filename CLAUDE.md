@@ -638,7 +638,7 @@ Unity's own humanoid look-at, ported in `src/engine/storyLookAt.ts`:
     506 BeamZoomAtten, 507 BeamRangeAtten, 508 BeamMesh, 509-511 RootBoost power/range/atten;
     601 Gobo2BaseTexture (gobo wheel index), 602 GoboZoom, 603/604 GoboRangeMin/Max, 605
     GoboAttenuation, 606 GoboBaseMapFactor, 607 GoboAlphaCoefficient, 608 Gobo1BaseTexture, 609
-    GoboSrcColorBlendMode (the pool's `_SrcBlend`); 701-703 transform offsets. Layer index =
+    GoboSrcColorBlendMode (the pool's `_SrcBlend`; a BlendMode field, range 0..10, not a RangedFloat); 701-703 transform offsets. Layer index =
     category × 11 + code % 100 - 12 (`FixturePropertyLayer.GetIndex`). Values are real units, clamped
     to the fixture's range (`FixturePropertyLayer.SetValue`, 0x4FBF524).
   - Playback: each segment's `FixtureSequence` and `ManualFixtureSequence` sub-timelines have a

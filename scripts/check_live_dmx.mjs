@@ -7,9 +7,13 @@
  * clip plays at full weight with no fades, that every value-layer property of that cue landed in
  * the programmer layer as the cue gives it (clamped to the fixture's range).
  *
+ * --selftest adds two checks: a seek back (to the first given time, after playing the others) gives
+ * the same fixture state as a fresh engine there, and some lit pool has an effect-driven _SrcBlend
+ * above Zero (FixtureProperty 609 needs its range, 0..10, to survive the layer's clamp).
+ *
  * Usage:
  *   node --experimental-strip-types scripts/check_live_dmx.mjs public/assets/live/fes-20260330 \
- *       [--fixtures 1,101,205,801] [--cue] 1271 1085 ...
+ *       [--fixtures 1,101,205,801] [--cue] [--selftest] 1271 1085 ...
  */
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -19,11 +23,13 @@ const args = process.argv.slice(2);
 const dir = args.shift();
 let ids = [1, 101, 205, 305, 801];
 let checkCue = false;
+let selftest = false;
 const times = [];
 while (args.length) {
   const a = args.shift();
   if (a === "--fixtures") ids = args.shift().split(",").map(Number);
   else if (a === "--cue") checkCue = true;
+  else if (a === "--selftest") selftest = true;
   else times.push(Number(a));
 }
 if (!dir || !times.length) {
@@ -37,20 +43,29 @@ const engine = new DmxEngine(data, index.timelines, load);
 const fmt = (x, d = 2) => (Number.isFinite(x) ? x.toFixed(d) : String(x));
 let failures = 0;
 
-for (const t of times) {
-  // timelines load asynchronously: retry until the engine has the segment's data
-  engine.budgetMs = Infinity;
+/** Bring an engine to t: timelines load asynchronously, so retry until it has the segment's data. */
+async function goTo(e, t) {
+  e.budgetMs = Infinity;
   for (let i = 0; i < 20; i++) {
-    engine.update(t);
-    if (engine.ready) break;
+    e.update(t);
+    if (e.ready) return;
     await new Promise((r) => setImmediate(r));
   }
+  throw new Error(`engine not ready at ${t}`);
+}
+let srcAboveZero = 0;
+
+for (const t of times) {
+  await goTo(engine, t);
   let seg = null;
   for (const s of index.timelines) if (s.start <= t) seg = s;
   const lit = [...engine.fixtures.values()].filter((f) => f.s.dim > f.j.minimumDim);
+  const blends = {};
+  for (const f of lit) if (f.j.kind === "beam") blends[f.s.goboSrcBlend] = (blends[f.s.goboSrcBlend] ?? 0) + 1;
+  srcAboveZero += lit.filter((f) => f.j.kind === "beam" && f.s.goboSrcBlend > 0 && f.s.goboAlpha > 0).length;
   console.log(`t=${t} ${seg?.label ?? "-"} (${seg?.timeline}, +${fmt(t - (seg?.start ?? 0), 1)} s): ` +
     `${lit.length}/${engine.fixtures.size} lit, global_BeamIntensity ${fmt(engine.beamIntensity)}, ` +
-    `global_GoboIntensity ${fmt(engine.goboIntensity)}`);
+    `global_GoboIntensity ${fmt(engine.goboIntensity)}, lit pools by _SrcBlend ${JSON.stringify(blends)}`);
   for (const id of ids) {
     const f = engine.fixtures.get(id);
     if (!f) continue;
@@ -89,5 +104,21 @@ for (const t of times) {
       console.log(`  ${tr.name.split("/").slice(-2, -1)[0]}: cue "${cue.name}" ${n - bad}/${n} programmer values match`);
     }
   }
+}
+if (selftest) {
+  const t0 = times[0];
+  await goTo(engine, t0);
+  const fresh = new DmxEngine(data, index.timelines, load);
+  await goTo(fresh, t0);
+  let diff = 0;
+  for (const [id, f] of engine.fixtures) {
+    const g = fresh.fixtures.get(id);
+    for (const k of ["dim", "r", "g", "b", "pan", "tilt", "goboSrcBlend"]) {
+      if (Math.abs(f.s[k] - g.s[k]) > 1e-4 && diff++ < 5) console.log(`  SEEK MISMATCH at ${t0}: fixture ${id} ${k} ${f.s[k]} != ${g.s[k]}`);
+    }
+  }
+  console.log(`selftest: seek back to ${t0} ${diff ? `differs in ${diff} values` : "matches a fresh engine"}`);
+  console.log(`selftest: ${srcAboveZero} lit pools with _SrcBlend > 0 over the checked times`);
+  failures += diff + (srcAboveZero ? 0 : 1);
 }
 process.exit(failures ? 1 : 0);

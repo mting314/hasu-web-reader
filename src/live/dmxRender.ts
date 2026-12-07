@@ -321,8 +321,16 @@ export class DmxRenderer {
     uNearFar: { value: new THREE.Vector2(0.05, 200) },
     uInvView: { value: new THREE.Matrix4() },
   };
-  private depthTarget: THREE.WebGLRenderTarget | null = null;
-  private depthMaterial = new THREE.MeshBasicMaterial({ colorWrite: false });
+  /** The pools' depth per view (main, back), like LiveStage's bloomViews. */
+  private depthTargets: THREE.WebGLRenderTarget[] = [];
+  /** Depth-only stand-ins for the receivers' materials (alpha test, texture, side kept). */
+  private depthMaterials = new Map<THREE.Material, THREE.Material>();
+  /** Unity's default for an unassigned _BaseMap/_MainTex: "white". */
+  private white = (() => {
+    const t = new THREE.DataTexture(new Uint8Array([255, 255, 255, 255]), 1, 1);
+    t.needsUpdate = true;
+    return t;
+  })();
   private hasDecals = false;
   /** Opaque venue meshes the pools may land on (everything opaque in the venue but layer 25). */
   private receivers = new Set<THREE.Object3D>();
@@ -578,8 +586,7 @@ export class DmxRenderer {
         u._RootBoostPower.value = s.rootBoost[0];
         u._RootBoostRange.value = s.rootBoost[1];
         u._RootBoostAttenPower.value = s.rootBoost[2];
-        const tex = this.texture(s.beamTex);
-        if (tex) u._BaseMap.value = tex;
+        u._BaseMap.value = this.texture(s.beamTex) ?? this.white;
       }
       // InternalSetGoboScale (0x4FC2120)
       if (b.goboNode || b.gobo) {
@@ -611,8 +618,7 @@ export class DmxRenderer {
             b.gobo.mat.blendSrc = src;
             b.gobo.mat.blendSrcAlpha = src;
           }
-          const tex = this.texture(s.goboTex);
-          if (tex) u._MainTex.value = tex;
+          u._MainTex.value = this.texture(s.goboTex) ?? this.white;
         }
       }
       if (b.color) {
@@ -628,39 +634,47 @@ export class DmxRenderer {
    * Before drawing a view: the decals' depth (the opaque scene without the DMX layer, at half
    * resolution like the game's _LowResolutionDepthTex) and the per-view uniforms.
    */
-  beforeRender(renderer: THREE.WebGLRenderer, scene: THREE.Scene, camera: THREE.Camera, viewport: THREE.Vector4) {
+  beforeRender(renderer: THREE.WebGLRenderer, scene: THREE.Scene, camera: THREE.Camera, viewport: THREE.Vector4, view = 0) {
     if (!this.hasDecals || !this.bound.some((b) => b.gobo?.mesh.visible)) return;
     const pr = renderer.getPixelRatio();
     const w = Math.max(1, Math.floor(viewport.z * pr)), h = Math.max(1, Math.floor(viewport.w * pr));
-    if (!this.depthTarget || this.depthTarget.width !== w || this.depthTarget.height !== h) {
-      this.depthTarget?.dispose();
-      this.depthTarget = new THREE.WebGLRenderTarget(w, h, { depthTexture: new THREE.DepthTexture(w, h), depthBuffer: true });
-      this.depthTarget.depthTexture!.type = THREE.UnsignedIntType;
+    let target = this.depthTargets[view];
+    if (!target || target.width !== w || target.height !== h) {
+      target?.dispose();
+      target = new THREE.WebGLRenderTarget(w, h, { depthTexture: new THREE.DepthTexture(w, h), depthBuffer: true });
+      target.depthTexture!.type = THREE.UnsignedIntType;
+      this.depthTargets[view] = target;
     }
     const cam = camera as THREE.PerspectiveCamera;
-    // the pools' depth: the receivers only (no members, layer-25 renderers or transparents)
+    // the pools' depth: the receivers only (no members, layer-25 renderers or transparents), each
+    // with a depth-only material that keeps its alpha test, texture and side
     const hidden: THREE.Object3D[] = [];
+    const swapped: [THREE.Mesh, THREE.Material | THREE.Material[]][] = [];
     scene.traverseVisible((o) => {
       if (!(o as THREE.Mesh).isMesh && !(o as THREE.Line).isLine && !(o as THREE.Points).isPoints) return;
-      if (!this.receivers.has(o)) hidden.push(o);
+      if (!this.receivers.has(o)) {
+        hidden.push(o);
+        return;
+      }
+      const m = o as THREE.Mesh;
+      swapped.push([m, m.material]);
+      m.material = Array.isArray(m.material) ? m.material.map((x) => this.depthMaterial(x)) : this.depthMaterial(m.material);
     });
     for (const o of hidden) o.visible = false;
     const prevTarget = renderer.getRenderTarget();
-    const prevOverride = scene.overrideMaterial;
     const prevMask = cam.layers.mask;
     const prevBackground = scene.background;
     cam.layers.disable(DMX_LAYER);
-    scene.overrideMaterial = this.depthMaterial;
     scene.background = null;
-    renderer.setRenderTarget(this.depthTarget);
+    renderer.setRenderTarget(target);
     renderer.clear(true, true, false);
     renderer.render(scene, cam);
     renderer.setRenderTarget(prevTarget);
-    scene.overrideMaterial = prevOverride;
     scene.background = prevBackground;
     cam.layers.mask = prevMask;
     for (const o of hidden) o.visible = true;
-    this.shared.uDepth.value = this.depthTarget.depthTexture;
+    for (const [m, mat] of swapped) m.material = mat;
+    this.shared.uDepth.value = target.depthTexture;
     this.shared.uViewport.value.set(Math.floor(viewport.x * pr), Math.floor(viewport.y * pr), w, h); // as setViewport floors it
     this.shared.uNearFar.value.set(cam.near, cam.far);
     this.shared.uInvView.value.copy(cam.matrixWorld);
@@ -669,8 +683,38 @@ export class DmxRenderer {
     }
   }
 
+  /** A depth-only material for a receiver's material: alpha-tested ones keep their cutout. */
+  private depthMaterial(src: THREE.Material): THREE.Material {
+    let d = this.depthMaterials.get(src);
+    if (d) return d;
+    let map: THREE.Texture | null = null, alphaTest = 0;
+    const sm = src as THREE.ShaderMaterial;
+    if (sm.isShaderMaterial && sm.userData.lightbake) {
+      // stageLighting.ts lightbake material: base texture on uv0 (× uRepeat), alpha test uAlphaTest
+      alphaTest = sm.uniforms.uAlphaTest?.value ?? 0;
+      if (alphaTest > 0) {
+        map = (sm.uniforms.uBase?.value as THREE.Texture | null) ?? null;
+        const r = sm.uniforms.uRepeat?.value as THREE.Vector4 | undefined;
+        if (map && r && (r.x !== 1 || r.y !== 1 || r.z !== 0 || r.w !== 0)) {
+          map = map.clone();
+          map.repeat.set(r.x, r.y);
+          map.offset.set(r.z, r.w);
+          map.needsUpdate = true;
+        }
+      }
+    } else {
+      const b = src as THREE.MeshBasicMaterial;
+      alphaTest = b.alphaTest ?? 0;
+      if (alphaTest > 0) map = b.map ?? null;
+    }
+    d = new THREE.MeshBasicMaterial({ colorWrite: false, side: src.side, map: alphaTest > 0 ? map : null, alphaTest: map ? alphaTest : 0 });
+    this.depthMaterials.set(src, d);
+    return d;
+  }
+
   dispose() {
-    this.depthTarget?.dispose();
+    for (const t of this.depthTargets) t?.dispose();
+    for (const m of this.depthMaterials.values()) m.dispose();
     for (const t of this.textures.values()) t.dispose();
   }
 }

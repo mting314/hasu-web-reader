@@ -263,7 +263,7 @@ export class Fixture {
       strobeSwitch: d(502), strobeSpeed: d(503),
       fresnel: d(505), zoomAtten: d(506), rangeAtten: d(507),
       rootBoost: [d(509), d(510), d(511)],
-      goboAlpha: d(607), goboSrcBlend: this.j.goboMaterial?.floats._SrcBlend ?? 1,
+      goboAlpha: d(607), goboSrcBlend: roundEven(d(609)),
       beamTexG1: this.index(this.j.tex.gobo1BeamTextures.length, "gobo1BeamBaseTexture", d(608)),
       beamTexG2: this.index(this.j.tex.beamTextures.length, "501", d(601)),
       goboTex1: this.index(this.j.tex.gobo1Textures.length, "608", d(608)),
@@ -346,13 +346,18 @@ export class Fixture {
     this.s.goboScale = [l.get(403), l.get(404), l.get(405), l.get(401), l.get(602), l.get(603), l.get(604), l.get(605)];
   }
 
-  /** The texture part of FixturePropertySetter.LateUpdate: re-assign changed indices, gobo1 then gobo2. */
+  /**
+   * The texture part of FixturePropertySetter.LateUpdate: re-assign changed indices, gobo1 then gobo2.
+   * UpdateTextures (0x4FC4C00) does nothing for an empty list and assigns the slot as is otherwise,
+   * so a null slot means a null texture (the shader then samples its default, "white").
+   */
   lateUpdate() {
     const s = this.s, t = this.j.tex;
-    if (s.beamTexG1 !== s.last[0]) s.beamTex = t.gobo1BeamTextures[s.beamTexG1] ?? s.beamTex;
-    if (s.beamTexG2 !== s.last[1]) s.beamTex = t.beamTextures[s.beamTexG2] ?? s.beamTex;
-    if (s.goboTex1 !== s.last[2]) s.goboTex = t.gobo1Textures[s.goboTex1] ?? s.goboTex;
-    if (s.goboTex2 !== s.last[3]) s.goboTex = t.goboTextures[s.goboTex2] ?? s.goboTex;
+    const pick = (list: (string | null)[], i: number, cur: string | null) => (list.length ? (list[i] ?? null) : cur);
+    if (s.beamTexG1 !== s.last[0]) s.beamTex = pick(t.gobo1BeamTextures, s.beamTexG1, s.beamTex);
+    if (s.beamTexG2 !== s.last[1]) s.beamTex = pick(t.beamTextures, s.beamTexG2, s.beamTex);
+    if (s.goboTex1 !== s.last[2]) s.goboTex = pick(t.gobo1Textures, s.goboTex1, s.goboTex);
+    if (s.goboTex2 !== s.last[3]) s.goboTex = pick(t.goboTextures, s.goboTex2, s.goboTex);
     s.last = [s.beamTexG1, s.beamTexG2, s.goboTex1, s.goboTex2];
   }
 
@@ -634,7 +639,8 @@ class SegmentPlayer {
       f.resetSetter();
       f.prepare();
     }
-    this.time = t0;
+    // one frame before t0, so that the frame at t0 itself is played (also after a rewind to here)
+    this.time = t0 - FRAME;
     this.frame = 0;
     this.snapshots = [];
     this.snapshot();
@@ -727,20 +733,18 @@ class SegmentPlayer {
     this.goboIntensity = gobo;
   }
 
-  /** Advance to segment time t (>= this.time): 60 Hz frames, skipping ahead through stretches where
-   *  every clip is at full weight (each frame there only depends on its own time), and with coarser
-   *  frames while catching up from further than CATCH_UP_SECONDS (a seek). */
+  /**
+   * Advance towards segment time t: game frames on a fixed 1/60 s grid (whatever the display rate;
+   * the state shown is the last frame at or before t), skipping ahead through stretches where every
+   * clip is at full weight (each frame there only depends on its own time), and with coarser frames
+   * while catching up from further than CATCH_UP_SECONDS (a seek). False if the deadline hit first.
+   */
   advance(t: number, deadline = Infinity): boolean {
-    while (this.time < t - 1e-9) {
+    while (this.time + FRAME <= t + 1e-9) {
       if (performance.now() > deadline) return false;
       const last = this.snapshots[this.snapshots.length - 1];
       if (this.time >= last.time + SNAPSHOT_SECONDS) this.snapshot();
       const remaining = t - this.time;
-      if (remaining <= FRAME * 1.5) {
-        this.processFrame(t, remaining);
-        this.time = t;
-        break;
-      }
       let until = Infinity;
       for (const tr of this.tracks) {
         const u = tr.steadyUntil(this.time);
@@ -751,7 +755,7 @@ class SegmentPlayer {
         until = Math.min(until, u);
       }
       let next: number;
-      if (until > this.time + FRAME * 2) next = Math.min(t, until - FRAME * 0.5);
+      if (until > this.time + FRAME * 2) next = this.time + FRAME * Math.max(1, Math.floor((Math.min(t, until - FRAME * 0.5) - this.time) / FRAME));
       else next = this.time + (remaining > CATCH_UP_SECONDS ? COARSE_FRAME : FRAME);
       this.processFrame(next, next - this.time);
       this.time = next;
@@ -807,6 +811,8 @@ export class DmxEngine {
   private player: SegmentPlayer | null = null;
   private playerSeg = -1;
   private endStates = new Map<number, Snapshot>();
+  /** A replay of a segment to its end, for the carried-over state (see carriedState). */
+  private endJob: { seg: number; player: SegmentPlayer } | null = null;
 
   constructor(data: DmxJson, segments: DmxSegment[], load: (path: string) => Promise<DmxTimelineJson | null>) {
     this.data = data;
@@ -850,31 +856,51 @@ export class DmxEngine {
     return m;
   }
 
+  /** Segment i's length in segment time (to the next segment, or its last clip). */
+  private segmentEnd(i: number, tl: DmxTimelineJson): number {
+    return this.segments[i + 1] ? this.segments[i + 1].start - this.segments[i].start : this.lastClipEnd(tl);
+  }
+
+  /** The scene's start state (Fixture.Start -> ApplyAllDefaultValues). */
+  private defaults(): Snapshot {
+    for (const f of this.fixtures.values()) f.resetSetter();
+    return this.snapshot();
+  }
+
   /**
-   * The state a segment ends with (for a following segment without fixture sequences, where the
-   * fixtures stay as they were). Simulated once and cached; undefined while timelines load.
+   * The state the fixtures have entering segment i when it has no fixture sequences: they stay as the
+   * last segment with sequences before it left them (its end state, after FixtureCue.Stop), or the
+   * scene defaults if there is none. That end state is cached; computing it replays the segment in
+   * slices of the budget (undefined until done or while timelines load).
    */
-  private endState(i: number, depth = 0): Snapshot | undefined {
-    const cached = this.endStates.get(i);
+  private carriedState(i: number, deadline: number): Snapshot | undefined {
+    let k = i - 1;
+    for (; k >= 0; k--) {
+      const tl = this.timeline(k);
+      if (tl === undefined) return undefined;
+      if (tl) break;
+    }
+    if (k < 0) return this.defaults();
+    const cached = this.endStates.get(k);
     if (cached) return cached;
-    if (i < 0 || depth > 8) return new Map();
-    const tl = this.timeline(i);
-    if (tl === undefined) return undefined;
-    let snap: Snapshot | undefined;
-    if (!tl) {
-      snap = this.endState(i - 1, depth + 1);
-      if (!snap) return undefined;
-    } else {
-      const end = this.segments[i + 1] ? this.segments[i + 1].start - this.segments[i].start : this.lastClipEnd(tl);
-      const p = new SegmentPlayer(tl, this.fixtures, this.data.forms);
-      p.start(0);
-      p.advance(Math.max(0, end));
-      p.stop();
-      snap = this.snapshot();
-      this.player = null; // the fixtures now hold that segment's end
+    const tl = this.timeline(k)!;
+    if (!this.endJob || this.endJob.seg !== k) {
+      const player = new SegmentPlayer(tl, this.fixtures, this.data.forms);
+      player.start(0);
+      this.endJob = { seg: k, player };
+      this.player = null; // the fixtures now belong to the replay
       this.playerSeg = -1;
     }
-    this.endStates.set(i, snap);
+    if (!this.endJob.player.advance(this.segmentEnd(k, tl), deadline)) return undefined;
+    return this.finishSegment(k, this.endJob.player);
+  }
+
+  /** Stop a segment's player at its end and cache the state it leaves. */
+  private finishSegment(k: number, player: SegmentPlayer): Snapshot {
+    player.stop();
+    const snap = this.snapshot();
+    this.endStates.set(k, snap);
+    if (this.endJob?.seg === k) this.endJob = null;
     return snap;
   }
 
@@ -889,12 +915,22 @@ export class DmxEngine {
     const i = this.segmentAt(t);
     this.ready = false;
     if (i < 0) return;
+    const deadline = performance.now() + this.budgetMs;
+    // Playback crossing out of a segment: its player is (nearly) at the end, so finish it there and
+    // keep its end state instead of replaying the whole segment later.
+    if (this.player && this.playerSeg >= 0 && this.playerSeg !== i && !this.endStates.has(this.playerSeg)) {
+      const k = this.playerSeg, tl = this.timeline(k);
+      if (tl && this.segmentEnd(k, tl) - this.player.time < 1) {
+        this.player.advance(this.segmentEnd(k, tl));
+        this.finishSegment(k, this.player);
+      }
+    }
     const local = t - this.segments[i].start;
     const tl = this.timeline(i);
     if (tl === undefined) return; // loading: keep the current state
     if (!tl) {
       if (this.playerSeg !== i) {
-        const snap = this.endState(i - 1);
+        const snap = this.carriedState(i, deadline);
         if (!snap) return;
         this.restore(snap);
         this.player = null;
@@ -907,12 +943,13 @@ export class DmxEngine {
       return;
     }
     if (this.playerSeg !== i || !this.player) {
+      this.endJob = null; // a replay for a carried state shares the fixtures: drop it
       this.player = new SegmentPlayer(tl, this.fixtures, this.data.forms);
-      this.player.start(Math.min(0, local));
+      this.player.start(0);
       this.playerSeg = i;
     } else if (local < this.player.time - 1e-6) this.player.rewind(local);
-    if (local > this.player.time) {
-      this.ready = this.player.advance(local, performance.now() + this.budgetMs);
+    if (this.player.time + FRAME <= local + 1e-9) {
+      this.ready = this.player.advance(local, deadline);
       this.version++;
     } else this.ready = true;
     this.beamIntensity = this.player.beamIntensity;

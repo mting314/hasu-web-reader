@@ -72,6 +72,7 @@ PROPERTY_FIELDS = {
 }
 TEXTURE_LISTS = ("beamTextures", "goboTextures", "gobo1Textures", "gobo1BeamTextures")
 EXTRA_RANGES = ("gobo1BeamBaseTexture", "gobo1BeamMesh")
+BLEND_MODE_MAX = 10.0  # UnityEngine.Rendering.BlendMode.OneMinusSrcAlpha
 
 
 def r5(x: float) -> float:
@@ -285,6 +286,12 @@ class StageFixtures:
             e["ranges"] = {str(p): ranged(f[name]) for p, name in PROPERTY_FIELDS.items()}
             for name in EXTRA_RANGES:
                 e["ranges"][name] = ranged(f[name])
+            # 609 GoboSrcColorBlendMode is a BlendMode field, not a RangedFloat: GetDefaultProperty
+            # returns it as a float and GetDefaultPropertyRange (0x4FAF68C) builds RangedFloat(value, 0,
+            # Fixture.blendModeMax), the largest UnityEngine.Rendering.BlendMode (Fixture..cctor
+            # 0x4FB1750: Enum.GetValues(...).Cast<int>().Max() = 10, OneMinusSrcAlpha).
+            blend = float(f["goboSrcColorBlendMode"])
+            e["ranges"]["609"] = [r5(min(1.0, max(0.0, blend / BLEND_MODE_MAX))), 0.0, BLEND_MODE_MAX]
             e["color"] = [r5(f["color"][k]) for k in "rgba"]
             e["beamBaseMapFactor"] = r5(f["beamBaseMapFactor"])
             e["expAtten"] = int(f["beamExponentialAttenuation"])
