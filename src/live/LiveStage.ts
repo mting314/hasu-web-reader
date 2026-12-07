@@ -23,6 +23,8 @@ import {
   type GameCostume, type MemberMaterialSlot,
 } from "./memberToon";
 import { toonGlobals } from "../engine/gameToonMaterial";
+import { DmxEngine, type DmxJson, type DmxTimelineJson } from "./dmx";
+import { DMX_LAYER, DmxRenderer } from "./dmxRender";
 
 export const MEMBER_COLORS: Record<number, string> = {
   1021: "#68be8d", 1022: "#ba2636", 1023: "#e5a1c3",
@@ -231,6 +233,10 @@ export class LiveStage {
   private lighting: StageLighting | null = null;
   /** What the avatar tracks wrote into member materials, put back before each update. */
   private avatarWriter = new AvatarTrackWriter();
+  /** The venue's moving lights (dmx.json): cue playback and its drawing on the venue's nodes. */
+  private dmx: DmxEngine | null = null;
+  private dmxRender: DmxRenderer | null = null;
+  private dmxViewport = new THREE.Vector4();
   private venueSettled = false;
   private showStage = false;
   private disposed = false;
@@ -383,7 +389,10 @@ export class LiveStage {
       this.renderer.setViewport(v.x, 0, v.w, v.h);
       this.renderer.setScissor(v.x, 0, v.w, v.h);
       this.prepareView(v.cam); // in unmirrored stage space: the mirror is applied below
+      // where the view lands in the target the scene is drawn into (the bloom source starts at 0)
+      this.dmxViewport.set(bloom ? 0 : v.x, 0, v.w, v.h);
       if (!v.mirror) {
+        if (this.venue?.visible) this.dmxRender?.beforeRender(this.renderer, this.scene, v.cam, this.dmxViewport);
         draw(v.cam, i, v);
         continue;
       }
@@ -400,6 +409,10 @@ export class LiveStage {
       const light = toonGlobals._MainLightPosition.value as THREE.Vector4;
       light.x = -light.x;
       this.scene.scale.x = -1;
+      if (this.venue?.visible && this.dmxRender) {
+        this.scene.updateMatrixWorld(); // the decals' object space comes from the mirrored matrices
+        this.dmxRender.beforeRender(this.renderer, this.scene, mc, this.dmxViewport);
+      }
       draw(mc, i, v);
       this.scene.scale.x = 1;
       light.x = -light.x;
@@ -717,6 +730,7 @@ export class LiveStage {
           this.venue = gltf.scene;
           this.scene.add(gltf.scene);
           void this.loadStageLighting();
+          void this.loadDmx(gltf.scene);
         })
         .catch((e) => console.warn(`[live] stage ${id}:`, e))
         .finally(() => {
@@ -766,8 +780,9 @@ export class LiveStage {
     const convert = async (src: THREE.MeshStandardMaterial): Promise<THREE.Material> => {
       src.dispose();
       // Every additive material here is a light the show's cues drive (DMX beams and their floor
-      // decals, Densyoku string and flower lights, blinders, penlights; live/<live>/lighting/, not
-      // wired up yet). At rest they're dimmed to nothing, so the static stage leaves them out.
+      // decals, Densyoku string and flower lights, blinders, penlights). At rest they're dimmed to
+      // nothing, so the static stage leaves them out; the DMX fixtures' own meshes get their
+      // materials back from DmxRenderer (loadDmx).
       if (src.userData.additive) return off;
       // Venue exports with the full Unity material (export_live_stage.py): the game's lightbake
       // shading, which the timelines' renderer tracks drive (stageLighting.ts).
@@ -843,6 +858,28 @@ export class LiveStage {
       if (!slots) rig.trackSlots.set(track, (slots = trackSlots(track, rig.slots)));
       this.avatarWriter.apply(track, values, slots);
     }
+  }
+
+  /**
+   * The venue's moving lights (dmx.json, scripts/export_live_dmx.py): the cues the timelines play on
+   * the fixtures (dmx.ts), drawn as beam cones, floor pools and string lights on the venue's own
+   * nodes (dmxRender.ts). Absent for lives exported before it.
+   */
+  private async loadDmx(venue: THREE.Object3D) {
+    const data: DmxJson | null = await fetch(`${this.liveBase}/dmx.json`)
+      .then((r) => (r.ok ? r.json() : null))
+      .catch(() => null);
+    if (!data || this.disposed) return;
+    const load = (path: string): Promise<DmxTimelineJson | null> =>
+      fetch(`${this.liveBase}/${path}`).then((r) => (r.ok ? r.json() : null));
+    this.dmx = new DmxEngine(data, this.index.timelines, load);
+    this.dmxRender = new DmxRenderer(this.dmx, venue, this.liveBase);
+    for (const cam of [this.camera, this.backCamera, this.mirrorCamera]) cam.layers.enable(DMX_LAYER);
+  }
+
+  /** The DMX engine and renderer, for debugging in devtools (window.__liveStage.lights). */
+  get lights() {
+    return this.dmx ? { engine: this.dmx, renderer: this.dmxRender } : null;
   }
 
   /**
@@ -1151,7 +1188,11 @@ export class LiveStage {
     // The timelines' material lighting, venue and members (after the loop: avatar tracks write to
     // each member's active rig). Without the venue the members keep their own material values.
     this.avatarWriter.reset();
-    if (this.venue?.visible) this.lighting?.update(t);
+    if (this.venue?.visible) {
+      this.lighting?.update(t);
+      this.dmx?.update(t);
+      this.dmxRender?.update(t);
+    }
     const now = performance.now();
     const dt = Math.min(0.1, (now - this.lastFrame) / 1000);
     this.lastFrame = now;
