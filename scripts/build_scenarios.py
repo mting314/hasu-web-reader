@@ -227,14 +227,20 @@ def fetch_or_load_hasuko(script_id: str, lang: str = "en") -> list[dict[str, str
     return extract_hasuko_html_lines(cache_file.read_text(encoding="utf-8"))
 
 
+# Series whose Hasu-KO pages are numbered by script id after all: 105001 opens with the
+# interlude 10500191, which Hasu-KO leaves out (its 10500101 is our 10500101; no 10500111).
+HASUKO_BY_SCRIPT_ID = {105001}
+
+
 def hasuko_page_id(script_id: str) -> str:
     """Hasu-KO's page for a part. It numbers a series' parts by their position in the game's
     order, not by script id: 104007 opens with the interlude 10400791, so Hasu-KO's 10400701 is
-    that interlude and our 10400701 is their 10400702. Parts not in the story index keep their id."""
+    that interlude and our 10400701 is their 10400702. Parts not in the story index, and the
+    series in HASUKO_BY_SCRIPT_ID, keep their id."""
     if STORY_INDEX_PATH.exists():
         for s in json.loads(STORY_INDEX_PATH.read_text(encoding="utf-8"))["series"]:
             ids = [p["scriptId"] for p in s["parts"]]
-            if script_id in ids:
+            if script_id in ids and s["id"] not in HASUKO_BY_SCRIPT_ID:
                 return f"{s['id']}{ids.index(script_id) + 1:02d}"
     return script_id
 
