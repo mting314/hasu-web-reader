@@ -34,17 +34,24 @@ class BundleIndex:
         self.path = Path(path)
         self.base = self.path.parent
         self.by_container: dict[str, dict] = {}
+        # the containers are lower case, but a few story scripts spell ids with capitals
+        # (ppadv627_openbookA); asset keys resolve case-insensitively in the game
+        self.by_container_lower: dict[str, dict] = {}
         self.by_cab: dict[str, dict] = {}
         with open(self.path) as fh:
             for line in fh:
                 rec = json.loads(line)
                 for c in rec.get("containers", []):
                     self.by_container[c] = rec
+                    self.by_container_lower.setdefault(c.lower(), rec)
                 for cab in rec.get("cabs", []):
                     self.by_cab[cab.split(".")[0]] = rec
 
+    def record(self, container: str) -> dict | None:
+        return self.by_container.get(container) or self.by_container_lower.get(container.lower())
+
     def bundle_path(self, container: str) -> Path | None:
-        rec = self.by_container.get(container)
+        rec = self.record(container)
         if rec is None:
             return None
         return (self.base / rec["file"]).resolve()
@@ -68,7 +75,9 @@ class BundleIndex:
         """Load the bundle holding `container` plus every bundle it depends on (recursively, via the
         CAB names in `deps`) into one environment, so cross-bundle references resolve. Returns the
         environment and the starting bundle's file name."""
-        start = self.by_container[container]
+        start = self.record(container)
+        if start is None:
+            raise KeyError(container)
         seen, queue, files = set(), [start], []
         while queue:
             rec = queue.pop()
