@@ -152,9 +152,20 @@ export function setToonTime(t: number) {
   (toonGlobals._TimeParameters.value as THREE.Vector4).set(t, Math.sin(t), Math.cos(t), 0);
 }
 
-/** Unity world-space vector -> the reader's world (z flipped, like every story coordinate). */
+/**
+ * The axis along which the page's world mirrors Unity's: the story reader flips z (every story
+ * coordinate is (x, y, -z)); the Fes×LIVE viewer flips x, like its exporters' glTF convention.
+ * Both are reflections, so the shading is the same either way as long as lights and offsets go
+ * through the same one.
+ */
+let worldMirror: "x" | "z" = "z";
+export function setUnityWorldMirror(axis: "x" | "z") {
+  worldMirror = axis;
+}
+
+/** Unity world-space vector -> the page's world (see setUnityWorldMirror). */
 export function unityWorldToThree(v: [number, number, number]): THREE.Vector3 {
-  return new THREE.Vector3(v[0], v[1], -v[2]);
+  return worldMirror === "z" ? new THREE.Vector3(v[0], v[1], -v[2]) : new THREE.Vector3(-v[0], v[1], v[2]);
 }
 
 /**
@@ -334,7 +345,7 @@ const EYE_PROGRAMS: Record<string, { forward: PassProgram; defaults: Defaults }>
   [UBER_EYE_SHADER]: { forward: passProgram(UBER_EYE_VERT, UBER_EYE_FRAG), defaults: UBER_EYE_DEFAULTS },
 };
 
-function applyStencil(
+export function applyStencil(
   m: THREE.Material,
   f: Record<string, number>,
   defaults: Record<string, number | number[] | string> = UBER_DEFAULTS
@@ -545,7 +556,7 @@ const _quat = new THREE.Quaternion();
 const _scale = new THREE.Vector3();
 const _one = new THREE.Vector3(1, 1, 1);
 
-function bindObjectSpace(mesh: THREE.Mesh, rootBone: THREE.Object3D | null) {
+export function bindObjectSpace(mesh: THREE.Mesh, rootBone: THREE.Object3D | null) {
   const space = rootBone ?? mesh;
   const update = (_r: unknown, _s: unknown, _c: unknown, _g: unknown, material: THREE.Material) => {
     const u = (material as THREE.ShaderMaterial).uniforms;

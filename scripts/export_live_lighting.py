@@ -25,10 +25,18 @@ Writes <out>/renderers.json:
   {"format": "live-renderers/1", "textures": {name: "renderers/<name>.png"},
    "timelines": {"3d_timeline_...": {"tracks": [
      {"name", "kind": "renderer" | "avatar", "targets": [scene paths] | "characters": [ids],
-      "parts": [category indexes], "materialIndex", "colors": [property names], "floats": [...],
-      "textures": [...], "clips": [[start, end, [[r, g, b, a], ...], [floats], [texture names]]]}]}}}
+      "parts": [category indexes] | "meshes": [{"name", "materialIndexes"}], "materialIndex",
+      "colors": [property names], "floats": [...], "textures": [...], "vectors": [...] (optional),
+      "clips": [[start, end, [[r, g, b, a], ...], [floats], [texture names], [[x, y, z, w], ...]]]}]}}}
 Times are seconds from the segment's start (the timeline's start in index.json), clips sorted by
 start. Textures that tracks assign are written to <out>/renderers/<name>.png.
+Avatar tracks pick member materials one of two ways (AvatarRendererTrack.useAvatarPartsSelector):
+"parts" = every material slot of the character's renderers in those CharacterMeshCategory
+categories (0 Face, 1 Hair, 2 Cloth, 3 Skin, 4 Eye; AvatarModelsMaterialSlotResolver), or
+"meshes" = the named renderers' listed slots (materialRefDataArray, e.g. Eye slot 0 = the eye
+highlight). "vectors" are the track's textureStPropertyNames, which RendererTrackCore applies with
+Material.SetVector (e.g. _MainLightOffset); the clip's 6th entry holds their values, present only
+when the track has vectors.
 
 Usage (main checkout's uv environment):
   uv run python -I scripts/export_live_lighting.py public/assets/live/fes-20260330
@@ -125,6 +133,10 @@ class TimelineReader:
                 out.append((sub.read_typetree(), c["m_Start"] - c.get("m_ClipIn", 0.0), c["m_Start"] + c["m_Duration"]))
         return out
 
+    @staticmethod
+    def vectors(data: dict, n_vec: int) -> list:
+        return [[r6(v[k]) for k in "xyzw"] for v in (data.get("textureStValues") or [])][:n_vec]
+
     def values(self, data: dict, n_col: int, n_flt: int, n_tex: int):
         cols = [[r6(c[k]) for k in "rgba"] for c in (data.get("colorValues") or [])][:n_col]
         flts = [r6(f) for f in (data.get("floatValues") or [])][:n_flt]
@@ -144,16 +156,25 @@ class TimelineReader:
         if kind is None:
             return None
         cn, fn, xn = tt.get("colorPropertyNames", []), tt.get("floatPropertyNames", []), tt.get("texturePropertyNames", [])
-        if not (cn or fn or xn):
+        vn = tt.get("textureStPropertyNames") or []
+        if not (cn or fn or xn or vn):
             return None
         track = {"name": tt.get("m_Name"), "kind": kind, "materialIndex": tt.get("materialIndex", 0),
                  "colors": cn, "floats": fn, "textures": xn, "clips": []}
+        if vn:
+            track["vectors"] = vn
         if kind == "renderer":
             track["targets"] = [t["objectName"] for t in tt.get("targetObjects", [])]
-        else:
+        elif tt.get("useAvatarPartsSelector", 1):
             res = tt.get("materialSlotResolver", {})
             track["characters"] = list(res.get("characterIds", []))
             track["parts"] = list(res.get("modelPartCategoryIndexes", []))
+        else:
+            # AvatarRendererTrack.GetAvatarRenderers: the renderers named meshName (among the
+            # character's CharacterMeshReference renderers) and the listed material slots
+            track["characters"] = list(tt.get("avatarCostumeId", []))
+            track["meshes"] = [{"name": m.get("meshName"), "materialIndexes": list(m.get("materialIndexes", []))}
+                               for m in tt.get("materialRefDataArray", [])]
         for c in tt.get("m_Clips", []):
             asset = self.get(c["m_Asset"])
             if asset is None:
@@ -167,11 +188,14 @@ class TimelineReader:
                     s, e = c0 + ic["StartSec"] - c.get("m_ClipIn", 0.0), c0 + ic["EndSec"] - c.get("m_ClipIn", 0.0)
                     if e <= c0 or s >= c1:
                         continue
-                    cols, flts, texs = self.values(tmpl[ic["ClipTemplateIndex"]], len(cn), len(fn), len(xn))
-                    track["clips"].append([r6(max(s, c0)), r6(min(e, c1)), cols, flts, texs])
+                    data = tmpl[ic["ClipTemplateIndex"]]
+                    cols, flts, texs = self.values(data, len(cn), len(fn), len(xn))
+                    clip = [r6(max(s, c0)), r6(min(e, c1)), cols, flts, texs]
+                    track["clips"].append(clip + [self.vectors(data, len(vn))] if vn else clip)
             else:
                 cols, flts, texs = self.values(at, len(cn), len(fn), len(xn))
-                track["clips"].append([r6(c0), r6(c1), cols, flts, texs])
+                clip = [r6(c0), r6(c1), cols, flts, texs]
+                track["clips"].append(clip + [self.vectors(at, len(vn))] if vn else clip)
         track["clips"].sort(key=lambda k: (k[0], k[1]))
         return track if track["clips"] else None
 

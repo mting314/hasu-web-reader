@@ -24,7 +24,16 @@ stored in scenes[0].extras.humanoidBones.
 Materials: baseColorTexture = main texture (_MainTex / _MainTexture), occlusionTexture = the toon
 1st-shadow texture (_1stShadowTex, project convention), doubleSided from _CullMode/_Cull == 0, alphaMode
 BLEND for alpha-blended materials (SrcAlpha/OneMinusSrcAlpha, _SurfaceMode 1, eye highlight/lens shaders).
-Unity shader name, render queue and texture slots go to material extras.
+Unity shader name, render queue and texture slots go to material extras, and the complete Unity
+material goes to `extras.unity` in export_costume.py's format (shader, keywords, render queue, every
+float / colour, every texture slot as {index, scale, offset}), which src/engine/gameToonMaterial.ts
+runs with the game's own shader programs. Textures only `extras.unity` refers to (control maps,
+matcaps, ...) are embedded as WebP (lossless for masks), the glTF material's own as PNG, each with
+its Unity wrap mode. Meshes carry tangents (w negated, like export_costume.py); renderer nodes carry
+`extras.rootBone` (Unity draws a skinned mesh in its root bone's space), `rendererEnabled: false`
+for disabled renderers and `meshCategory` (Inspix.CharacterMeshCategory from the prefab's
+CharacterMeshReference: 0 Face, 1 Hair, 2 Cloth, 3 Skin, 4 Eye; the live timelines' avatar renderer
+tracks pick materials by it); inactive GameObjects carry `active: false`.
 
 Usage (main checkout's uv environment; pygltflib is pulled in with --with):
   uv run --project <main checkout> --with pygltflib python -I scripts/export_live_costume.py \
@@ -76,6 +85,8 @@ LIVE_COSTUMES = [
 MAIN_TEX_SLOTS = ("_MainTex", "_MainTexture", "_BaseMap")
 SHADOW1_SLOT, SHADOW2_SLOT = "_1stShadowTex", "_2ndShadowTex"
 BLEND_SHADERS = ("Highlight", "Distortion")  # Character/ToonShader_CharacterHighlight, Character/Highlight_Distortion
+DATA_TEXTURE_HINTS = ("controlmap", "mask", "normal", "gloss", "matcap", "_nml", "_ctrl")  # as export_costume.py
+WRAP = {0: 10497, 1: 33071, 2: 33648, 3: 33071}  # Unity TextureWrapMode Repeat, Clamp, Mirror, MirrorOnce
 S = np.diag([-1.0, 1.0, 1.0, 1.0])
 
 FLOAT, UBYTE, USHORT, UINT = 5126, 5121, 5123, 5125
@@ -219,6 +230,8 @@ class CostumeExporter:
         self.images: dict[tuple, int] = {}  # Texture2D key -> glTF texture index
         self.materials: dict[tuple, int] = {}
         self.toon: dict[str, dict] = {}
+        self.samplers: dict[tuple[int, int], int] = {}
+        self.categories: dict[int, int] = {}  # SkinnedMeshRenderer path_id -> CharacterMeshCategory
         self.mesh_report: list[dict] = []
         self.notes: list[str] = []
 
@@ -240,7 +253,7 @@ class CostumeExporter:
             rr = UA.unity_to_gltf_q(np.array([lr.x, lr.y, lr.z, lr.w], float))
             rr /= np.linalg.norm(rr)
             ss = np.array([ls.x, ls.y, ls.z], float)
-            nodes.append(G.Node(name=go.m_Name))
+            nodes.append(G.Node(name=go.m_Name, extras={} if go.m_IsActive else {"active": False}))
             parent.append(p)
             rest.append([tt, rr, ss])
             go_names.append(go.m_Name)
@@ -329,7 +342,20 @@ class CostumeExporter:
         return False
 
     # -- textures / materials ---------------------------------------------
-    def texture(self, tex_reader) -> int | None:
+    def sampler(self, tex) -> int:
+        """Sampler with the texture's Unity wrap mode (trilinear like sampler 0)."""
+        ts = tex.m_TextureSettings
+        key = (WRAP.get(int(ts.m_WrapU), 10497), WRAP.get(int(ts.m_WrapV), 10497))
+        if key == (10497, 10497):
+            return 0
+        if key not in self.samplers:
+            self.out.g.samplers.append(G.Sampler(magFilter=9729, minFilter=9987, wrapS=key[0], wrapT=key[1]))
+            self.samplers[key] = len(self.out.g.samplers) - 1
+        return self.samplers[key]
+
+    def texture(self, tex_reader, webp: bool = False) -> int | None:
+        """Embed a Texture2D once: PNG (glTF core, for the glTF material's own slots) or WebP
+        (EXT_texture_webp, for textures only extras.unity refers to; lossless for masks/control maps)."""
         key = ref_key(tex_reader)
         if key in self.images:
             return self.images[key]
@@ -341,10 +367,21 @@ class CostumeExporter:
             self.images[key] = None
             return None
         buf = io.BytesIO()
-        img.save(buf, format="PNG")
         g = self.out.g
-        g.images.append(G.Image(name=tex.m_Name, mimeType="image/png", bufferView=self.out.view(buf.getvalue())))
-        g.textures.append(G.Texture(name=tex.m_Name, source=len(g.images) - 1, sampler=0))
+        if webp:
+            if any(h in tex.m_Name.lower() for h in DATA_TEXTURE_HINTS):
+                img.save(buf, "WEBP", lossless=True, method=4)
+            else:
+                img.save(buf, "WEBP", quality=92, method=4)
+            g.images.append(G.Image(name=tex.m_Name, mimeType="image/webp", bufferView=self.out.view(buf.getvalue())))
+            g.textures.append(G.Texture(name=tex.m_Name, sampler=self.sampler(tex),
+                                        extensions={"EXT_texture_webp": {"source": len(g.images) - 1}}))
+            if "EXT_texture_webp" not in g.extensionsUsed:
+                g.extensionsUsed.append("EXT_texture_webp")
+        else:
+            img.save(buf, format="PNG")
+            g.images.append(G.Image(name=tex.m_Name, mimeType="image/png", bufferView=self.out.view(buf.getvalue())))
+            g.textures.append(G.Texture(name=tex.m_Name, source=len(g.images) - 1, sampler=self.sampler(tex)))
         self.images[key] = len(g.textures) - 1
         return self.images[key]
 
@@ -373,6 +410,8 @@ class CostumeExporter:
         main_slot = next((s for s in MAIN_TEX_SLOTS if s in slots), None)
         embed = set(slots) if self.all_textures else {main_slot, SHADOW1_SLOT, SHADOW2_SLOT}
         tex_idx = {k: self.texture(v) for k, v in slots.items() if k in embed}
+        # every other slot too, for extras.unity (the game's shader samples them all)
+        tex_idx.update({k: self.texture(v, webp=True) for k, v in slots.items() if k not in embed})
 
         cull = floats.get("_CullMode", floats.get("_Cull", 2.0))
         blend = (floats.get("_SurfaceMode", 0) == 1 or floats.get("_Surface", 0) == 1
@@ -393,7 +432,7 @@ class CostumeExporter:
             gm.alphaMode = "MASK"
             gm.alphaCutoff = float(floats.get("_AlphaClipThreshold", 0.5))
         gm.extras = {"unityShader": shader, "renderQueue": tt.get("m_CustomRenderQueue"),
-                     "cullMode": cull, "textures": tex_names}
+                     "cullMode": cull, "textures": tex_names, "unity": self.unity_material(m, tt, shader, tex_idx)}
         self.out.g.materials.append(gm)
         self.materials[key] = len(self.out.g.materials) - 1
 
@@ -408,6 +447,66 @@ class CostumeExporter:
                 "gameTextures": {k: v for k, v in tex_names.items() if v},
             }
         return self.materials[key]
+
+    @staticmethod
+    def unity_material(m, tt: dict, shader: str, tex_idx: dict) -> dict:
+        """The complete Unity material, in export_costume.py's `extras.unity` format."""
+        props = tt.get("m_SavedProperties", {})
+        textures = {}
+        for slot, env in m.m_SavedProperties.m_TexEnvs:
+            if tex_idx.get(slot) is not None:
+                textures[slot] = {"index": tex_idx[slot], "scale": [float(env.m_Scale.x), float(env.m_Scale.y)],
+                                  "offset": [float(env.m_Offset.x), float(env.m_Offset.y)]}
+
+        # JSON has no inf/NaN: those go to `nonFinite` as text, like export_costume.py
+        def text(v: float) -> str:
+            return "NaN" if np.isnan(v) else ("Infinity" if v > 0 else "-Infinity")
+
+        floats, colors, non_finite = {}, {}, {}
+        for k, v in props.get("m_Floats", []):
+            v = float(v)
+            if np.isfinite(v):
+                floats[k] = v
+            else:
+                non_finite[k] = text(v)
+        for k, v in props.get("m_Colors", []):
+            c = [float(v["r"]), float(v["g"]), float(v["b"]), float(v["a"])]
+            if all(np.isfinite(c)):
+                colors[k] = c
+            else:
+                non_finite[k] = [x if np.isfinite(x) else text(x) for x in c]
+        unity = {
+            "shader": shader or None,
+            "keywords": tt.get("m_ValidKeywords") or (tt.get("m_ShaderKeywords") or "").split(),
+            "renderQueue": tt.get("m_CustomRenderQueue", -1),
+            "floats": floats,
+            "colors": colors,
+            "textures": textures,
+        }
+        if non_finite:
+            unity["nonFinite"] = non_finite
+        return unity
+
+    def mesh_categories(self):
+        """Inspix.CharacterMeshReference: SkinnedMeshRenderer -> CharacterMeshCategory."""
+        for o in self.prefab:
+            if o.type.name != "MonoBehaviour":
+                continue
+            try:
+                if o.read().m_Script.read().m_ClassName != "CharacterMeshReference":
+                    continue
+            except Exception:  # noqa: BLE001
+                continue
+            for cat in o.read_typetree().get("categorizedMeshRenderers", []):
+                for r in cat.get("meshRenderers", []):
+                    if r.get("m_PathID"):
+                        self.categories[r["m_PathID"]] = int(cat["category"])
+        if not self.categories:
+            self.notes.append("no CharacterMeshReference: renderer nodes have no meshCategory")
+
+    def node_extras(self, node: int, **kw):
+        n = self.nodes[node]
+        n.extras = {**(n.extras or {}), **kw}
 
     # -- meshes ------------------------------------------------------------
     def skinned_mesh(self, smr_obj):
@@ -428,6 +527,11 @@ class CostumeExporter:
             nrm = np.asarray(h.m_Normals, np.float64).reshape(V, 3) * [-1, 1, 1]
             nrm /= np.linalg.norm(nrm, axis=1, keepdims=True) + 1e-12
             attrs["NORMAL"] = self.out.accessor(nrm, FLOAT, "VEC3", 34962)
+        if h.m_Normals and h.m_Tangents:  # glTF wants tangents only beside normals
+            tan = np.asarray(h.m_Tangents, np.float64).reshape(V, 4) * [-1, 1, 1, -1]
+            tan[:, :3] /= np.linalg.norm(tan[:, :3], axis=1, keepdims=True) + 1e-12
+            tan[:, 3] = np.where(tan[:, 3] < 0, -1.0, 1.0)
+            attrs["TANGENT"] = self.out.accessor(tan, FLOAT, "VEC4", 34962)
         for k, uv in enumerate((h.m_UV0, h.m_UV1)):
             if uv:
                 uv = np.asarray(uv, np.float64).reshape(V, -1)[:, :2].copy()
@@ -526,6 +630,14 @@ class CostumeExporter:
         g.meshes.append(gmesh)
         self.nodes[node].mesh = len(g.meshes) - 1
         self.nodes[node].skin = skin
+        extras = {}
+        if root_bone is not None:  # Unity draws a skinned mesh in its root bone's space
+            extras["rootBone"] = self.names[root_bone]
+        if not r.m_Enabled:
+            extras["rendererEnabled"] = False
+        if smr_obj.path_id in self.categories:
+            extras["meshCategory"] = self.categories[smr_obj.path_id]
+        self.node_extras(node, **extras)
         self.mesh_report.append({
             "node": go.m_Name, "mesh": mesh.m_Name, "unity_vertices": int(mesh.m_VertexData.m_VertexCount),
             "unity_triangles": int(sum(s.indexCount for s in mesh.m_SubMeshes) // 3), "vertices": int(V),
@@ -541,6 +653,7 @@ class CostumeExporter:
         attached = self.attach_face(hum.get("Head"))
         g = self.out.g
         g.samplers = [G.Sampler(magFilter=9729, minFilter=9987, wrapS=10497, wrapT=10497)]
+        self.mesh_categories()
         smrs = [o for o in self.prefab if o.type.name == "SkinnedMeshRenderer"]
         smrs.sort(key=lambda o: self.node_of.get(o.read().m_GameObject.read().m_Transform.m_PathID, 1 << 30))
         for o in smrs:

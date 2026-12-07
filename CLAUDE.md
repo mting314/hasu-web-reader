@@ -589,9 +589,35 @@ Unity's own humanoid look-at, ported in `src/engine/storyLookAt.ts`:
   first two clips containing t, w = EaseInOut(0,1,1,0)((t - b.start)/(a.end - b.start)), value =
   a·w + b·(1-w), w > 0.99 / < 0.01 snap; no clip -> the material's own value.
   `export_live_lighting.py <live dir>` writes all of it to `renderers.json` (+ swapped textures);
-  `src/live/stageLighting.ts` applies it. Members are lit by `ChLight` (white directional,
-  intensity 1, layer 21, not animated); the moving lights (DMX cues in `live/<live>/lighting/`,
+  `src/live/stageLighting.ts` applies it. The moving lights (DMX cues in `live/<live>/lighting/`,
   beams, Densyoku, blinders, penlights) aren't played yet.
+- **Member shading** (`src/live/memberToon.ts`): the live costumes use the very same shader objects
+  as the story ones (`MELPOT/Toon/UberToonShader` from the same bundle, `Character/ToonShader_
+  CharacterEye`, `..._CharacterHighlight`, `Highlight_Distortion` on the inactive EyeLens), so the
+  viewer runs `gameToonMaterial.ts`'s converted programs (outline pass, stencil, render queues) when
+  the GLB has `extras.unity` (`export_live_costume.py` writes it, plus tangents, node `rootBone`,
+  `active`/`rendererEnabled` and `meshCategory`); older GLBs fall back to MeshToon. The live world
+  is x-mirrored (`setUnityWorldMirror("x")`; the story's is z-mirrored), which matters for the light
+  direction and `_MainLightOffset`. Lighting: `LiveSceneControllerLogic.LoadLocationAssets` loads
+  the stage scene with `AddSceneViewAsync(name, active: true)`, so its RenderSettings apply. Main
+  light = `ChLight`, the scene's only Light: directional, (1, 1, 1) × 1, world rotation (45, 180, 0)
+  (from the audience side, 45° up), culling mask layer 21, never rotated by code. Ambient = the
+  stored probe (Skybox mode; the client has no RenderSettings ambient setters, they're stripped);
+  the toon shader reads only SHA.w = sh[ch*9] - sh[ch*9+6] = (0.155, 0.192, 0.265), as a floor
+  `max(sRGB(SH), 0.1)` under the light colour, so it's what's left when tracks dim the key light.
+- **Avatar tracks** (CharacterLighting): `AvatarRendererTrack.useAvatarPartsSelector` picks either
+  every material slot of the character's renderers in `modelPartCategoryIndexes`
+  (`Inspix.CharacterMeshCategory` 0 Face, 1 Hair, 2 Cloth, 3 Skin, 4 Eye, from the prefab's
+  `CharacterMeshReference`; `AvatarModelsMaterialSlotResolver` takes `Range(0, materials)`), or
+  `materialRefDataArray` (mesh name + slots; fes-20260330 uses it only for `Eye` slot 0, the
+  highlight, `_MainLightIntensity` 1.5-2.5). `textureStPropertyNames` are vectors applied with
+  `Material.SetVector` (`RendererTrackCore.FlushAllValues`), blended like colours: `_MainLightOffset`
+  (added to the light direction; body (0, 1..5, 0)). Songs set `_OverrideMainLightColor` 1 with a
+  dim `_KeyLightColor` × `_MainLightIntensity` (1.0 on face/hair/cloth/skin), so members sit near
+  the ambient floor until the DMX additional lights (not played) add to them. `_MainLightOffsetMode`
+  is keyword-backed and only changes the float. Tracks apply only with the 3D stage shown; the
+  plain floor view keeps the materials' own values under ChLight. Not applied: the highlight's
+  values (its program isn't converted; `createEyeHighlightMaterial` is the story's hand port).
 
 ## Inspecting the reference reader (Cleista, `pjsk.cleista.cc`)
 
