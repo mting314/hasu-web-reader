@@ -111,7 +111,7 @@ export const PartTimeline: React.FC<{
 }> = ({ series: s, catalogByScript: byScript, activeScriptId, onSelect, onPrewarm, formatDuration }) => (
   <div className="relative overflow-x-auto">
     <div className="flex gap-3">
-      {s.parts.map((p) => {
+      {s.parts.map((p, i) => {
           const ep = byScript.get(p.scriptId);
           const selected = p.scriptId === activeScriptId;
           const num = p.label.replace(/^PART\s*/i, "");
@@ -153,7 +153,11 @@ export const PartTimeline: React.FC<{
               </div>
               {/* node on the line; each column draws its stretch of the line (bridging the gap) */}
               <span aria-hidden="true" className="relative mt-1.5 flex w-full justify-center">
-                <span className="absolute -left-1.5 -right-1.5 top-1/2 h-0.5 -translate-y-1/2 bg-[#7c9ff5]/50" />
+                <span
+                  className={`absolute top-1/2 h-0.5 -translate-y-1/2 bg-[#7c9ff5]/50 ${
+                    i === 0 ? "left-0" : "-left-1.5"
+                  } ${i === s.parts.length - 1 ? "right-0" : "-right-1.5"}`}
+                />
               <span
                 className={`relative z-10 h-[15px] w-[15px] rounded-full border-2 ${
                   selected

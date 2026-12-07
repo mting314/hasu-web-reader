@@ -120,6 +120,14 @@ export default function App() {
   const [langMenuOpen, setLangMenuOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [creditsOpen, setCreditsOpen] = useState(false);
+  const overlayOpenRef = useRef(false);
+  overlayOpenRef.current = sidebarOpen || creditsOpen;
+  // The chapter drawer and the header popovers (volume, language) are never open together.
+  const toggleSidebar = () => {
+    setSidebarOpen((v) => !v);
+    setVolumeOpen(false);
+    setLangMenuOpen(false);
+  };
   const [searchQuery, setSearchQuery] = useState("");
   const [speakerFilter, setSpeakerFilter] = useState("ALL");
   const [twoColTranscript, setTwoColTranscript] = useState(true);
@@ -220,14 +228,24 @@ export default function App() {
       if (!(navigator.userActivation?.hasBeenActive ?? true)) release();
     });
     // Keys that don't count as a user gesture (Escape) can't unlock audio, so they don't release.
+    // Neither do gestures that open, use or close the chapter drawer or the credits: line 1
+    // shouldn't start behind them (picking a part starts that part instead). Whether the gesture
+    // opened one is only known once its handlers have run, hence the timeout.
+    const timers: number[] = [];
     const onGesture = () => {
-      if (navigator.userActivation?.hasBeenActive ?? true) release();
+      if (overlayOpenRef.current) return;
+      timers.push(
+        window.setTimeout(() => {
+          if (!overlayOpenRef.current && (navigator.userActivation?.hasBeenActive ?? true)) release();
+        })
+      );
     };
     window.addEventListener("click", onGesture, { capture: true });
     window.addEventListener("keyup", onGesture, { capture: true });
     if (!AudioMixer.autoplayBlocked) release();
     return () => {
       unsubscribe();
+      timers.forEach((t) => window.clearTimeout(t));
       window.removeEventListener("click", onGesture, { capture: true });
       window.removeEventListener("keyup", onGesture, { capture: true });
     };
@@ -893,8 +911,8 @@ export default function App() {
 
   return (
     <div className="min-h-screen bg-[#080d14] text-slate-100 flex flex-col">
-      {/* Top Header Bar (modeled directly on pjsk.cleista.cc) */}
-      <header className="sticky top-0 z-40 h-14 border-b border-slate-800/70 bg-[#0a1019]/95 backdrop-blur-md px-3 lg:px-6 flex items-center justify-center">
+      {/* Top Header Bar (modeled directly on pjsk.cleista.cc; stays anchored above the slide-down chapter drawer) */}
+      <header className="sticky top-0 z-[60] h-14 border-b border-slate-800/70 bg-[#0a1019]/95 backdrop-blur-md px-3 lg:px-6 flex items-center justify-center">
         <div className="max-w-5xl w-full flex items-center justify-between gap-2.5">
           <div className="flex items-center gap-2">
             {/* Circular Cleista Volume Button + Audio Visualizer Ring */}
@@ -906,6 +924,7 @@ export default function App() {
                 onClick={() => {
                   setVolumeOpen((v) => !v);
                   setLangMenuOpen(false);
+                  setSidebarOpen(false);
                 }}
                 className={`relative h-9 w-9 rounded-full border flex items-center justify-center transition ${
                   volumeOpen
@@ -1100,6 +1119,7 @@ export default function App() {
                 onClick={() => {
                   setLangMenuOpen((v) => !v);
                   setVolumeOpen(false);
+                  setSidebarOpen(false);
                 }}
                 className="h-9 rounded-full border border-slate-700/80 bg-[#111927] hover:bg-[#182336] px-3.5 text-xs font-semibold text-slate-100 inline-flex items-center gap-1.5 transition"
               >
@@ -1160,6 +1180,9 @@ export default function App() {
                 aria-label="Search"
                 placeholder="Search"
                 value={searchQuery}
+                onFocus={() => {
+                  if (sidebarOpen) setSidebarOpen(false);
+                }}
                 onChange={(e) => setSearchQuery(e.target.value)}
                 className="w-full bg-transparent text-xs text-slate-100 placeholder:text-slate-400 focus:outline-none"
               />
@@ -1167,7 +1190,10 @@ export default function App() {
                 <button
                   type="button"
                   aria-label="Clear search"
-                  onClick={() => setSearchQuery("")}
+                  onClick={() => {
+                    setSearchQuery("");
+                    setSidebarOpen(false);
+                  }}
                   className="text-slate-400 hover:text-white p-0.5"
                 >
                   <X className="w-3 h-3" />
@@ -1180,6 +1206,9 @@ export default function App() {
               <select
                 aria-label="Speaker…"
                 value={speakerFilter}
+                onFocus={() => {
+                  if (sidebarOpen) setSidebarOpen(false);
+                }}
                 onChange={(e) => setSpeakerFilter(e.target.value)}
                 className="bg-transparent text-xs text-slate-200 focus:outline-none cursor-pointer max-w-[110px]"
               >
@@ -1199,7 +1228,10 @@ export default function App() {
           <div className="flex items-center gap-2">
             <button
               type="button"
-              onClick={() => setCreditsOpen(true)}
+              onClick={() => {
+                setCreditsOpen(true);
+                setSidebarOpen(false);
+              }}
               className="hidden sm:inline-flex items-center gap-1.5 h-9 rounded-full border border-slate-700/80 bg-[#111927] hover:bg-[#182336] px-3.5 text-xs font-medium text-slate-200 transition"
               title="Translation & data credits"
             >
@@ -1209,17 +1241,17 @@ export default function App() {
 
             <button
               type="button"
-              aria-label="Open menu"
+              aria-label={sidebarOpen ? "Close chapters menu" : "Open chapters menu"}
               aria-expanded={sidebarOpen}
-              onClick={() => setSidebarOpen((v) => !v)}
+              onClick={toggleSidebar}
               className={`h-9 w-9 rounded-full border flex items-center justify-center transition ${
                 sidebarOpen
-                  ? "border-[#7c9ff5] bg-[#162235] text-white"
+                  ? "border-[#7c9ff5] bg-[#162235] text-white shadow-[0_0_16px_rgba(124,159,245,0.45)]"
                   : "border-slate-700/80 bg-[#111927] text-slate-200 hover:bg-[#182336]"
               }`}
-              title="Episodes & Navigation Menu"
+              title={sidebarOpen ? "Close chapters menu" : "Episodes & Navigation Menu"}
             >
-              <Menu className="w-4 h-4" />
+              {sidebarOpen ? <X className="w-4 h-4" /> : <Menu className="w-4 h-4" />}
             </button>
           </div>
         </div>
@@ -1233,6 +1265,14 @@ export default function App() {
         formatDuration={formatMmSs}
         onClose={() => setSidebarOpen(false)}
         onSelect={(scriptId) => {
+          // Picking a part is the gesture that starts it: release the start hold, but don't start
+          // the held line first when it belongs to the part being left.
+          if (awaitingStartRef.current) {
+            awaitingStartRef.current = false;
+            setAwaitingStart(false);
+            if (scriptId === activeScriptId) runDeferredLineStart();
+            else deferredLineStartRef.current = null;
+          }
           setActiveScriptId(scriptId);
           setSidebarOpen(false);
         }}
@@ -1277,7 +1317,8 @@ export default function App() {
           <div className="flex items-center gap-1.5 flex-wrap">
             <button
               type="button"
-              onClick={() => setSidebarOpen((v) => !v)}
+              aria-expanded={sidebarOpen}
+              onClick={toggleSidebar}
               className="font-semibold text-slate-200 hover:text-white inline-flex items-center gap-1 transition"
             >
               ← Back
@@ -1338,7 +1379,7 @@ export default function App() {
                 enable3D={settings.enable3DStage}
                 resolution={settings.stageResolution}
                 paused={tabHiddenPaused || awaitingStart}
-                obscured={sidebarOpen || creditsOpen}
+                obscured={creditsOpen}
                 audioMixer={AudioMixer}
                 onAdvance={handleStageOrKeyAdvance}
                 onStageReady={setStageReadyTurn}
@@ -1402,12 +1443,13 @@ export default function App() {
                 <button
                   type="button"
                   aria-label={`Back to ${scenario.episode.seriesTitleEn}`}
+                  aria-expanded={sidebarOpen}
                   onClick={(e) => {
                     e.stopPropagation();
                     if (isFullscreen) {
                       exitFullscreenIfActive();
                     }
-                    setSidebarOpen((v) => !v);
+                    toggleSidebar();
                   }}
                   className="pointer-events-auto h-9 px-5 rounded-full bg-white/95 hover:bg-white text-slate-900 shadow-lg flex items-center justify-center transition"
                   title="Episodes list"
