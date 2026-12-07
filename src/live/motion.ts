@@ -16,15 +16,17 @@ export interface LiveIndex {
   duration: number;
   chunkSeconds: number;
   fps: number;
-  stageCentre: Vec3;
   /** Venue model id (live/stage/<stage>.glb), when the stage has been exported. */
   stage?: string;
   members: {
     characterId: number;
     name: string;
-    costumes: { from: number; costume: string }[];
-    /** Capture space -> stage slot, per costume period (scripts/live_formation.py). */
-    offsets?: { from: number; dx: number; dz: number }[];
+    /**
+     * Costume periods. root/rootRotation: the avatar root from the costume's spawn
+     * (CharacterModelInitialData), which places the motion on stage (LiveStage.stageRoot). Indexes
+     * exported before alst_export.py wrote them lack them.
+     */
+    costumes: { from: number; costume: string; root?: Vec3; rootRotation?: Quat }[];
     /** On-stage state changes (VisibleCommunicator), video time. */
     visibility?: { t: number; visible: boolean }[];
     frames: number;

@@ -525,6 +525,19 @@ Unity's own humanoid look-at, ported in `src/engine/storyLookAt.ts`:
 - The remote side applies packets with `HumanPoseHandler.SetHumanPose` (`MotionController`),
   i.e. the same muscle space our `HumanoidBaker` solves. Sub-bones are written straight to the
   `SubBoneReference.moveSubBones` / `rotateSubBones` transforms.
+- **Stage placement is in the stream, not the video.** The packet's body position is
+  `HumanPose.bodyPosition`: relative to the avatar root and divided by the avatar's
+  `humanScale` (not world metres; raw x is about -100/scale). Each `3d_costume_*` spawn carries
+  a MemoryPack `CharacterModelInitialData` (CharacterId, CostumeId, Vector3 Position, Quaternion
+  Rotation): the root, (100, 0, 0) / identity for every member in fes-20260330. So
+  stage = root + rotation × (packet position × humanScale) (`LiveStage.stageRoot`,
+  `live_moves.to_stage`; `alst_export.py` writes costumes[].root / rootRotation into index.json).
+  That gives the even MC lines the video shows with no fitted parameters. Anchors could move via
+  `PositionController.SetPosition/UpdateAnchor`, but its only callers are `PositionReceiver`
+  (`CharacterPositionCommunicator`, spawned but never updated in the recording) and
+  `Inspix.Timeline.Avatar.CharacterMoveMixerBehaviour` (no bundle uses a CharacterMove track).
+  Read from the 5.1.0 `libil2cpp.so` (in `.inspect-tmp/llll-alfa/`) with an Il2CppDumper run on its
+  own metadata; its file offset = RVA - 0x4000, unlike 5.0.1's `dump.cs`.
 
 ## Inspecting the reference reader (Cleista, `pjsk.cleista.cc`)
 
