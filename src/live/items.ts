@@ -32,10 +32,19 @@ export interface ItemTable {
   items: Record<string, { label: string; bone: number; pose: number | null }>;
 }
 
-/** Unity's HumanBodyBones values the liveitems table uses, by AvatarJson.bones name. */
-const HUMAN_BODY_BONES: Record<number, string> = {
-  0: "Hips", 7: "Spine", 8: "Chest", 9: "Neck", 10: "Head", 17: "LeftHand", 18: "RightHand", 54: "UpperChest",
-};
+/** Unity's HumanBodyBones enum, by value (names as in AvatarJson.bones). */
+const HUMAN_BODY_BONES = [
+  "Hips", "LeftUpperLeg", "RightUpperLeg", "LeftLowerLeg", "RightLowerLeg", "LeftFoot", "RightFoot", "Spine", "Chest",
+  "Neck", "Head", "LeftShoulder", "RightShoulder", "LeftUpperArm", "RightUpperArm", "LeftLowerArm", "RightLowerArm",
+  "LeftHand", "RightHand", "LeftToes", "RightToes", "LeftEye", "RightEye", "Jaw",
+  "LeftThumbProximal", "LeftThumbIntermediate", "LeftThumbDistal", "LeftIndexProximal", "LeftIndexIntermediate",
+  "LeftIndexDistal", "LeftMiddleProximal", "LeftMiddleIntermediate", "LeftMiddleDistal", "LeftRingProximal",
+  "LeftRingIntermediate", "LeftRingDistal", "LeftLittleProximal", "LeftLittleIntermediate", "LeftLittleDistal",
+  "RightThumbProximal", "RightThumbIntermediate", "RightThumbDistal", "RightIndexProximal", "RightIndexIntermediate",
+  "RightIndexDistal", "RightMiddleProximal", "RightMiddleIntermediate", "RightMiddleDistal", "RightRingProximal",
+  "RightRingIntermediate", "RightRingDistal", "RightLittleProximal", "RightLittleIntermediate", "RightLittleDistal",
+  "UpperChest",
+];
 
 export function humanBoneName(bone: number): string | null {
   return HUMAN_BODY_BONES[bone] ?? null;
@@ -58,10 +67,13 @@ export function itemsAt(entries: ItemEntry[] | undefined, t: number): ItemEntry[
 
 export const itemAssetId = (item: number) => `3d_item_${String(item).padStart(9, "0")}`;
 
+/** Shaders prepareLiveCostume runs (the game's toon, eye and highlight programs). */
+const CHARACTER_SHADER = /^(MELPOT\/Toon\/|Character\/)/;
+
 /**
  * A prop's model, ready to place: the game's toon materials (prepareLiveCostume) for UberToon
- * renderers and an unlit port for Universal Render Pipeline/Unlit ones (the fans), which
- * prepareLiveCostume leaves hidden.
+ * renderers, and gamePropMaterial (an unlit port of Universal Render Pipeline/Unlit, e.g. the fans)
+ * for every other shader, which prepareLiveCostume would leave hidden.
  */
 export async function prepareItem(gltf: GLTF): Promise<THREE.Object3D> {
   const root = gltf.scene;
@@ -70,7 +82,8 @@ export async function prepareItem(gltf: GLTF): Promise<THREE.Object3D> {
   root.traverse((o) => {
     const mesh = o as THREE.Mesh;
     const m = mesh.isMesh ? (mesh.material as THREE.Material) : null;
-    if (m && !Array.isArray(m) && /Unlit/.test(m.userData?.unity?.shader ?? "")) unlit.push(mesh);
+    const shader: string | undefined = m && !Array.isArray(m) ? m.userData?.unity?.shader : undefined;
+    if (shader && !CHARACTER_SHADER.test(shader)) unlit.push(mesh);
   });
   const plain = await Promise.all(unlit.map((mesh) => gamePropMaterial(mesh.material as THREE.Material, gltf.parser)));
   if (hasUnityMaterials(root)) await prepareLiveCostume(root, loadTexture);

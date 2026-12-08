@@ -268,8 +268,8 @@ export class LiveStage {
   /** The props each member is given in the recording (items.json), and the props' records. */
   private items: ItemsJson["members"] = {};
   private itemTable: ItemTable["items"] = {};
-  /** One placed holder per prop id (each member has her own ids), its model added once loaded. */
-  private itemHolders = new Map<number, THREE.Object3D>();
+  /** One placed holder per member and prop id ("cid:item"), its model added once loaded. */
+  private itemHolders = new Map<string, THREE.Object3D>();
 
   constructor(
     private container: HTMLElement,
@@ -1110,18 +1110,23 @@ export class LiveStage {
   /**
    * Put the props member m holds at time t on their bones (call after posing): a holder under the
    * rig's model at the bone's world position and rotation without its scale, like ItemSyncTransform,
-   * with the prefab inside it keeping its root's grip offset. Not drawn on ghosted members, whose
+   * with the prefab inside it keeping its root's grip offset. A prop belongs to the costume it was
+   * spawned with (the game destroys and respawns them at each costume change), so it isn't carried
+   * onto the next costume, which the viewer shows slightly early. Not drawn on ghosted members, whose
    * materials fade while the props' wouldn't.
    */
   private placeItems(m: Member, rig: Rig, t: number, show: boolean) {
     const model = rig.model;
     const held = new Set<THREE.Object3D>();
     for (const entry of show && model ? itemsAt(this.items[String(m.cid)], t) : []) {
+      let owner = m.costumes[0]?.costume;
+      for (const c of m.costumes) if (c.from <= entry.from) owner = c.costume;
+      if (owner !== rig.costume) continue;
       const record = this.itemTable[String(entry.item)];
       const boneName = record ? humanBoneName(record.bone) : null;
       const bone = boneName !== null ? rig.nodes[rig.solver.av.bones[boneName] ?? -1] : null;
       if (!bone || !model) continue;
-      const holder = this.itemHolder(entry.item);
+      const holder = this.itemHolder(m.cid, entry.item);
       if (holder.parent !== model) model.add(holder);
       bone.updateWorldMatrix(true, false);
       bone.matrixWorld.decompose(_pos, _quat, _scale);
@@ -1134,14 +1139,21 @@ export class LiveStage {
     m.heldItems = held;
   }
 
-  private itemHolder(item: number): THREE.Object3D {
-    let holder = this.itemHolders.get(item);
+  /** Start loading the props member m is given anywhere in the live (a few small GLBs each). */
+  private preloadItems(m: Member) {
+    for (const e of this.items[String(m.cid)] ?? []) this.itemHolder(m.cid, e.item);
+  }
+
+  private itemHolder(cid: number, item: number): THREE.Object3D {
+    const key = `${cid}:${item}`;
+    let holder = this.itemHolders.get(key);
     if (!holder) {
       const h = new THREE.Group();
-      h.name = `item:${item}`;
+      h.name = `item:${key}`;
       h.matrixAutoUpdate = false;
+      h.visible = false;
       holder = h;
-      this.itemHolders.set(item, h);
+      this.itemHolders.set(key, h);
       const id = itemAssetId(item);
       this.loader
         .loadAsync(`${this.assetBase}/item/${id}/${id}.glb`)
@@ -1208,7 +1220,10 @@ export class LiveStage {
       const costume = entry.costume;
       m.onStage = this.visibleAt(m, t);
       // Also start members entering soon, so they don't pop in as skeletons.
-      if (this.nextOnStage(m, t) < t + 15) this.loadRig(m, costume);
+      if (this.nextOnStage(m, t) < t + 15) {
+        this.loadRig(m, costume);
+        this.preloadItems(m);
+      }
       const rig = m.ready.get(costume) ?? null;
       for (const r of m.ready.values()) if (r !== rig && r.model) r.model.visible = false;
       const s = m.onStage ? this.store.sample(m.cid, t, this.muscles) : null;

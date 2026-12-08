@@ -552,7 +552,7 @@ Unity's own humanoid look-at, ported in `src/engine/storyLookAt.ts`:
   `ItemManipulator`'s SyncProperties: RpcId 0 CharacterId, 1 ItemId (i32), 2 IsVisible (bool, also
   sent as updates). Props are destroyed and respawned at every costume change, and a member can
   hold two at once (mic in the left hand, うちわ in the right in A Day in Summer Light's encore).
-  `alst_export.py --items` writes `items.json`. The props are `3d_item_<ItemId:D9>` prefabs
+  `alst_export.py` writes `items.json` (a full export, or `--items` alone). The props are `3d_item_<ItemId:D9>` prefabs
   (`export_live_items.py` → `live/item/`, with the masterdata `liveitems` records in
   `data_cache/live_items.json`: label, `bindBone` as a HumanBodyBones value, pose id).
   `ItemManipulator.CreateItemObject` instantiates the prefab under the manipulator, keeping the
