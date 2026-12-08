@@ -33,6 +33,7 @@ Standard library only, so it runs with the transfer VM's python3.
 
 Usage:
   alst_export.py <alst dir> <out dir> --live-start 2026-03-30T10:50:00.489Z [--chunk-seconds 60]
+  (--faces, --subbones and --items write only lip/expressions, sub-bones or items.json)
 """
 from __future__ import annotations
 
@@ -75,6 +76,72 @@ def costume_root(blob: bytes) -> tuple[list[float], list[float]] | None:
         return None
     vals = struct.unpack_from("<3f4f", blob, 9 + 8)
     return [round(v, 6) for v in vals[:3]], [round(v, 6) for v in vals[3:]]
+
+
+def item_init(blob: bytes) -> dict[int, bytes]:
+    """CharacterItemManipulator spawn field 11: u8 + i32 + i32 length header, then u8, i32 count and
+    that many (u8 RpcId, i32 length, value) SyncProperty values of Inspix ItemManipulator:
+    0 CharacterId (i32), 1 ItemId (i32), 2 IsVisible (bool). -> {RpcId: value bytes}."""
+    out, o = {}, 9
+    if len(blob) < o + 5:
+        return out
+    (count,) = struct.unpack_from("<i", blob, o + 1)
+    o += 5
+    for _ in range(count):
+        if o + 5 > len(blob):
+            break
+        rpc, n = blob[o], struct.unpack_from("<i", blob, o + 1)[0]
+        out[rpc] = blob[o + 5:o + 5 + n]
+        o += 5 + n
+    return out
+
+
+def write_items(segments: list[Path], live_start_us: int, out_dir: Path) -> None:
+    """<out>/items.json: the members' hand props (microphones, fans, ...) from the stream's
+    CharacterItemManipulator objects. The game (ItemManipulator.CreateItemObject / SetupItemObject)
+    instantiates 3d_item_<ItemId:D9> under the manipulator and ItemSyncTransform copies the bind
+    bone's world position and rotation onto the manipulator every frame; the item record
+    (masterdata liveitems: label, bind bone, pose) is in live/item/items.json
+    (scripts/export_live_items.py). Each costume change destroys the items and spawns new ones.
+    IsVisible updates carry no time of their own, so times are record times (video seconds), like
+    the costume spawns: {"format", "members": {character id: [{"item", "from", "until" (null = to
+    the end), "visible": [[t, 0|1], ...] (changes only, starting at "from")}]}}."""
+    objects: dict[int, dict] = {}
+    for seg in segments:
+        for _, rec_ts, payload in A.iter_records(seg.read_bytes()):
+            t = round((rec_ts - live_start_us) / 1e6, 3)
+            for field, wt, v in A.try_message(payload) or []:
+                if field != 16 or wt != 2:
+                    continue
+                for kind, iwt, inner in A.try_message(v) or []:
+                    if iwt != 2:
+                        continue
+                    fields: dict[int, list] = {}
+                    for f, w, x in A.try_message(inner) or []:
+                        fields.setdefault(f, []).append(x)
+                    tid = fields.get(8, [None])[0]
+                    if kind == 128 and A.spawn_name(fields.get(10, [b""])[0]) == "CharacterItemManipulator":
+                        init = item_init(fields.get(11, [b""])[0])
+                        if 0 in init and 1 in init and tid not in objects:
+                            objects[tid] = {"cid": struct.unpack("<i", init[0][:4])[0],
+                                            "item": struct.unpack("<i", init[1][:4])[0],
+                                            "from": max(0.0, t), "until": None,
+                                            "visible": [[max(0.0, t), int(bool(init.get(2, b"\1")[:1] == b"\1"))]]}
+                    elif kind == 129 and tid in objects:
+                        for method, blob in zip(fields.get(9, []), fields.get(10, [])):
+                            if method == 2 and blob[:1] in (b"\0", b"\1"):
+                                vis = objects[tid]["visible"]
+                                if vis[-1][1] != blob[0]:
+                                    vis.append([max(0.0, t), blob[0]])
+                    elif kind == 130 and tid in objects and objects[tid]["until"] is None:
+                        objects[tid]["until"] = max(0.0, t)
+    members: dict[str, list] = {}
+    for o in sorted(objects.values(), key=lambda o: (o["cid"], o["from"])):
+        members.setdefault(str(o["cid"]), []).append({k: o[k] for k in ("item", "from", "until", "visible")})
+    (out_dir / "items.json").write_text(json.dumps({"format": "live-items/1", "members": members},
+                                                   separators=(",", ":")))
+    items = sorted({o["item"] for o in objects.values()})
+    print(f"wrote items.json: {len(objects)} item objects for {len(members)} members, items {items}")
 
 
 def scan_segment(path: Path, live_start_us: int, owners: dict, costumes: dict, offsets: list,
@@ -253,11 +320,16 @@ def main() -> None:
     ap.add_argument("--index-only", action="store_true", help="rebuild index.json, keep the existing chunks")
     ap.add_argument("--faces", action="store_true", help="only write lip chunks + expressions.json")
     ap.add_argument("--subbones", action="store_true", help="only write sub-bone chunks (sub/chunk_NNNN.bin)")
+    ap.add_argument("--items", action="store_true", help="only write items.json (hand props)")
     a = ap.parse_args()
 
     live_start = datetime.datetime.fromisoformat(a.live_start.replace("Z", "+00:00"))
     live_start_us = int(live_start.timestamp() * 1e6)
     segments = playlist_segments(a.alst_dir)
+    if a.items:
+        a.out_dir.mkdir(parents=True, exist_ok=True)
+        write_items(segments, live_start_us, a.out_dir)
+        return
     (a.out_dir / "motion").mkdir(parents=True, exist_ok=True)
 
     # Pass 1: calibrate the packet clock against video time on a sample of segments.

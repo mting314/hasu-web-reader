@@ -5,6 +5,7 @@
  * Costume models come from public/assets/live/costume/<id>/<id>.glb (scripts/export_live_costume.py)
  * and their avatars from <id>_avatar.json (scripts/export_live_avatar.py). A member whose model
  * isn't available is drawn as a skeleton; the skeleton overlay can also be shown on top of models.
+ * Hand props (items.ts) follow their member's bone.
  */
 import * as THREE from "three";
 import { GLTFLoader, type GLTF } from "three/examples/jsm/loaders/GLTFLoader.js";
@@ -25,6 +26,7 @@ import {
 import { toonGlobals } from "../engine/gameToonMaterial";
 import { DmxEngine, type DmxJson, type DmxTimelineJson } from "./dmx";
 import { DMX_LAYER, DmxRenderer } from "./dmxRender";
+import { humanBoneName, itemAssetId, itemsAt, prepareItem, type ItemTable, type ItemsJson } from "./items";
 
 export const MEMBER_COLORS: Record<number, string> = {
   1021: "#68be8d", 1022: "#ba2636", 1023: "#e5a1c3",
@@ -174,9 +176,17 @@ interface Member {
   present: boolean;
   /** Opacity the model was drawn at in the last update (0 = not drawn). */
   drawnAlpha: number;
+  /** The props she was holding at the last update, hidden when they aren't held any more. */
+  heldItems: Set<THREE.Object3D>;
 }
 
 const UNLIT = /^(Face|Eye|Brow|EyeHi|EyeShadow|EyeLens)/i;
+const _pos = new THREE.Vector3();
+const _quat = new THREE.Quaternion();
+const _scale = new THREE.Vector3();
+const _one = new THREE.Vector3(1, 1, 1);
+const _mat = new THREE.Matrix4();
+const _inv = new THREE.Matrix4();
 /** Reflection through the x = 0 plane. */
 const MIRROR_X = new THREE.Matrix4().makeScale(-1, 1, 1);
 const HIDDEN_MESHES = /^(EyeLens|EyeShadow)$/;
@@ -255,6 +265,11 @@ export class LiveStage {
   bloom = true;
   private readonly bloomSupported: boolean;
   private bloomViews: InspixBloom[] = [];
+  /** The props each member is given in the recording (items.json), and the props' records. */
+  private items: ItemsJson["members"] = {};
+  private itemTable: ItemTable["items"] = {};
+  /** One placed holder per prop id (each member has her own ids), its model added once loaded. */
+  private itemHolders = new Map<number, THREE.Object3D>();
 
   constructor(
     private container: HTMLElement,
@@ -268,6 +283,15 @@ export class LiveStage {
     fetch(`${liveBase}/expressions.json`)
       .then((r) => (r.ok ? r.json() : {}))
       .then((e) => (this.expressions = e))
+      .catch(() => undefined);
+    // both optional: lives exported before items.json, or a store without the props
+    fetch(`${liveBase}/items.json`)
+      .then((r) => (r.ok ? (r.json() as Promise<ItemsJson>) : null))
+      .then((j) => j && (this.items = j.members))
+      .catch(() => undefined);
+    fetch(`${assetBase}/item/items.json`)
+      .then((r) => (r.ok ? (r.json() as Promise<ItemTable>) : null))
+      .then((j) => j && (this.itemTable = j.items))
       .catch(() => undefined);
     // stencil: the game's toon materials use it (brows and eyes show through the fringe)
     this.renderer = new THREE.WebGLRenderer({ antialias: true, stencil: true });
@@ -317,7 +341,7 @@ export class LiveStage {
         costumes: m.costumes.map((c) => ({ ...c, root: c.root ?? LEGACY_ROOT, rootRotation: c.rootRotation ?? [0, 0, 0, 1] })),
         visibility: m.visibility ?? [], onStage: true, rigs: new Map(), ready: new Map(), failed: new Set(),
         active: null, skeleton, hips: new THREE.Vector3(), facing: new THREE.Vector3(0, 0, 1),
-        visible: true, present: false, drawnAlpha: 0,
+        visible: true, present: false, drawnAlpha: 0, heldItems: new Set(),
       });
     }
     this.resize();
@@ -1083,6 +1107,51 @@ export class LiveStage {
     }
   }
 
+  /**
+   * Put the props member m holds at time t on their bones (call after posing): a holder under the
+   * rig's model at the bone's world position and rotation without its scale, like ItemSyncTransform,
+   * with the prefab inside it keeping its root's grip offset. Not drawn on ghosted members, whose
+   * materials fade while the props' wouldn't.
+   */
+  private placeItems(m: Member, rig: Rig, t: number, show: boolean) {
+    const model = rig.model;
+    const held = new Set<THREE.Object3D>();
+    for (const entry of show && model ? itemsAt(this.items[String(m.cid)], t) : []) {
+      const record = this.itemTable[String(entry.item)];
+      const boneName = record ? humanBoneName(record.bone) : null;
+      const bone = boneName !== null ? rig.nodes[rig.solver.av.bones[boneName] ?? -1] : null;
+      if (!bone || !model) continue;
+      const holder = this.itemHolder(entry.item);
+      if (holder.parent !== model) model.add(holder);
+      bone.updateWorldMatrix(true, false);
+      bone.matrixWorld.decompose(_pos, _quat, _scale);
+      holder.matrix.copy(_inv.copy(model.matrixWorld).invert()).multiply(_mat.compose(_pos, _quat, _one));
+      holder.matrixWorldNeedsUpdate = true;
+      holder.visible = true;
+      held.add(holder);
+    }
+    for (const h of m.heldItems) if (!held.has(h)) h.visible = false;
+    m.heldItems = held;
+  }
+
+  private itemHolder(item: number): THREE.Object3D {
+    let holder = this.itemHolders.get(item);
+    if (!holder) {
+      const h = new THREE.Group();
+      h.name = `item:${item}`;
+      h.matrixAutoUpdate = false;
+      holder = h;
+      this.itemHolders.set(item, h);
+      const id = itemAssetId(item);
+      this.loader
+        .loadAsync(`${this.assetBase}/item/${id}/${id}.glb`)
+        .then(prepareItem)
+        .then((model) => !this.disposed && h.add(model))
+        .catch((e) => console.warn(`[live] item ${id}:`, e));
+    }
+    return holder;
+  }
+
   private drawSkeleton(m: Member, rig: Rig, pose: Pose, show: boolean) {
     m.skeleton.visible = show;
     if (!show) return;
@@ -1181,6 +1250,7 @@ export class LiveStage {
             rig.face.apply(expressionAt(this.expressions[String(m.cid)], t), this.lips.sample(m.cid, t), blinkAt(m.cid, t));
           }
         }
+        this.placeItems(m, rig, t, shown && alpha > 0.999);
       }
       this.drawSkeleton(m, rig, pose, m.visible && (this.showSkeleton || !rig.model));
       m.active = rig;
