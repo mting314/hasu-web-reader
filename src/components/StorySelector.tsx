@@ -1,8 +1,9 @@
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { BookOpen, Check, ChevronUp, ChevronsLeft, ChevronsRight, Lock, Play } from "lucide-react";
+import { BookOpen, ChevronUp, ChevronsLeft, ChevronsRight, Lock, Play } from "lucide-react";
 import { assetUrl, dataUrl } from "../remoteAssets";
 import { StoryIndex, StoryIndexSeries } from "../types/storyIndex";
 import type { EpisodeSummary } from "../types/scenario";
+import type { LibraryV1 } from "../readerLibrary";
 import { EpisodeTimeline, PartTimeline } from "./EpisodeTimeline";
 
 /**
@@ -50,6 +51,8 @@ interface StorySelectorProps {
   onHoverPart?: (scriptId: string) => void;
   /** the reader's compiled episodes: what's readable, and each part's length */
   catalog: EpisodeSummary[];
+  /** bookmarks and reading progress, marked on each part */
+  library: LibraryV1;
   formatDuration: (sec: number) => string;
   /** extra links for the top bar (credits, watch order) */
   headerExtras?: React.ReactNode;
@@ -60,21 +63,18 @@ const readableCount = (s: StoryIndexSeries, readable: Set<string>) =>
 
 function StateMark({ series, readable }: { series: StoryIndexSeries; readable: Set<string> }) {
   // The game marks each series normal / new / complete; here the state is how much the reader has.
+  // Nearly every series is fully readable now, so only partial and locked series are marked.
   const n = readableCount(series, readable);
-  const all = n === series.parts.length && n > 0;
+  if (n === series.parts.length && n > 0) return null;
   return (
     <span
       className={`inline-flex items-center gap-1 rounded-full px-1.5 py-0.5 text-[10px] font-bold leading-none ${
-        all
-          ? "bg-emerald-400/90 text-emerald-950"
-          : n > 0
-            ? "bg-[#9db8ff]/90 text-[#0b111c]"
-            : "bg-black/55 text-slate-300"
+        n > 0 ? "bg-[#9db8ff]/90 text-[#0b111c]" : "bg-black/55 text-slate-300"
       }`}
       title={`${n} of ${series.parts.length} parts readable`}
     >
-      {all ? <Check className="w-3 h-3" /> : n > 0 ? <Play className="w-2.5 h-2.5" /> : <Lock className="w-2.5 h-2.5" />}
-      {n > 0 && !all ? `${n}/${series.parts.length}` : all ? "All" : ""}
+      {n > 0 ? <Play className="w-2.5 h-2.5" /> : <Lock className="w-2.5 h-2.5" />}
+      {n > 0 ? `${n}/${series.parts.length}` : ""}
     </span>
   );
 }
@@ -86,6 +86,7 @@ export const StorySelector: React.FC<StorySelectorProps> = ({
   onClose,
   onHoverPart,
   catalog,
+  library,
   formatDuration,
   headerExtras,
 }) => {
@@ -396,6 +397,7 @@ export const StorySelector: React.FC<StorySelectorProps> = ({
                 series={[]}
                 catalog={catalog}
                 activeScriptId={currentScriptId}
+                library={library}
                 onSelect={(ep) => onSelect(ep.scriptId)}
                 onPrewarm={(ep) => onHoverPart?.(ep.scriptId)}
                 formatDuration={formatDuration}
@@ -581,6 +583,7 @@ export const StorySelector: React.FC<StorySelectorProps> = ({
                     series={selected}
                     catalogByScript={byScript}
                     activeScriptId={currentScriptId}
+                    library={library}
                     onSelect={(ep) => onSelect(ep.scriptId)}
                     onPrewarm={(ep) => onHoverPart?.(ep.scriptId)}
                     formatDuration={formatDuration}

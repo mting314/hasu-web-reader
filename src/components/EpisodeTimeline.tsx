@@ -1,8 +1,9 @@
 import React from "react";
-import { Lock } from "lucide-react";
+import { Bookmark, Check, Lock } from "lucide-react";
 import { assetUrl } from "../remoteAssets";
 import type { StoryIndexSeries } from "../types/storyIndex";
 import type { EpisodeSummary } from "../types/scenario";
+import { isMidPart, type LibraryV1 } from "../readerLibrary";
 
 /**
  * The episode picker, laid out like the game's 活動記録 screen turned sideways: per monthly episode a
@@ -15,10 +16,11 @@ export const EpisodeTimeline: React.FC<{
   series: StoryIndexSeries[];
   catalog: EpisodeSummary[];
   activeScriptId: string | null;
+  library: LibraryV1;
   onSelect: (ep: EpisodeSummary) => void;
   onPrewarm: (ep: EpisodeSummary) => void;
   formatDuration: (sec: number) => string;
-}> = ({ series, catalog, activeScriptId, onSelect, onPrewarm, formatDuration }) => {
+}> = ({ series, catalog, activeScriptId, library, onSelect, onPrewarm, formatDuration }) => {
   const byScript = new Map(catalog.map((ep) => [ep.scriptId, ep]));
   // monthly episodes that have at least one readable part, in the game's order
   const indexed = series.filter((s) => s.parts.some((p) => byScript.has(p.scriptId)));
@@ -85,6 +87,7 @@ export const EpisodeTimeline: React.FC<{
                 series={s}
                 catalogByScript={byScript}
                 activeScriptId={activeScriptId}
+                library={library}
                 onSelect={onSelect}
                 onPrewarm={onPrewarm}
                 formatDuration={formatDuration}
@@ -100,20 +103,28 @@ export const EpisodeTimeline: React.FC<{
 /**
  * One series' parts as a horizontal timeline: the part's thumbnail above its node on the line,
  * "PART n" below. Parts the reader has (in the catalog) are clickable; the others are shown locked.
+ * Reading progress (src/readerLibrary.ts) shows as a bar under a part left mid-way and a check on
+ * the node of a finished one, with a chip for the part's bookmarks.
  */
 export const PartTimeline: React.FC<{
   series: StoryIndexSeries;
   catalogByScript: Map<string, EpisodeSummary>;
   activeScriptId: string | null;
+  library: LibraryV1;
   onSelect: (ep: EpisodeSummary) => void;
   onPrewarm: (ep: EpisodeSummary) => void;
   formatDuration: (sec: number) => string;
-}> = ({ series: s, catalogByScript: byScript, activeScriptId, onSelect, onPrewarm, formatDuration }) => (
+}> = ({ series: s, catalogByScript: byScript, activeScriptId, library, onSelect, onPrewarm, formatDuration }) => (
   <div className="relative overflow-x-auto">
     <div className="flex gap-3">
       {s.parts.map((p, i) => {
           const ep = byScript.get(p.scriptId);
           const selected = p.scriptId === activeScriptId;
+          const progress = ep ? library.progress[p.scriptId] : undefined;
+          const finished = Boolean(progress?.finished);
+          const midway = isMidPart(progress);
+          const bookmarks = ep ? library.bookmarks.filter((b) => b.scriptId === p.scriptId).length : 0;
+          const progressNote = midway ? ` · line ${progress.lineNumber} of ${progress.totalTurns}` : finished ? " · read" : "";
           const num = p.label.replace(/^PART\s*/i, "");
           const isPartN = /^PART\s*\d+$/i.test(p.label);
           return (
@@ -124,7 +135,7 @@ export const PartTimeline: React.FC<{
               onClick={() => ep && onSelect(ep)}
               onMouseEnter={() => ep && onPrewarm(ep)}
               onFocus={() => ep && onPrewarm(ep)}
-              title={ep ? ep.partTitleEn : `${p.label}: not in the reader yet`}
+              title={ep ? `${ep.partTitleEn}${progressNote}` : `${p.label}: not in the reader yet`}
               className="group relative flex min-w-[9.5rem] flex-1 basis-0 flex-col items-center text-center disabled:cursor-not-allowed"
             >
               <div
@@ -150,6 +161,23 @@ export const PartTimeline: React.FC<{
                     <Lock className="h-4 w-4" />
                   </span>
                 )}
+                {bookmarks > 0 && (
+                  <span
+                    className="absolute right-1 top-1 inline-flex items-center gap-0.5 rounded-full bg-black/70 px-1.5 py-0.5 text-[10px] font-bold leading-none text-[#9db8ff]"
+                    title={`${bookmarks} bookmark${bookmarks === 1 ? "" : "s"}`}
+                  >
+                    <Bookmark className="h-2.5 w-2.5 fill-current" />
+                    {bookmarks}
+                  </span>
+                )}
+                {midway && (
+                  <span className="absolute inset-x-0 bottom-0 h-1.5 bg-black/70">
+                    <span
+                      className="block h-full bg-[#9db8ff]"
+                      style={{ width: `${Math.max(4, (100 * progress.lineNumber) / progress.totalTurns)}%` }}
+                    />
+                  </span>
+                )}
               </div>
               {/* node on the line; each column draws its stretch of the line (bridging the gap) */}
               <span aria-hidden="true" className="relative mt-1.5 flex w-full justify-center">
@@ -159,14 +187,18 @@ export const PartTimeline: React.FC<{
                   } ${i === s.parts.length - 1 ? "right-0" : "-right-1.5"}`}
                 />
               <span
-                className={`relative z-10 h-[15px] w-[15px] rounded-full border-2 ${
+                className={`relative z-10 flex h-[15px] w-[15px] items-center justify-center rounded-full border-2 ${
                   selected
-                    ? "border-[#9db8ff] bg-[#9db8ff]"
-                    : ep
-                      ? "border-[#7c9ff5] bg-slate-950 group-hover:bg-[#7c9ff5]/40"
-                      : "border-slate-600 bg-slate-950"
+                    ? "border-[#9db8ff] bg-[#9db8ff] text-slate-950"
+                    : finished
+                      ? "border-[#7c9ff5] bg-[#7c9ff5] text-slate-950"
+                      : ep
+                        ? "border-[#7c9ff5] bg-slate-950 group-hover:bg-[#7c9ff5]/40"
+                        : "border-slate-600 bg-slate-950"
                 }`}
-              />
+              >
+                {finished && <Check className="h-2.5 w-2.5 stroke-[3.5]" />}
+              </span>
               </span>
               <span className={`mt-1 font-bold ${ep ? "text-[#9db8ff]" : "text-slate-500"}`}>
                 {isPartN ? (
@@ -178,7 +210,16 @@ export const PartTimeline: React.FC<{
                   <span className="text-xs">{p.label}</span>
                 )}
               </span>
-              {ep && <span className="mt-0.5 text-[11px] text-slate-400">{formatDuration(ep.totalDurationSec)}</span>}
+              {ep && (
+                <span className="mt-0.5 text-[11px] text-slate-400">
+                  {formatDuration(ep.totalDurationSec)}
+                  {midway && (
+                    <span className="text-[#9db8ff]">
+                      {" "}· line {progress.lineNumber}/{progress.totalTurns}
+                    </span>
+                  )}
+                </span>
+              )}
             </button>
           );
         })}
