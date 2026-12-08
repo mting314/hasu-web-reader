@@ -29,7 +29,7 @@ const BookmarkRow: React.FC<{ bookmark: Bookmark; readable: boolean; onOpen: () 
   readable,
   onOpen,
 }) => {
-  // The note is saved when the field loses focus, not on every key.
+  // Saved as it's typed: closing the panel (Escape) unmounts the field without a blur.
   const [note, setNote] = useState(b.note);
   useEffect(() => setNote(b.note), [b.note]);
   return (
@@ -61,8 +61,10 @@ const BookmarkRow: React.FC<{ bookmark: Bookmark; readable: boolean; onOpen: () 
       </div>
       <textarea
         value={note}
-        onChange={(e) => setNote(e.target.value)}
-        onBlur={() => note !== b.note && updateBookmarkNote(b.id, note)}
+        onChange={(e) => {
+          setNote(e.target.value);
+          updateBookmarkNote(b.id, e.target.value);
+        }}
         placeholder="Add a note…"
         rows={note ? 2 : 1}
         aria-label={`Note for line ${b.lineNumber}`}
@@ -103,8 +105,11 @@ export const BookmarksPanel: React.FC<BookmarksPanelProps> = ({ library, catalog
     const a = document.createElement("a");
     a.href = url;
     a.download = `hasu-reader-bookmarks-${new Date().toISOString().slice(0, 10)}.json`;
+    // attached and revoked later: Firefox and older Safari drop a detached / revoked download
+    document.body.appendChild(a);
     a.click();
-    URL.revokeObjectURL(url);
+    a.remove();
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
   };
   const doImport = async (file: File) => {
     try {
@@ -165,9 +170,7 @@ export const BookmarksPanel: React.FC<BookmarksPanelProps> = ({ library, catalog
                       />
                     </span>
                     <span className="shrink-0 tabular-nums">
-                      {resume.lineNumber >= resume.totalTurns
-                        ? "finished"
-                        : `line ${resume.lineNumber} / ${resume.totalTurns}`}
+                      line {resume.lineNumber} / {resume.totalTurns}
                     </span>
                   </div>
                 </div>

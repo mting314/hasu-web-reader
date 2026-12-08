@@ -42,6 +42,7 @@ import { StorySelector } from "./components/StorySelector";
 import { episodePartLabel, scriptIdFromSlug, slugForScriptId } from "./storySlug";
 import { dataUrl, rewriteAssetUrls } from "./remoteAssets";
 import {
+  Bookmark,
   LineRef,
   addBookmark,
   bookmarksByTurn,
@@ -60,6 +61,9 @@ function scriptIdFromUrl(): string | null {
   if (story) return scriptIdFromSlug(story);
   return params.get("script");
 }
+
+/** The part opened when there's no link and nothing to resume. */
+const DEFAULT_SCRIPT_ID = "10300101";
 
 /** Script-list filter value (in the speaker select) that shows only bookmarked lines. */
 const BOOKMARKED_FILTER = "__bookmarked__";
@@ -120,14 +124,10 @@ function translateSceneComment(commentJp: string | null): string {
 export default function App() {
   const [catalog, setCatalog] = useState<EpisodeSummary[]>([]);
   const library = useReaderLibrary();
-  // Opened without a `?story=` link: go back to the part read last if it was left mid-way.
-  const [initialResume] = useState(() => {
-    if (scriptIdFromUrl()) return null;
-    const last = lastRead();
-    return isMidPart(last ?? undefined) ? last : null;
-  });
+  // Opened without a `?story=` link: go back to the part last left mid-way.
+  const [initialResume] = useState(() => (scriptIdFromUrl() ? null : lastRead()));
   const [activeScriptId, setActiveScriptId] = useState<string>(
-    () => scriptIdFromUrl() ?? initialResume?.scriptId ?? "10300101"
+    () => scriptIdFromUrl() ?? initialResume?.scriptId ?? DEFAULT_SCRIPT_ID
   );
   // A line to open once its part has loaded (a bookmark, a saved position); wins over `?line=`.
   const pendingLineRef = useRef<LineRef | null>(initialResume);
@@ -303,6 +303,9 @@ export default function App() {
   useEffect(() => {
     let cancelled = false;
     const slug = slugForScriptId(activeScriptId);
+    // A pending line, and the resume fallback, only apply to the part they were set for.
+    if (pendingLineRef.current?.scriptId !== activeScriptId) pendingLineRef.current = null;
+    if (initialResume?.scriptId !== activeScriptId) resumeFallbackRef.current = false;
     AudioMixer.stopAll();
     setAutoPlay(false);
     setFirstTurnReady(false);
@@ -340,10 +343,10 @@ export default function App() {
       })
       .catch((e) => {
         if (cancelled) return;
-        if (resumeFallbackRef.current && activeScriptId !== "10300101") {
+        if (resumeFallbackRef.current && activeScriptId !== DEFAULT_SCRIPT_ID) {
           resumeFallbackRef.current = false;
           pendingLineRef.current = null;
-          setActiveScriptId("10300101");
+          setActiveScriptId(DEFAULT_SCRIPT_ID);
           return;
         }
         // Lift the loading cover so the previous part stays readable.
@@ -381,7 +384,7 @@ export default function App() {
 
   // This part's bookmarks, keyed by turn index
   const turnBookmarks = useMemo(
-    () => (scenario ? bookmarksByTurn(library, scenario.scriptId, scenario.turns) : new Map()),
+    () => (scenario ? bookmarksByTurn(library, scenario.scriptId, scenario.turns) : new Map<number, Bookmark[]>()),
     [library, scenario]
   );
   const toggleBookmark = useCallback(
@@ -389,7 +392,7 @@ export default function App() {
       if (!scenario) return;
       const existing = turnBookmarks.get(turn.index);
       if (existing) {
-        removeBookmark(existing.id);
+        existing.forEach((b) => removeBookmark(b.id));
         return;
       }
       const tl = turn.translations[settings.primaryTranslationId] || Object.values(turn.translations)[0];
@@ -863,17 +866,19 @@ export default function App() {
     bookmarksOpen,
   ]);
 
-  // The story selector covers the reader: auto mode pauses while it's open and resumes after.
+  // The story selector and the bookmarks panel cover the reader: auto mode pauses while one is
+  // open and resumes after.
   const pausedBySelectorRef = useRef(false);
+  const selectorCovers = sidebarOpen || bookmarksOpen;
   useEffect(() => {
-    if (sidebarOpen && autoPlayRef.current) {
+    if (selectorCovers && autoPlayRef.current) {
       pausedBySelectorRef.current = true;
       setAutoPlay(false);
-    } else if (!sidebarOpen && pausedBySelectorRef.current) {
+    } else if (!selectorCovers && pausedBySelectorRef.current) {
       pausedBySelectorRef.current = false;
       setAutoPlay(true);
     }
-  }, [sidebarOpen]);
+  }, [selectorCovers]);
 
   // Sync native fullscreen state when user exits with Esc or browser chrome
   useEffect(() => {
@@ -1018,6 +1023,8 @@ export default function App() {
     settings.showSecondaryLanguage &&
     settings.subtitleLayout !== "primary-only" &&
     !settings.hidePrimaryWhenTranslated;
+
+  const lineBookmarked = turnBookmarks.has(currentTurn.index);
 
   return (
     <div className="min-h-screen bg-[#080d14] text-slate-100 flex flex-col">
@@ -1407,7 +1414,7 @@ export default function App() {
           }
           // a part left mid-way opens at its saved line
           const saved = library.progress[scriptId];
-          if (scriptId !== activeScriptId && isMidPart(saved)) pendingLineRef.current = saved;
+          if (scriptId !== activeScriptId) pendingLineRef.current = isMidPart(saved) ? saved : null;
           setActiveScriptId(scriptId);
           setSidebarOpen(false);
         }}
@@ -1514,7 +1521,7 @@ export default function App() {
                 enable3D={settings.enable3DStage}
                 resolution={settings.stageResolution}
                 paused={tabHiddenPaused || awaitingStart}
-                obscured={creditsOpen}
+                obscured={creditsOpen || bookmarksOpen}
                 audioMixer={AudioMixer}
                 onAdvance={handleStageOrKeyAdvance}
                 onStageReady={setStageReadyTurn}
@@ -1619,19 +1626,19 @@ export default function App() {
                   <button
                     type="button"
                     aria-label="Bookmark this line"
-                    aria-pressed={turnBookmarks.has(currentTurn.index)}
+                    aria-pressed={lineBookmarked}
                     onClick={(e) => {
                       e.stopPropagation();
                       toggleBookmark(currentTurn);
                     }}
                     className={`h-9 w-9 rounded-full shadow-lg flex items-center justify-center transition ${
-                      turnBookmarks.has(currentTurn.index)
+                      lineBookmarked
                         ? "bg-[#7c9ff5] text-slate-950"
                         : "bg-white/95 hover:bg-white text-slate-900"
                     }`}
-                    title={turnBookmarks.has(currentTurn.index) ? "Remove bookmark (B)" : "Bookmark this line (B)"}
+                    title={lineBookmarked ? "Remove bookmark (B)" : "Bookmark this line (B)"}
                   >
-                    {turnBookmarks.has(currentTurn.index) ? (
+                    {lineBookmarked ? (
                       <BookmarkCheck className="w-4 h-4" />
                     ) : (
                       <BookmarkIcon className="w-4 h-4" />
@@ -2052,21 +2059,21 @@ export default function App() {
 
                 <button
                   type="button"
-                  aria-pressed={turnBookmarks.has(currentTurn.index)}
+                  aria-pressed={lineBookmarked}
                   onClick={() => toggleBookmark(currentTurn)}
                   className={`inline-flex items-center gap-2 rounded-full border px-4 py-2 text-xs sm:text-sm font-semibold transition ${
-                    turnBookmarks.has(currentTurn.index)
+                    lineBookmarked
                       ? "border-[#7c9ff5] bg-[#7c9ff5]/20 text-[#b8ccff]"
                       : "border-slate-700/80 bg-[#0f1724] hover:bg-[#172234] text-slate-200"
                   }`}
-                  title={turnBookmarks.has(currentTurn.index) ? "Remove bookmark (B)" : "Bookmark this line (B)"}
+                  title={lineBookmarked ? "Remove bookmark (B)" : "Bookmark this line (B)"}
                 >
-                  {turnBookmarks.has(currentTurn.index) ? (
+                  {lineBookmarked ? (
                     <BookmarkCheck className="w-3.5 h-3.5" />
                   ) : (
                     <BookmarkIcon className="w-3.5 h-3.5" />
                   )}
-                  {turnBookmarks.has(currentTurn.index) ? "Bookmarked" : "Bookmark"}
+                  {lineBookmarked ? "Bookmarked" : "Bookmark"}
                 </button>
 
                 <button
@@ -2620,7 +2627,9 @@ export default function App() {
                                 className={`rounded p-0.5 transition focus:opacity-100 ${
                                   turnBookmarks.has(t.index)
                                     ? "text-[#9db8ff]"
-                                    : "text-slate-500 opacity-0 group-hover/row:opacity-100 hover:text-[#9db8ff]"
+                                    : // hidden until the row is hovered, and not clickable while hidden (a
+                                      // tap on a touch screen goes to the row)
+                                      "text-slate-500 opacity-0 pointer-events-none group-hover/row:opacity-100 group-hover/row:pointer-events-auto hover:text-[#9db8ff]"
                                 }`}
                                 title={turnBookmarks.has(t.index) ? "Remove bookmark" : "Bookmark this line"}
                               >

@@ -19,7 +19,7 @@ export interface LineRef {
 }
 
 export interface Bookmark extends LineRef {
-  /** `${scriptId}:${lineNumber}` at the time it was made (one bookmark per line) */
+  /** unique per bookmark (`${scriptId}:${lineNumber}:<time>`); not used to find its line */
   id: string;
   /** snapshot for the bookmarks list, so it can be shown without loading the part */
   speakerEn: string;
@@ -170,11 +170,16 @@ export function resolveLine(ref: LineRef, turns: DialogueTurn[]): number {
   return best >= 0 ? best : clamped;
 }
 
-/** Bookmarks of one part, keyed by the index of the turn they resolve to. */
-export function bookmarksByTurn(lib: LibraryV1, scriptId: string, turns: DialogueTurn[]): Map<number, Bookmark> {
-  const out = new Map<number, Bookmark>();
+/**
+ * Bookmarks of one part, keyed by the index of the turn they resolve to (after a rebuild two can
+ * land on the same line).
+ */
+export function bookmarksByTurn(lib: LibraryV1, scriptId: string, turns: DialogueTurn[]): Map<number, Bookmark[]> {
+  const out = new Map<number, Bookmark[]>();
   for (const b of lib.bookmarks) {
-    if (b.scriptId === scriptId) out.set(resolveLine(b, turns), b);
+    if (b.scriptId !== scriptId) continue;
+    const index = resolveLine(b, turns);
+    out.set(index, [...(out.get(index) ?? []), b]);
   }
   return out;
 }
@@ -184,7 +189,7 @@ export function addBookmark(scriptId: string, turn: DialogueTurn, excerptEn: str
   const text = excerptEn.replace(/\s+/g, " ").trim();
   const bookmark: Bookmark = {
     ...lineRefOf(scriptId, turn),
-    id: `${scriptId}:${turn.lineNumber}`,
+    id: `${scriptId}:${turn.lineNumber}:${now.toString(36)}`,
     speakerEn: turn.speakerEn,
     speakerJp: turn.speakerJp,
     excerptEn: text.length > EXCERPT_MAX ? `${text.slice(0, EXCERPT_MAX - 1)}…` : text,
@@ -192,7 +197,7 @@ export function addBookmark(scriptId: string, turn: DialogueTurn, excerptEn: str
     createdAt: now,
     updatedAt: now,
   };
-  commit({ ...library, bookmarks: [...library.bookmarks.filter((b) => b.id !== bookmark.id), bookmark] });
+  commit({ ...library, bookmarks: [...library.bookmarks, bookmark] });
 }
 
 export function removeBookmark(id: string) {
@@ -207,8 +212,9 @@ export function updateBookmarkNote(id: string, note: string) {
 }
 
 export function recordProgress(scriptId: string, turn: DialogueTurn, totalTurns: number) {
+  // Written even when the line is unchanged: reopening a part at its saved line makes it the
+  // most recent one.
   const prev = library.progress[scriptId];
-  if (prev && prev.lineNumber === turn.lineNumber && prev.textJp === turn.textJp) return;
   const entry: PartProgress = {
     ...lineRefOf(scriptId, turn),
     totalTurns,
@@ -223,10 +229,15 @@ export function isMidPart(p: PartProgress | undefined): p is PartProgress {
   return Boolean(p && p.lineNumber > 1 && p.lineNumber < p.totalTurns);
 }
 
-/** The part read most recently. */
+/**
+ * The part to continue: the most recent one left mid-way. Glancing at another part (saved at
+ * line 1) or finishing one doesn't hide a part still in progress.
+ */
 export function lastRead(lib: LibraryV1 = library): PartProgress | null {
   let best: PartProgress | null = null;
-  for (const p of Object.values(lib.progress)) if (!best || p.updatedAt > best.updatedAt) best = p;
+  for (const p of Object.values(lib.progress)) {
+    if (isMidPart(p) && (!best || p.updatedAt > best.updatedAt)) best = p;
+  }
   return best;
 }
 
