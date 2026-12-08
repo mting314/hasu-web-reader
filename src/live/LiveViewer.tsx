@@ -12,6 +12,7 @@ import { MoveArrows, cueMemberFor, leadFor } from "./moves";
 import { MoveCue, MoveTicks, useMoves } from "./MoveCues";
 import { assetUrl } from "../remoteAssets";
 import { ClipRecorder, downloadBlob, recordingSupported } from "./recorder";
+import { benchmarkExport, type BenchConfig } from "./exportBench";
 
 /**
  * Fes×LIVE 3D choreo viewer: the decoded live motion of every member on a free-camera stage,
@@ -232,6 +233,13 @@ export default function LiveViewer() {
     const stage = new LiveStage(containerRef.current, store, index, ASSET_BASE, base);
     stageRef.current = stage;
     (window as unknown as { __liveStage?: LiveStage }).__liveStage = stage; // for debugging in devtools
+    if (import.meta.env.DEV) {
+      // frame-by-frame export cost (milestone 2): __liveBench([{ width: 1920, height: 1080, fps: 60, seconds: 5 }])
+      (window as unknown as { __liveBench?: unknown }).__liveBench = (configs: BenchConfig[]) => {
+        clockRef.current?.pause();
+        return benchmarkExport(stage, configs, clockRef.current?.time ?? 0);
+      };
+    }
     const onResize = () => stage.resize();
     window.addEventListener("resize", onResize);
     const ro = new ResizeObserver(onResize);
@@ -297,7 +305,7 @@ export default function LiveViewer() {
         // the frame cap skips drawing, not the clock or the loop logic above; the schedule advances by
         // whole intervals so a 60 fps cap on a 75 or 144 Hz display averages 60, not every other frame
         const interval = fpsCap ? 1000 / fpsCap : 0;
-        if (!fpsCap || now - lastDraw >= interval - 1) {
+        if (!stage.exporting && (!fpsCap || now - lastDraw >= interval - 1)) {
           lastDraw = fpsCap && now - lastDraw < 2 * interval ? lastDraw + interval : now;
           arrowsRef.current.update(stage, t, cueRef.current.events, cueRef.current.cid, cueRef.current.lead);
           stage.update(t);

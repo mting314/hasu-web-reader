@@ -247,6 +247,13 @@ export class LiveStage {
   movingLights: "full" | "beams" | "off" = "full";
   faces: "all" | "near" | "off" = "all";
   private resolution = 1;
+  /**
+   * Set while an export (exportBench.ts) drives update() itself, one fixed frame at a time: the
+   * viewer's render loop then doesn't draw.
+   */
+  exporting = false;
+  /** An export's exact output size in device pixels; resize() leaves it alone while set. */
+  private fixedSize: { width: number; height: number } | null = null;
   private muscles = new Float32Array(MUSCLE_COUNT);
   /** Scratch for positionAt, which only needs the root. */
   private aheadPos: Vec3 = [0, 0, 0];
@@ -388,7 +395,26 @@ export class LiveStage {
     this.resize();
   }
 
+  /** Render at an exact size in device pixels (an export's), or back to the container's (null). */
+  setRenderSize(size: { width: number; height: number } | null) {
+    this.fixedSize = size;
+    if (!size) {
+      this.renderer.setPixelRatio(this.pixelRatio());
+      this.resize();
+      return;
+    }
+    this.renderer.setPixelRatio(1);
+    this.renderer.setSize(size.width, size.height, false);
+    this.layout();
+  }
+
+  /** Whether frame t can be drawn as it should look: its motion chunk, costumes and venue loaded. */
+  readyAt(t: number): boolean {
+    return this.store.isReady(t) && this.pendingStageModels(t).length === 0 && !this.stageLoading;
+  }
+
   resize() {
+    if (this.fixedSize) return;
     const w = this.container.clientWidth || 1;
     const h = this.container.clientHeight || 1;
     this.renderer.setSize(w, h, false);
@@ -1253,7 +1279,8 @@ export class LiveStage {
   }
 
   /** Pose everyone for time t and render. */
-  update(t: number) {
+  /** frameDt: a fixed step for the camera smoothing (an export), instead of the wall-clock time since the last call. */
+  update(t: number, frameDt?: number) {
     if (this.disposed) return;
     this.time = t;
     this.store.prefetch(t);
@@ -1333,7 +1360,7 @@ export class LiveStage {
       }
     }
     const now = performance.now();
-    const dt = Math.min(0.1, (now - this.lastFrame) / 1000);
+    const dt = frameDt ?? Math.min(0.1, (now - this.lastFrame) / 1000);
     this.lastFrame = now;
     if (this.follow !== null) {
       const m = this.members.get(this.follow);
