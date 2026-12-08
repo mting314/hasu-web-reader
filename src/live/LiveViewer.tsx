@@ -31,6 +31,24 @@ const CAMERAS: CameraPreset[] = ["front", "back", "left", "right", "top"];
 const FRAME = 1 / 30;
 const LOOP_GAPS = [0, 1, 2, 3, 5];
 
+/** Time within a song (or the live), e.g. "1:02" for a segment or clip name. */
+const songTime = (t: number, song: { start: number } | undefined) => fmt(t - (song?.start ?? 0)).replace(/\.\d$/, "");
+
+/**
+ * A practice clip in progress: "starting" while a loop recording waits at A for its motion and models
+ * (Stop cancels it), then "recording". until = the live time it stops at (one loop pass), or null.
+ */
+type Recording = {
+  phase: "starting" | "recording";
+  cancelled: boolean;
+  rec: ClipRecorder | null;
+  until: number | null;
+  /** File name without the speed and mirror tags, which are added from what the clip used. */
+  base: string;
+  rates: Set<number>;
+  mirrored: boolean;
+};
+
 /** A saved practice loop. */
 type Segment = { id: string; name: string; a: number; b: number };
 
@@ -100,8 +118,8 @@ export default function LiveViewer() {
   /** Wall-clock time (performance.now) when a paused loop repeat resumes, during a loop gap. */
   const resumeAtRef = useRef<number | null>(null);
   const [gapLeft, setGapLeft] = useState<number | null>(null);
-  /** Practice-clip recording: the recorder, the live time it stops at (one loop pass) and its file name. */
-  const recRef = useRef<{ rec: ClipRecorder; until: number | null; name: string } | null>(null);
+  /** The practice clip being recorded (the one source of truth; rec below only mirrors it for the UI). */
+  const recRef = useRef<Recording | null>(null);
   const [rec, setRec] = useState<{ phase: "starting" | "recording" | "saving"; seconds: number; length: number | null } | null>(null);
   const [recNote, setRecNote] = useState<string | null>(null);
   const recSupported = useMemo(recordingSupported, []);
@@ -175,6 +193,8 @@ export default function LiveViewer() {
     return () => {
       window.removeEventListener("resize", onResize);
       ro.disconnect();
+      // a recording of this canvas would go on capturing a dead one: end it with what it has
+      void stopRecordingRef.current("The stage was reloaded, so the recording stopped");
       stage.dispose();
       stageRef.current = null;
     };
@@ -190,11 +210,20 @@ export default function LiveViewer() {
       if (clock && stage) {
         clock.sync();
         const r = recRef.current;
-        if (r && r.until !== null && clock.time >= r.until) {
-          clock.pause();
-          stopRecordingRef.current();
-        } else if (r) r.rec.setPaused(clock.paused);
-        if (loopOn && loopA !== null && loopB !== null && loopB > loopA && clock.time >= loopB) {
+        let clipEnded = false;
+        if (r?.rec) {
+          if (r.rec.state === "inactive") stopRecordingRef.current("The browser stopped the recording early");
+          else if (r.until !== null && clock.time >= r.until) {
+            // stay on the clip's last frame, just before B: at B the loop would wrap (every frame,
+            // paused or not) and a loop gap would start playing again
+            clock.pause();
+            clock.time = r.until - 0.001;
+            resumeAtRef.current = null;
+            clipEnded = true;
+            stopRecordingRef.current();
+          } else r.rec.setPaused(clock.paused);
+        }
+        if (!clipEnded && loopOn && loopA !== null && loopB !== null && loopB > loopA && clock.time >= loopB) {
           clock.time = loopA;
           if (loopGap > 0) {
             clock.pause();
@@ -213,8 +242,13 @@ export default function LiveViewer() {
           setTime(clock.time);
           setPlaying(!clock.paused || resumeAtRef.current !== null);
           setGapLeft(resumeAtRef.current === null ? null : Math.ceil((resumeAtRef.current - now) / 1000));
-          const rr = recRef.current;
-          if (rr) setRec((p) => (p && p.phase === "recording" ? { ...p, seconds: rr.rec.seconds } : p));
+          const rr = recRef.current?.rec;
+          if (rr) {
+            const until = recRef.current?.until ?? null;
+            // what's left of the loop at the current speed, so a speed change mid-clip updates the total
+            const length = until === null ? null : rr.seconds + Math.max(0, until - clock.time) / clock.rate;
+            setRec((p) => (p && p.phase === "recording" ? { ...p, seconds: rr.seconds, length } : p));
+          }
           setSilent(clock.silentReason);
           setBuffering(!storeRef.current?.isReady(t));
           setModels(stage.loadedModels());
@@ -354,28 +388,39 @@ export default function LiveViewer() {
     seek(s.start);
   };
 
+  const songAt = useCallback((t: number) => songs.find((s) => t >= s.start && t < s.end), [songs]);
+
   /** Save the current A/B loop, named after its song and the times within the song. */
   const saveSegment = () => {
     if (loopA === null || loopB === null || loopB <= loopA) return;
-    const song = songs.find((s) => loopA >= s.start && loopA < s.end);
-    const rel = (t: number) => fmt(t - (song?.start ?? 0)).replace(/\.\d$/, "");
-    const name = `${song?.label ?? "Live"} ${rel(loopA)}–${rel(loopB)}`;
+    const song = songAt(loopA);
+    const name = `${song?.label ?? "Live"} ${songTime(loopA, song)}–${songTime(loopB, song)}`;
     update({ segments: [...segments, { id: `${Date.now()}`, name, a: loopA, b: loopB }] });
   };
-  const stopRecording = useCallback(async () => {
+  /** End the clip and download it (or cancel one still getting ready). reason: why it ended early. */
+  const stopRecording = useCallback(async (reason?: string) => {
     const r = recRef.current;
     if (!r) return;
     recRef.current = null;
+    if (!r.rec) {
+      r.cancelled = true;
+      setRec(null);
+      return;
+    }
     setRec((p) => (p ? { ...p, phase: "saving" } : p));
     const blob = await r.rec.stop();
     setRec(null);
+    const lead = reason ? `${reason}. ` : r.rec.error ? `Recording error (${r.rec.error}). ` : "";
     if (!blob.size) {
-      setRecNote("Nothing was recorded.");
+      setRecNote(`${lead}Nothing was recorded.`);
       return;
     }
-    downloadBlob(blob, `${r.name}.${r.rec.extension}`);
+    const rates = [...r.rates];
+    const speed = rates.length > 1 ? "mixed speed" : rates[0] !== 1 ? `${rates[0]}x` : "";
+    const name = [r.base, speed, r.mirrored ? "mirrored" : ""].filter(Boolean).join(" ").replace(/[\\/:*?"<>|]/g, "_");
+    downloadBlob(blob, `${name}.${r.rec.extension}`);
     setRecNote(
-      `Saved ${r.name}.${r.rec.extension} (${(blob.size / 1e6).toFixed(1)} MB)` +
+      `${lead}Saved ${name}.${r.rec.extension} (${(blob.size / 1e6).toFixed(1)} MB)` +
         (r.rec.hasAudio
           ? ""
           : audioRef.current?.error
@@ -386,6 +431,27 @@ export default function LiveViewer() {
   const stopRecordingRef = useRef(stopRecording);
   stopRecordingRef.current = stopRecording;
 
+  // the clip's name says which speeds and whether a mirrored view it used
+  useEffect(() => {
+    const r = recRef.current;
+    if (r?.phase !== "recording") return;
+    r.rates.add(rate);
+    if (mirror) r.mirrored = true;
+  }, [rate, mirror]);
+
+  // A hidden tab stops the render loop but not the audio or the recorder, which would fill the clip
+  // with a still frame and run past B: pause both. Play resumes.
+  useEffect(() => {
+    const onVisibility = () => {
+      const r = recRef.current;
+      if (!document.hidden || !r?.rec) return;
+      clockRef.current?.pause();
+      r.rec.setPaused(true);
+    };
+    document.addEventListener("visibilitychange", onVisibility);
+    return () => document.removeEventListener("visibilitychange", onVisibility);
+  }, []);
+
   /**
    * Record a practice clip of what's on screen. With an A/B loop it records one pass of the loop
    * (waiting at A until that stretch's motion and models are loaded); otherwise it plays from here
@@ -394,47 +460,61 @@ export default function LiveViewer() {
   const startRecording = useCallback(async () => {
     const stage = stageRef.current;
     const clock = clockRef.current;
-    if (!stage || !clock || recRef.current || rec) return;
+    if (!stage || !clock || recRef.current) return;
     const loop = loopA !== null && loopB !== null && loopB > loopA ? { a: loopA, b: loopB } : null;
     const from = loop?.a ?? clock.time;
-    const song = songs.find((s) => from >= s.start && from < s.end);
-    const rel = (t: number) => fmt(t - (song?.start ?? 0)).replace(/\.\d$/, "").replace(":", "m");
-    const name = [
-      liveId,
-      song?.label ?? "",
-      loop ? `${rel(loop.a)}-${rel(loop.b)}` : rel(from),
-      rate !== 1 ? `${rate}x` : "",
-      mirror ? "mirrored" : "",
-    ].filter(Boolean).join(" ").replace(/[\\/:*?"<>|]/g, "_");
+    const song = songAt(from);
+    const at = (t: number) => songTime(t, song).replace(":", "m");
+    const entry: Recording = {
+      phase: "starting", cancelled: false, rec: null, until: loop?.b ?? null,
+      base: [liveId, song?.label ?? "", loop ? `${at(loop.a)}-${at(loop.b)}` : at(from)].filter(Boolean).join(" "),
+      rates: new Set([rate]), mirrored: mirror,
+    };
+    recRef.current = entry;
     setRecNote(null);
-    setRec({ phase: "starting", seconds: 0, length: loop ? (loop.b - loop.a) / rate : null });
-    if (loop) {
+    setRec({ phase: "starting", seconds: 0, length: null });
+    const frame = () => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+    const toA = (a: number) => {
       clock.pause();
       resumeAtRef.current = null;
-      seek(loop.a);
-      const t = loop.a + offsetMs / 1000;
-      const deadline = performance.now() + 20_000;
-      while (performance.now() < deadline &&
-             (!storeRef.current?.isReady(t) || stage.pendingStageModels(t).length > 0 || stage.stageLoading)) {
-        await new Promise((r) => setTimeout(r, 100));
+      seek(a);
+    };
+    try {
+      if (loop) {
+        toA(loop.a);
+        const t = loop.a + offsetMs / 1000;
+        const deadline = performance.now() + 20_000;
+        while (!entry.cancelled && performance.now() < deadline &&
+               (!storeRef.current?.isReady(t) || stage.pendingStageModels(t).length > 0 || stage.stageLoading)) {
+          await new Promise((r) => setTimeout(r, 100));
+        }
+        toA(loop.a); // in case the playhead moved while it waited
+        await frame(); // A drawn before the first recorded frame
       }
-      await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))); // A drawn
+      if (entry.cancelled || stageRef.current !== stage) {
+        if (recRef.current === entry) recRef.current = null;
+        if (!entry.cancelled) setRec(null);
+        return;
+      }
+      const recorder = new ClipRecorder(stage.renderer.domElement, audioRef.current);
+      recorder.start();
+      entry.rec = recorder;
+      entry.phase = "recording";
+      clock.play();
+      setRec({ phase: "recording", seconds: 0, length: loop ? (loop.b - loop.a) / rate : null });
+    } catch (e) {
+      // captureStream / MediaRecorder can refuse (unsupported options, tainted media)
+      if (recRef.current === entry) recRef.current = null;
+      void entry.rec?.stop();
+      setRec(null);
+      setRecNote(`Couldn't record: ${e instanceof Error ? e.message : String(e)}`);
     }
-    if (stageRef.current !== stage) return setRec(null);
-    const recorder = new ClipRecorder(stage.renderer.domElement, audioRef.current);
-    recRef.current = { rec: recorder, until: loop?.b ?? null, name };
-    recorder.start();
-    clock.play();
-    setRec({ phase: "recording", seconds: 0, length: loop ? (loop.b - loop.a) / rate : null });
-  }, [loopA, loopB, songs, liveId, rate, mirror, offsetMs, seek, rec]);
+  }, [loopA, loopB, songAt, liveId, rate, mirror, offsetMs, seek]);
 
   const toggleRecording = useCallback(() => {
-    if (recRef.current) stopRecording();
-    else startRecording();
+    if (recRef.current) void stopRecording();
+    else void startRecording();
   }, [startRecording, stopRecording]);
-
-  // a recording in progress is dropped (not saved) if the viewer goes away
-  useEffect(() => () => void recRef.current?.rec.stop(), []);
 
   const playSegment = (s: Segment) => loopSong({ start: s.a, end: s.b });
   const renameSegment = (id: string, name: string) =>
@@ -856,7 +936,7 @@ export default function LiveViewer() {
             <Bone size={12} /> Skeleton
           </button>
           <button
-            onClick={toggleRecording}
+            onClick={() => toggleRecording()}
             disabled={!recSupported || rec?.phase === "saving"}
             className={`flex items-center gap-1 rounded px-1.5 py-0.5 text-xs disabled:opacity-40 ${rec ? "bg-rose-600 text-white" : "bg-slate-800 hover:bg-slate-700"}`}
             title={

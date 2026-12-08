@@ -38,6 +38,8 @@ export class ClipRecorder {
   private done: Promise<Blob>;
   readonly mimeType: string;
   readonly hasAudio: boolean;
+  /** Set when the browser reported an error; it then stops the recorder by itself (state "inactive"). */
+  error: string | null = null;
   /** Seconds actually recorded (excludes time spent paused). */
   private recorded = 0;
   private resumedAt: number | null = null;
@@ -52,6 +54,9 @@ export class ClipRecorder {
     // 4 -> 8, 12 -> 24 Mbit/s), so this gives ~12 Mbit/s (~90 MB a minute): clean for fast choreo
     this.recorder = new MediaRecorder(stream, { mimeType: mimeType || undefined, videoBitsPerSecond: 6_000_000 });
     this.mimeType = this.recorder.mimeType || mimeType || "video/webm";
+    this.recorder.onerror = (e) => {
+      this.error = (e as Event & { error?: DOMException }).error?.message ?? "encoder error";
+    };
     this.recorder.ondataavailable = (e) => {
       if (e.data.size) this.chunks.push(e.data);
     };
