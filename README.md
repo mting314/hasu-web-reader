@@ -26,7 +26,7 @@ the material files (`public/assets/3d/costume/*/*_materials.json`) come from
 npm run build-scenarios
 ```
 
-`scripts/build_scenarios.py` compiles the raw scripts (`../hasu-dub/story_main_txt/`) into
+`scripts/build_scenarios.py` compiles the game's story scripts (`data-inspect/story_main_txt/`) into
 `public/data/scenarios/<slug>.json` (e.g. `103-ep1-part1.json` for script 10300101): seekable stage snapshots, aligned translations, and
 the Japanese word segmentation used for hover lookup (`scripts/jp_lexer.py`). On first run it
 downloads JMdict into `data_cache/jmdict/` (~165 MB, git-ignored).
@@ -38,6 +38,7 @@ downloads JMdict into `data_cache/jmdict/` (~165 MB, git-ignored).
 | `public/assets/` | cached game assets | `npm run cache-assets -- <scriptId>` |
 | `data_cache/jmdict/` | dictionary download | `npm run build-scenarios` |
 | `data-inspect/`, `.inspect-tmp/` | raw game asset dumps, scratch space | local only |
+| `data-inspect/story_main_txt/` | the game's story scripts | unzip `gs://hasu-web-reader-assets/dump/story_main_txt.zip` there |
 
 ## Hosting & deployment
 

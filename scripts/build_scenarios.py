@@ -27,6 +27,8 @@ PUBLIC_DIR = ROOT_DIR / "public"
 PUBLIC_ASSETS_DIR = PUBLIC_DIR / "assets"
 PUBLIC_DATA_DIR = PUBLIC_DIR / "data"
 HASU_DUB_DIR = Path("/Users/michaelting/github/hasu-dub")
+# the game's story scripts (story_main_txt.zip, backed up to the bucket's dump/; see CLAUDE.md)
+STORY_DIR = ROOT_DIR / "data-inspect" / "story_main_txt"
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import idolst_en  # noqa: E402
@@ -204,7 +206,7 @@ def extract_hasuko_html_lines(html_text: str) -> list[dict[str, str]]:
     return out
 
 
-def fetch_or_load_hasuko(script_id: str, lang: str = "en") -> list[dict[str, str]]:
+def fetch_or_load_hasuko(script_id: str, lang: str = "en", quiet: bool = False) -> list[dict[str, str]]:
     cache_file = DATA_CACHE_DIR / f"hasuko_{lang}_{script_id}.html"
     if not cache_file.exists():
         if lang == "en" and script_id == "10300101" and (HASU_DUB_DIR / "hasu_ko_10300101.html").exists():
@@ -220,21 +222,38 @@ def fetch_or_load_hasuko(script_id: str, lang: str = "en") -> list[dict[str, str
                 with urllib.request.urlopen(req, timeout=15) as resp:
                     cache_file.write_text(resp.read().decode("utf-8"), encoding="utf-8")
             except Exception as e:
-                print(f"[WARN] Could not fetch {url}: {e}")
+                if not quiet:
+                    print(f"[WARN] Could not fetch {url}: {e}")
                 return []
     return extract_hasuko_html_lines(cache_file.read_text(encoding="utf-8"))
 
 
-def hasuko_page_id(script_id: str) -> str:
-    """Hasu-KO's page for a part. It numbers a series' parts by their position in the game's
-    order, not by script id: 104007 opens with the interlude 10400791, so Hasu-KO's 10400701 is
-    that interlude and our 10400701 is their 10400702. Parts not in the story index keep their id."""
+def hasuko_page_candidates(script_id: str) -> list[str]:
+    """Hasu-KO pages that may hold a part, most likely first. Most series are numbered by the
+    part's position in the game's order (104007 opens with the interlude 10400791, so Hasu-KO's
+    10400701 is that interlude and our 10400701 is their 10400702), but some interludes keep their
+    own script id (10300391, 10500191, 10501291) and 105001 numbers every part by script id."""
+    out = []
     if STORY_INDEX_PATH.exists():
         for s in json.loads(STORY_INDEX_PATH.read_text(encoding="utf-8"))["series"]:
             ids = [p["scriptId"] for p in s["parts"]]
             if script_id in ids:
-                return f"{s['id']}{ids.index(script_id) + 1:02d}"
-    return script_id
+                out.append(f"{s['id']}{ids.index(script_id) + 1:02d}")
+    return list(dict.fromkeys(out + [script_id]))
+
+
+def pick_hasuko_page(speakers: list[str], candidates: list[str]) -> tuple[str, list[dict[str, str]]]:
+    """The candidate page whose speaker sequence matches our lines best (the first on a tie), with
+    its English rows; the first candidate and no rows when none has any."""
+    best: tuple[float, str, list[dict[str, str]]] = (-1.0, candidates[0], [])
+    for i, cid in enumerate(candidates):
+        rows = fetch_or_load_hasuko(cid, "en", quiet=i > 0)
+        if not rows:
+            continue
+        score = difflib.SequenceMatcher(None, speakers, [r["speaker"] for r in rows], autojunk=False).ratio()
+        if score > best[0]:
+            best = (score, cid, rows)
+    return best[1], best[2]
 
 
 def align_rows(ours: list[str], theirs: list[str]) -> dict[int, int]:
@@ -410,16 +429,14 @@ def compile_script(
     episode_meta: dict[str, Any],
     assets_by_id: dict[str, Any],
     motions_meta_by_id: dict[str, Any],
-    bgm_map: dict[str, Any],
+    bgm_titles: dict[str, str],
     lexer: jp_lexer.Lexer | None = None,
 ) -> dict[str, Any]:
-    txt_path = HASU_DUB_DIR / "story_main_txt" / f"story_main_{script_id}.txt"
+    txt_path = STORY_DIR / f"story_main_{script_id}.txt"
     raw_lines = txt_path.read_text(encoding="utf-8").splitlines()
 
     # Load translations (Hasu-KO numbers a series' parts by their position, not by script id)
-    hasuko_id = hasuko_page_id(script_id)
-    en_hasuko = fetch_or_load_hasuko(hasuko_id, "en")
-    ko_hasuko = fetch_or_load_hasuko(hasuko_id, "ko")
+    hasuko_candidates = hasuko_page_candidates(script_id)
     en_dub = load_ep1_part1_dub_script() if script_id == "10300101" else []
 
     # Mutable running state of the 3D ADV stage
@@ -1099,13 +1116,12 @@ def compile_script(
             bgm_id = normalize_bgm_id(args[0])
             vol = float(args[2]) if len(args) > 2 and re.match(r"^[\d.]+$", args[2]) else 1.0
             fade_sec = float(args[3]) if len(args) > 3 and re.match(r"^[\d.]+$", args[3]) else 0.0
-            bgm_info = bgm_map.get(bgm_id) or {}
             bgm_url, bgm_loop, bgm_fallback = bgm_source(bgm_id, script_id)
             state["audio"]["bgmId"] = bgm_id
             state["audio"]["bgmUrl"] = bgm_url
             state["audio"]["bgmLoop"] = bgm_loop
             state["audio"]["bgmFallbackUrl"] = bgm_fallback
-            state["audio"]["bgmTitle"] = bgm_info.get("official_title") or bgm_id
+            state["audio"]["bgmTitle"] = bgm_titles.get(bgm_id) or bgm_id
             state["audio"]["bgmVolume"] = vol
             attach_event({"type": "bgm_play", "bgmId": bgm_id, "bgmUrl": bgm_url, "volume": vol, "fadeSec": fade_sec})
             continue
@@ -1275,6 +1291,8 @@ def compile_script(
     # itself is credited. The hasu-dub script is that same English translation (132/138 lines
     # identical in 10300101) with line breaks merged and light edits for dubbing. The 103rd
     # term also has Idol Story's English translation (idol.st), credited per contributor.
+    hasuko_id, en_hasuko = pick_hasuko_page([t["speakerEn"] for t in turns], hasuko_candidates)
+    ko_hasuko = fetch_or_load_hasuko(hasuko_id, "ko")
     en_map = align_rows([t["speakerEn"] for t in turns], [r["speaker"] for r in en_hasuko])
     # the Korean page has Korean speaker names: reuse the English pairing when its rows match
     if len(ko_hasuko) == len(en_hasuko):
@@ -1577,16 +1595,24 @@ def episode_metadata(script_ids: list[str]) -> dict[str, dict[str, str]]:
 
 
 def resolve_script_ids(ids: list[str], catalog_path: Path) -> list[str]:
-    """8-digit script ids as given, 6-digit series ids expanded to every part with a script; none
-    = every part the catalog already has (rebuild what's compiled)."""
+    """8-digit script ids as given, 6-digit series ids expanded to the series' parts in the story
+    index (script ids don't always start with their series id: 102001's parts are 10250101-08,
+    and 103012 opens with 10301191); none = every part the catalog already has (rebuild what's
+    compiled)."""
     if not ids:
         if catalog_path.exists():
             return [e["scriptId"] for e in json.loads(catalog_path.read_text(encoding="utf-8"))["episodes"]]
         return list(EPISODE_OVERRIDES)
     out: list[str] = []
+    series: dict[str, list[str]] | None = None
     for i in ids:
         if re.fullmatch(r"\d{6}", i):
-            out += sorted(p.stem.split("_")[-1] for p in (HASU_DUB_DIR / "story_main_txt").glob(f"story_main_{i}??.txt"))
+            if series is None:
+                index = json.loads(STORY_INDEX_PATH.read_text(encoding="utf-8")) if STORY_INDEX_PATH.exists() else {"series": []}
+                series = {str(s["id"]): [p["scriptId"] for p in s["parts"]] for s in index["series"]}
+            if i not in series:
+                raise SystemExit(f"series {i} isn't in {STORY_INDEX_PATH.name}")
+            out += series[i]
         elif re.fullmatch(r"\d{8}", i):
             out.append(i)
         else:
@@ -1616,9 +1642,9 @@ def main() -> None:
         motions_list = (motions_list.get("data") or {}).get("motions") or motions_list.get("motions") or []
     motions_meta_by_id = {m["id"]: m for m in motions_list if isinstance(m, dict) and "id" in m}
 
-    bgm_map_path = HASU_DUB_DIR / "bgm_map.json"
-    bgm_map_raw = json.loads(bgm_map_path.read_text(encoding="utf-8")) if bgm_map_path.exists() else {}
-    bgm_map = bgm_map_raw.get("ep1_part1_required", {})
+    # official Japanese titles of the few tracks that have one on record (from hasu-dub's bgm_map.json)
+    bgm_titles_path = DATA_CACHE_DIR / "bgm_titles.json"
+    bgm_titles = json.loads(bgm_titles_path.read_text(encoding="utf-8")) if bgm_titles_path.exists() else {}
 
     lexer = load_lexer()
 
@@ -1633,7 +1659,7 @@ def main() -> None:
         ep = {"slug": slug, **ep}
         print(f"Compiling scenario {slug} ({sid}: {ep['seriesTitleEn']} - {ep['partTitleEn']})...")
         try:
-            compiled = compile_script(sid, ep, assets_by_id, motions_meta_by_id, bgm_map, lexer)
+            compiled = compile_script(sid, ep, assets_by_id, motions_meta_by_id, bgm_titles, lexer)
         except Exception as e:  # noqa: BLE001 - report it and build the other parts
             print(f"  [FAIL] {slug}: {e!r}")
             failed.append(sid)
