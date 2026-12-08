@@ -603,6 +603,28 @@ Unity's own humanoid look-at, ported in `src/engine/storyLookAt.ts`:
   grip pose id (e.g. 10011042 "L_Mic持ち"), but the `3d_pose_*` AvatarPoseSettings aren't in either
   final catalog, and the captured finger muscles already close round the mic.
 
+### MRS recordings (Fes×LIVE before 2025-05-29, `mrs_export.py`)
+
+Lives before ALST were recorded with Monobit MRS (`archive/mrs/<rec>/<name>.iarc` + 10 s
+`segment_*.ias`, mirrored from `assets.chocoie.com` with `.inspect-tmp/tools/fetch_mrs.py`).
+The MRS-era communicator code isn't in the 5.x dumps, so the payloads were read from the data;
+the formats are in `scripts/mrs_export.py`'s docstring. In short:
+- Timeline records `u32 ms | u8 type | u8 | u16 size`: 11 RPC (MrsFoundation object[] + a
+  `{0: send time}` option), 12 CommandPacket (the 102-byte one carries the stage timeline id that
+  starts: the setlist), 13 spawn, 14 destroy, 18 program audio (Opus).
+- The members' streams are ALST's in other wrappers: `ReceiveMotion(byte[542])` is the same
+  MotionPacket (no trailing time); `ReceiveLipSync` 6 bytes 0–100; `ReceiveExpression` 4 bytes
+  NextId, LastId, Weight×100, IsSwitchControl; visibility is `UpdateAvatarVisibility` on
+  VisibleCommunicator (`ReceiveVisible` belongs to FootShadowManipulator); costume spawn params
+  end with the avatar root as Quaternion (0x73) + Vector3 (0x71), like CharacterModelInitialData.
+- Time base: each RPC's send time maps to the timeline clock by a constant; the archive video
+  runs 0.7–0.8 s behind it (drifting) in 蓮華祭. `scripts/mrs_audio_sync.py` measures it by
+  cross-correlating the recording's MusicBroadcaster audio with the video's audio every 600 s and
+  prints `--sync` for the exporter.
+- These lives have no timeline bundles: `--details <archive details JSON>` labels the setlist from
+  the chapters (a song timeline starts a few seconds after its chapter) and sets `stage` from
+  `live_location_id`. No lighting.
+
 ### Live venue and its lighting (`export_live_stage.py`, `export_live_lighting.py`, `export_live_dmx.py`)
 
 - **Venue**: `scripts/export_live_stage.py 3d_stage_39` exports the scene bundle
