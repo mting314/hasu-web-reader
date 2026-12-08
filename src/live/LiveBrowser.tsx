@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { ArrowDownWideNarrow, ArrowUpNarrowWide, Clock, Filter, Lock, Play, X } from "lucide-react";
 import { assetUrl, dataUrl } from "../remoteAssets";
-import { MEMBER_COLORS } from "./LiveStage";
+import { MEMBER_COLORS } from "./memberColors";
 
 /**
  * Fes×LIVE browser modelled on the game's archive list (スクールアイドルコネクト → アーカイブ;
@@ -14,8 +14,9 @@ import { MEMBER_COLORS } from "./LiveStage";
  *    name, which scrolls when too long (`TextAutoScroll`), and the playing time as hh:mm:ss / mm:ss
  *    (`SchoolText.ToTimeSpanString`). Tapping a cell enters the live.
  *  - the filter popup (`ArchiveFilterPopup`): live type (here always Fes×LIVE) and, per member,
- *    unspecified / appearing / not appearing; the sort popup (`ArchiveSortPopup`): the server's
- *    sortable fields. Both have OK / reset / cancel, and the choice is kept (`SaveDataStorage`).
+ *    unspecified / appearing / not appearing, with OK / reset / cancel, kept (`SaveDataStorage`).
+ *    The game's sort popup (`ArchiveSortPopup`) isn't reproduced: of the server's two fields only
+ *    the date applies here (the other is the player's own With Stars), so the button just shows it.
  * Data: public/data/live_index.json (scripts/build_live_index.py). Archives without an export in
  * the viewer are listed locked, the way the story selector shows parts the reader doesn't have.
  */
@@ -49,16 +50,21 @@ interface FilterState {
 }
 
 const STORAGE_KEY = "live-browser:list";
-const DEFAULT_SORT = "live_start_time"; // SaveDataStorage.ArchiveSortTypeKey's default
 const EMPTY_FILTER: FilterState = { characters: {}, viewerOnly: false };
 
-type Stored = { filter: FilterState; sortKey: string; descending: boolean };
+type Stored = { filter: FilterState; descending: boolean };
+/** The saved choice, field by field over the defaults, so an older or hand-edited value can't break the page. */
 function loadStored(): Stored {
-  const fallback: Stored = { filter: EMPTY_FILTER, sortKey: DEFAULT_SORT, descending: true };
   try {
-    return { ...fallback, ...JSON.parse(localStorage.getItem(STORAGE_KEY) ?? "{}") };
+    const s = JSON.parse(localStorage.getItem(STORAGE_KEY) ?? "{}") ?? {};
+    const f = typeof s.filter === "object" && s.filter ? s.filter : {};
+    const characters = typeof f.characters === "object" && f.characters ? f.characters : {};
+    return {
+      filter: { characters, viewerOnly: f.viewerOnly === true },
+      descending: s.descending !== false,
+    };
   } catch {
-    return fallback;
+    return { filter: EMPTY_FILTER, descending: true };
   }
 }
 
@@ -122,8 +128,22 @@ function MarqueeText({ text, className }: { text: string; className?: string }) 
     measure();
     const ro = new ResizeObserver(measure);
     ro.observe(box);
-    return () => ro.disconnect();
+    // the JP web font changes the width once it arrives
+    let live = true;
+    document.fonts?.ready.then(() => live && measure());
+    return () => {
+      live = false;
+      ro.disconnect();
+    };
   }, [text]);
+  const [fontsReady, setFontsReady] = useState(false);
+  useEffect(() => {
+    let live = true;
+    document.fonts?.ready.then(() => live && setFontsReady(true));
+    return () => {
+      live = false;
+    };
+  }, []);
   useEffect(() => {
     const track = trackRef.current;
     const span = textRef.current;
@@ -141,7 +161,7 @@ function MarqueeText({ text, className }: { text: string; className?: string }) 
       { duration: (WAIT + SCROLL) * 1000, iterations: Infinity, easing: "linear" },
     );
     return () => anim.cancel();
-  }, [overflow, text]);
+  }, [overflow, text, fontsReady]);
   return (
     <div ref={boxRef} className={`overflow-hidden whitespace-nowrap ${className ?? ""}`} title={text}>
       <div ref={trackRef} className="inline-flex">
@@ -156,7 +176,8 @@ function MarqueeText({ text, className }: { text: string; className?: string }) 
   );
 }
 
-function ArchiveCell({ live, current }: { live: LiveIndexEntry; current: boolean }) {
+/** onReturn: clicking the live already on screen just closes the browser instead of reloading it. */
+function ArchiveCell({ live, current, onReturn }: { live: LiveIndexEntry; current: boolean; onReturn?: () => void }) {
   const available = Boolean(live.viewer);
   const tip = [
     live.name,
@@ -223,6 +244,14 @@ function ArchiveCell({ live, current }: { live: LiveIndexEntry; current: boolean
       title={tip}
       aria-current={current ? "page" : undefined}
       data-live={live.viewer!.id}
+      onClick={
+        current && onReturn
+          ? (e) => {
+              e.preventDefault();
+              onReturn();
+            }
+          : undefined
+      }
       className="group block rounded-lg p-1 outline-none transition hover:bg-slate-800/60 focus-visible:ring-2 focus-visible:ring-amber-400"
     >
       {body}
@@ -334,10 +363,9 @@ export default function LiveBrowser({ open, currentLiveId, onClose }: LiveBrowse
   const [index, setIndex] = useState<LiveIndexFile | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [stored, setStored] = useState<Stored>(loadStored);
-  const [popup, setPopup] = useState<"filter" | "sort" | null>(null);
+  const [popup, setPopup] = useState<"filter" | null>(null);
   const [draftFilter, setDraftFilter] = useState<FilterState>(EMPTY_FILTER);
-  const [draftSort, setDraftSort] = useState(DEFAULT_SORT);
-  const { filter, sortKey, descending } = stored;
+  const { filter, descending } = stored;
 
   useEffect(() => localStorage.setItem(STORAGE_KEY, JSON.stringify(stored)), [stored]);
 
@@ -347,7 +375,7 @@ export default function LiveBrowser({ open, currentLiveId, onClose }: LiveBrowse
     loadLiveIndex().then(setIndex, (e) => setError(String(e)));
   }, [open, index]);
 
-  const sortLabel = index?.sortableFields.find((f) => f.key === sortKey)?.label ?? "日付順";
+  const sortLabel = index?.sortableFields.find((f) => f.key === "live_start_time")?.label ?? "日付順";
   const shown = useMemo(() => {
     if (!index) return [];
     const list = index.lives.filter((l) => matches(l, filter));
@@ -381,8 +409,8 @@ export default function LiveBrowser({ open, currentLiveId, onClose }: LiveBrowse
     el?.scrollIntoView({ block: "center" });
   }, [open, index, currentLiveId]);
 
-  // Keys stay in the browser (the viewer behind it has single-key shortcuts): Esc closes the
-  // popup, then the browser.
+  // Esc closes the popup, then the browser; Tab stays inside the dialog. (The viewer behind it turns
+  // its own shortcuts off while the browser is open.)
   const onCloseRef = useRef(onClose);
   onCloseRef.current = onClose;
   const popupRef = useRef(popup);
@@ -394,21 +422,30 @@ export default function LiveBrowser({ open, currentLiveId, onClose }: LiveBrowse
         if (popupRef.current) setPopup(null);
         else onCloseRef.current?.();
         e.preventDefault();
+      } else if (e.key === "Tab" && dialogRef.current) {
+        const root = dialogRef.current.querySelector<HTMLElement>('[role="dialog"]') ?? dialogRef.current; // the popup, if open
+        const items = [...root.querySelectorAll<HTMLElement>('a[href], button:not([disabled]), input:not([disabled]), [tabindex]:not([tabindex="-1"])')];
+        if (!items.length) return;
+        const first = items[0];
+        const last = items[items.length - 1];
+        const inside = root.contains(document.activeElement);
+        if (e.shiftKey && (!inside || document.activeElement === first || document.activeElement === root)) {
+          last.focus();
+          e.preventDefault();
+        } else if (!e.shiftKey && (!inside || document.activeElement === last)) {
+          first.focus();
+          e.preventDefault();
+        }
       }
-      if (e.key !== "Tab") e.stopImmediatePropagation();
     };
-    window.addEventListener("keydown", onKey, { capture: true });
-    return () => window.removeEventListener("keydown", onKey, { capture: true });
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
   }, [open]);
 
   const openFilter = useCallback(() => {
     setDraftFilter(filter);
     setPopup("filter");
   }, [filter]);
-  const openSort = useCallback(() => {
-    setDraftSort(sortKey);
-    setPopup("sort");
-  }, [sortKey]);
 
   if (!open) return null;
 
@@ -466,15 +503,12 @@ export default function LiveBrowser({ open, currentLiveId, onClose }: LiveBrowse
                 <Filter size={13} fill={filtering ? "currentColor" : "none"} />
                 絞り込み
               </button>
-              <button
-                type="button"
-                onClick={openSort}
-                disabled={!index}
-                className="rounded-full border border-slate-700 px-2.5 py-1 font-jp text-xs text-slate-300 transition hover:border-slate-500 hover:text-white"
-                title="並び替え (sort)"
+              <span
+                className="rounded-full border border-slate-700 px-2.5 py-1 font-jp text-xs text-slate-400"
+                title="並び替え: by date (the game's other sort, With Stars, is each player's own)"
               >
                 {sortLabel}
-              </button>
+              </span>
               <button
                 type="button"
                 onClick={() => setStored((s) => ({ ...s, descending: !s.descending }))}
@@ -494,7 +528,12 @@ export default function LiveBrowser({ open, currentLiveId, onClose }: LiveBrowse
           )}
           <div className="grid grid-cols-2 gap-x-2 gap-y-3 sm:gap-x-3">
             {shown.map((l) => (
-              <ArchiveCell key={l.archiveId ?? l.viewer?.id ?? l.name} live={l} current={!!currentLiveId && l.viewer?.id === currentLiveId} />
+              <ArchiveCell
+                key={l.archiveId ?? l.viewer?.id ?? l.name}
+                live={l}
+                current={!!currentLiveId && l.viewer?.id === currentLiveId}
+                onReturn={onClose}
+              />
             ))}
           </div>
         </div>
@@ -553,40 +592,6 @@ export default function LiveBrowser({ open, currentLiveId, onClose }: LiveBrowse
           </Popup>
         )}
 
-        {popup === "sort" && index && (
-          <Popup
-            title="並び替え"
-            sub="Sort"
-            onCancel={() => setPopup(null)}
-            onReset={() => setDraftSort(DEFAULT_SORT)}
-            onOk={() => {
-              setStored((s) => ({ ...s, sortKey: draftSort }));
-              setPopup(null);
-            }}
-          >
-            <div className="flex flex-col gap-1.5 py-1" role="radiogroup">
-              {index.sortableFields.map((f) => {
-                const perPlayer = f.key === "star_count";
-                return (
-                  <button
-                    key={f.key}
-                    type="button"
-                    role="radio"
-                    aria-checked={draftSort === f.key}
-                    disabled={perPlayer}
-                    title={perPlayer ? "The With Stars a player gave in the game; not recorded here" : undefined}
-                    onClick={() => setDraftSort(f.key)}
-                    className={`rounded-full border px-3 py-1.5 text-left font-jp text-xs transition disabled:cursor-not-allowed disabled:opacity-35 ${
-                      draftSort === f.key ? "border-amber-400 bg-amber-500 font-bold text-black" : "border-slate-700 text-slate-300 enabled:hover:border-slate-500"
-                    }`}
-                  >
-                    {f.label}
-                  </button>
-                );
-              })}
-            </div>
-          </Popup>
-        )}
       </div>
     </div>
   );

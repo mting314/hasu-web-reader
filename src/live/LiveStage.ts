@@ -28,12 +28,8 @@ import { DmxEngine, type DmxJson, type DmxTimelineJson } from "./dmx";
 import { DMX_LAYER, DmxRenderer } from "./dmxRender";
 import { humanBoneName, itemAssetId, itemsAt, prepareItem, type ItemTable, type ItemsJson } from "./items";
 
-export const MEMBER_COLORS: Record<number, string> = {
-  1021: "#68be8d", 1022: "#ba2636", 1023: "#e5a1c3",
-  1031: "#f8b500", 1032: "#5383c3", 1033: "#e7609e",
-  1041: "#a2d7dd", 1042: "#fad764", 1043: "#9d8de2",
-  1051: "#1ebecd", 1052: "#f08a5d",
-};
+import { MEMBER_COLORS } from "./memberColors";
+export { MEMBER_COLORS };
 
 export type CameraPreset = "front" | "back" | "left" | "right" | "top";
 

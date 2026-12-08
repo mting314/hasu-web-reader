@@ -160,7 +160,12 @@
     1022,
     1023
    ],
-   "recording": "mrs"
+   "recording": "mrs",
+   "viewer": {
+    "id": "fes-20231030",
+    "songs": 5,
+    "members": 6
+   }
   },
   {
    "archiveId": "f9cb4aaf-5c98-4054-a2cf-9de103303f25",
@@ -192,7 +197,12 @@
     1022,
     1023
    ],
-   "recording": "mrs"
+   "recording": "mrs",
+   "viewer": {
+    "id": "fes-20231129",
+    "songs": 5,
+    "members": 6
+   }
   },
   {
    "archiveId": "15c00170-c2da-4d74-b387-4692b86df207",
@@ -240,7 +250,12 @@
     1022,
     1023
    ],
-   "recording": "mrs"
+   "recording": "mrs",
+   "viewer": {
+    "id": "fes-20240229",
+    "songs": 5,
+    "members": 6
+   }
   },
   {
    "archiveId": "575124a7-b8f4-4978-b70a-5f649cecaf78",
@@ -256,7 +271,12 @@
     1022,
     1023
    ],
-   "recording": "mrs"
+   "recording": "mrs",
+   "viewer": {
+    "id": "fes-20240328",
+    "songs": 4,
+    "members": 6
+   }
   },
   {
    "archiveId": "8e6f3c5f-7e80-4dbf-be86-1ac797423933",
@@ -275,7 +295,12 @@
     1022,
     1023
    ],
-   "recording": "mrs"
+   "recording": "mrs",
+   "viewer": {
+    "id": "fes-20240429",
+    "songs": 6,
+    "members": 9
+   }
   },
   {
    "archiveId": "b333dc32-76bf-41cc-bc6c-11b39a5eac6f",
@@ -296,7 +321,12 @@
    ],
    "recording": "mrs",
    "stage": 2,
-   "venue": "金沢駅東広場(鼓門)"
+   "venue": "金沢駅東広場(鼓門)",
+   "viewer": {
+    "id": "fes-20240731",
+    "songs": 8,
+    "members": 9
+   }
   },
   {
    "archiveId": "9e5ac8a8-54c3-4586-8a55-eea0e17502d5",
@@ -317,7 +347,12 @@
    ],
    "recording": "mrs",
    "stage": 26,
-   "venue": "八重咲ステージ"
+   "venue": "八重咲ステージ",
+   "viewer": {
+    "id": "fes-20241028",
+    "songs": 5,
+    "members": 9
+   }
   },
   {
    "archiveId": "8441b7d0-4091-43d3-816a-18d9860c7027",
@@ -338,7 +373,12 @@
    ],
    "recording": "mrs",
    "stage": 26,
-   "venue": "八重咲ステージ"
+   "venue": "八重咲ステージ",
+   "viewer": {
+    "id": "fes-20241028-2",
+    "songs": 1,
+    "members": 9
+   }
   },
   {
    "archiveId": "ec0c0a07-c6f4-4999-9bf8-5051efa551c1",
@@ -359,7 +399,12 @@
    ],
    "recording": "mrs",
    "stage": 30,
-   "venue": "ドーム"
+   "venue": "ドーム",
+   "viewer": {
+    "id": "fes-20250126",
+    "songs": 2,
+    "members": 11
+   }
   },
   {
    "archiveId": "77cd3cdc-ea3d-49f4-9e1c-8bfcba2652f6",
@@ -380,7 +425,12 @@
    ],
    "recording": "mrs",
    "stage": 30,
-   "venue": "ドーム"
+   "venue": "ドーム",
+   "viewer": {
+    "id": "fes-20250126-2",
+    "songs": 5,
+    "members": 9
+   }
   },
   {
    "archiveId": "3deab2d6-09b7-4f6d-9677-74240cda09db",
@@ -426,7 +476,12 @@
    ],
    "recording": "mrs",
    "stage": 33,
-   "venue": "八重咲ステージ2504"
+   "venue": "八重咲ステージ2504",
+   "viewer": {
+    "id": "fes-20250430",
+    "songs": 6,
+    "members": 8
+   }
   },
   {
    "archiveId": "5572e4cb-7218-40c7-a9ff-5e654a367856",

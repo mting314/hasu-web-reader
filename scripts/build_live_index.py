@@ -141,6 +141,21 @@ def recording_kind(external_link: str | None) -> str | None:
     return m[1] if m else None
 
 
+def bucket_thumbnails() -> set[str]:
+    """File names already uploaded to live/thumbnails/ (the local folder is git-ignored, so a fresh
+    worktree has none; without this a re-run would write every thumbnail as null)."""
+    r = subprocess.run(["gcloud", "storage", "ls", f"{BUCKET}/{THUMB_REL}/"], capture_output=True, text=True)
+    return {u.rsplit("/", 1)[-1] for u in r.stdout.split()} if r.returncode == 0 else set()
+
+
+def viewer_summary(live_id: str, ix: dict) -> dict:
+    return {
+        "id": live_id,
+        "songs": sum(1 for t in ix.get("timelines", []) if t.get("kind") == "song"),
+        "members": len(ix.get("members", [])),
+    }
+
+
 def match_archive(live_id: str, ix: dict, archives: list[dict]) -> dict | None:
     if ix.get("liveStart"):
         t = parse_time(ix["liveStart"])
@@ -176,12 +191,18 @@ def main() -> None:
         a = match_archive(live_id, ix, archives)
         if a is None:
             unmatched.append(live_id)
+        elif a["archives_id"] in viewer_for:
+            # two exports for one archive: keep the first on the archive's cell, list the other on its own
+            print(f"warning: {live_id} and {viewer_for[a['archives_id']][0]} both match {a['name']}; "
+                  f"{live_id} gets its own cell", file=sys.stderr)
+            unmatched.append(live_id)
         else:
             viewer_for[a["archives_id"]] = (live_id, ix)
 
     read_thumb = thumbnail_reader(args.thumbs) if args.thumbs.exists() else None
+    uploaded = set() if args.local else bucket_thumbnails()
     if read_thumb is None:
-        print(f"warning: {args.thumbs} not found; thumbnails not exported", file=sys.stderr)
+        print(f"warning: {args.thumbs} not found; only thumbnails already exported or uploaded are listed", file=sys.stderr)
     from PIL import Image
 
     entries = []
@@ -192,7 +213,7 @@ def main() -> None:
         thumb = None
         if thumb_name:
             dest = THUMB_DIR / (Path(thumb_name).stem + ".webp")
-            if dest.exists() and not args.force:
+            if (dest.exists() or dest.name in uploaded) and not args.force:
                 thumb = f"{THUMB_REL}/{dest.name}"
             elif read_thumb and (jpg := read_thumb(thumb_name)):
                 dest.parent.mkdir(parents=True, exist_ok=True)
@@ -217,12 +238,7 @@ def main() -> None:
             if loc in venues:
                 entry["venue"] = venues[loc]
         if a["archives_id"] in viewer_for:
-            live_id, ix = viewer_for[a["archives_id"]]
-            entry["viewer"] = {
-                "id": live_id,
-                "songs": sum(1 for t in ix.get("timelines", []) if t.get("kind") == "song"),
-                "members": len(ix.get("members", [])),
-            }
+            entry["viewer"] = viewer_summary(*viewer_for[a["archives_id"]])
         entries.append(entry)
 
     # an exported live that isn't in the archive list still gets a cell (no thumbnail)
@@ -237,11 +253,7 @@ def main() -> None:
             "thumbnail": None,
             "characters": [m["characterId"] for m in ix.get("members", [])],
             "recording": None,
-            "viewer": {
-                "id": live_id,
-                "songs": sum(1 for t in ix.get("timelines", []) if t.get("kind") == "song"),
-                "members": len(ix.get("members", [])),
-            },
+            "viewer": viewer_summary(live_id, ix),
         })
 
     out = {
