@@ -195,6 +195,8 @@ export default function LiveViewer() {
   const arrowsRef = useRef(new MoveArrows());
   const cueRef = useRef({ cid: cueMember, events: cueEvents, lead: leadFor(rate) });
   cueRef.current = { cid: cueMember, events: cueEvents, lead: leadFor(rate) };
+  // the move-cue arrows are drawn into the scene, so a paused view redraws when they change
+  useEffect(() => stageRef.current?.invalidate(), [cueMember, cueEvents, rate]);
 
   const songs = useMemo(() => {
     if (!index) return [];
@@ -297,7 +299,9 @@ export default function LiveViewer() {
         // the frame cap skips drawing, not the clock or the loop logic above; the schedule advances by
         // whole intervals so a 60 fps cap on a 75 or 144 Hz display averages 60, not every other frame
         const interval = fpsCap ? 1000 / fpsCap : 0;
-        if (!fpsCap || now - lastDraw >= interval - 1) {
+        // render on demand: while paused with nothing changed (time, camera, settings, a load
+        // finishing) the update and render are skipped; the cap only paces frames that change
+        if (stage.needsUpdate(t) && (!fpsCap || now - lastDraw >= interval - 1)) {
           lastDraw = fpsCap && now - lastDraw < 2 * interval ? lastDraw + interval : now;
           arrowsRef.current.update(stage, t, cueRef.current.events, cueRef.current.cid, cueRef.current.lead);
           stage.update(t);

@@ -342,10 +342,11 @@ export class StageLighting {
     private materialsAt: (path: string) => THREE.Material[],
     textureBase: string,
     private applyAvatar?: (track: RendererTrack, values: AvatarValues) => void,
+    onLoad?: () => void, // each texture finishing, so a paused viewer redraws with it
   ) {
     const loader = new THREE.TextureLoader();
     for (const [name, file] of Object.entries(data.textures)) {
-      const t = loader.load(`${textureBase}/${file}`);
+      const t = loader.load(`${textureBase}/${file}`, () => onLoad?.());
       t.flipY = false; // the venue GLB's UVs follow glTF (v flipped at export)
       t.colorSpace = THREE.NoColorSpace;
       this.textures.set(name, t);

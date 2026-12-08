@@ -41,6 +41,8 @@ interface LipTrack {
 export class LipStore {
   private cache = new Map<number, Promise<void>>();
   private ready = new Map<number, Map<number, LipTrack>>();
+  /** Counts chunks that finished loading (the viewer redraws when one lands while paused). */
+  version = 0;
 
   constructor(private base: string, private chunkSeconds: number) {}
 
@@ -68,6 +70,7 @@ export class LipStore {
             out.set(cid, { times, values });
           }
           this.ready.set(i, out);
+          this.version++;
         })
         .catch(() => {
           setTimeout(() => this.cache.delete(i), RETRY_MS); // retry on a later prefetch

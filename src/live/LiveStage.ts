@@ -272,6 +272,15 @@ export class LiveStage {
   private disposed = false;
   private lastFrame = performance.now();
   /**
+   * Render on demand: update(t) is the costly part (motion solve, faces, lighting tracks, DMX,
+   * render), so the viewer only calls it while needsUpdate(t). That's every frame while playing;
+   * while paused, only after something that changes the picture: a seek, the camera moving (orbit,
+   * its damping glide, follow, fan-cam swing), a setting, or a load finishing.
+   */
+  private dirty = true;
+  private drawnT = NaN;
+  private drawnKey = "";
+  /**
    * Draws the mirrored main view: the main camera's world matrix conjugated by the x mirror, looking
    * at the scene scaled by -1 in x. That gives the mirror image of the main view, and since every
    * object matrix is then mirrored, three flips triangle winding (culling, two-sided normals) itself.
@@ -302,16 +311,25 @@ export class LiveStage {
     this.subs = new SubBoneStore(liveBase, index.chunkSeconds);
     fetch(`${liveBase}/expressions.json`)
       .then((r) => (r.ok ? r.json() : {}))
-      .then((e) => (this.expressions = e))
+      .then((e) => {
+        this.expressions = e;
+        this.invalidate();
+      })
       .catch(() => undefined);
     // both optional: lives exported before items.json, or a store without the props
     fetch(`${liveBase}/items.json`)
       .then((r) => (r.ok ? (r.json() as Promise<ItemsJson>) : null))
-      .then((j) => j && (this.items = j.members))
+      .then((j) => {
+        if (j) this.items = j.members;
+        this.invalidate();
+      })
       .catch(() => undefined);
     fetch(`${assetBase}/item/items.json`)
       .then((r) => (r.ok ? (r.json() as Promise<ItemTable>) : null))
-      .then((j) => j && (this.itemTable = j.items))
+      .then((j) => {
+        if (j) this.itemTable = j.items;
+        this.invalidate();
+      })
       .catch(() => undefined);
     // stencil: the game's toon materials use it (brows and eyes show through the fringe)
     this.renderer = new THREE.WebGLRenderer({ antialias: true, stencil: true });
@@ -326,6 +344,7 @@ export class LiveStage {
     this.controls = new OrbitControls(this.camera, this.renderer.domElement);
     this.controls.enableDamping = true;
     this.controls.target.set(0, 1.0, 0);
+    this.controls.addEventListener("change", () => this.invalidate());
 
     this.scene.background = new THREE.Color("#10131b");
     // Scene lights for the plain look and costumes exported without their Unity materials; the
@@ -397,6 +416,7 @@ export class LiveStage {
     this.layout();
     // setSize clears the canvas; redraw now so a capped frame rate doesn't show it blank
     if (!this.disposed && this.time) this.render();
+    this.invalidate();
   }
 
   /**
@@ -629,6 +649,7 @@ export class LiveStage {
           trackSlots: new Map(),
         };
         m.ready.set(costume, rig);
+        this.invalidate(); // the skeleton can be drawn now
 
         const [gltf, fj] = await Promise.all([
           this.loader.loadAsync(`${dir}/${costume}.glb`).catch(() => null),
@@ -672,6 +693,7 @@ export class LiveStage {
           rig.model = model;
         }
         rig.loading = false;
+        this.invalidate();
         return rig;
       })().catch((e) => {
         console.warn(`[live] ${m.name} ${costume}:`, e);
@@ -805,6 +827,7 @@ export class LiveStage {
   }
 
   private applyStage() {
+    this.invalidate();
     const shown = this.showStage && !!this.venue;
     if (this.venue) this.venue.visible = shown;
     this.floor.visible = !shown;
@@ -904,7 +927,9 @@ export class LiveStage {
     this.lighting = new StageLighting(
       data, this.index.timelines, (p) => paths.get(p) ?? [], this.liveBase,
       (track, values) => this.applyAvatarTrack(track, values),
+      () => this.invalidate(),
     );
+    this.invalidate();
   }
 
   /** The members' CharacterLighting: an avatar track's values on the matching members' materials. */
@@ -928,10 +953,14 @@ export class LiveStage {
       .then((r) => (r.ok ? r.json() : null))
       .catch(() => null);
     if (!data || this.disposed) return;
+    // a segment's cues load when it's first reached: redraw when they arrive (it may be paused there)
     const load = (path: string): Promise<DmxTimelineJson | null> =>
-      fetch(`${this.liveBase}/${path}`).then((r) => (r.ok ? r.json() : null));
+      fetch(`${this.liveBase}/${path}`)
+        .then((r) => (r.ok ? r.json() : null))
+        .finally(() => this.invalidate());
     this.dmx = new DmxEngine(data, this.index.timelines, load);
-    this.dmxRender = new DmxRenderer(this.dmx, venue, this.liveBase);
+    this.dmxRender = new DmxRenderer(this.dmx, venue, this.liveBase, () => this.invalidate());
+    this.invalidate();
     for (const cam of [this.camera, this.backCamera, this.mirrorCamera]) cam.layers.enable(DMX_LAYER);
   }
 
@@ -1079,6 +1108,7 @@ export class LiveStage {
   setVisible(cid: number, visible: boolean) {
     const m = this.members.get(cid);
     if (m) m.visible = visible;
+    this.invalidate();
   }
 
   loadedModels(): { loaded: number; total: number; missing: number } {
@@ -1192,7 +1222,11 @@ export class LiveStage {
       this.loader
         .loadAsync(`${this.assetBase}/item/${id}/${id}.glb`)
         .then(prepareItem)
-        .then((model) => !this.disposed && h.add(model))
+        .then((model) => {
+          if (this.disposed) return;
+          h.add(model);
+          this.invalidate();
+        })
         .catch((e) => console.warn(`[live] item ${id}:`, e));
     }
     return holder;
@@ -1224,10 +1258,10 @@ export class LiveStage {
    * Orbit the camera round the target towards the member's front. Heavily smoothed (~0.7 s time
    * constant), so a spin plays out in front of the camera instead of whipping it round.
    */
-  private swingToFront(m: Member, dt: number) {
+  private swingToFront(m: Member, dt: number): number {
     const off = this.camera.position.clone().sub(this.controls.target);
     const r = Math.hypot(off.x, off.z);
-    if (r < 1e-3) return;
+    if (r < 1e-3) return 0;
     const cur = Math.atan2(off.x, off.z);
     const want = Math.atan2(m.facing.x, m.facing.z);
     let d = want - cur;
@@ -1238,6 +1272,7 @@ export class LiveStage {
       this.camera.position.y,
       this.controls.target.z + Math.cos(yaw) * r,
     );
+    return Math.abs(d); // the turn still to go, in radians
   }
 
   /** Whether member m's face is animated this frame (the `faces` option). */
@@ -1252,9 +1287,35 @@ export class LiveStage {
     return big(this.camera) || (this.split && big(this.backCamera));
   }
 
+  /** Something changed that update(t) would draw differently: a load finished, a setting moved. */
+  invalidate() {
+    this.dirty = true;
+  }
+
+  /** Whether update(t) would draw a different frame from the last one (see `dirty`). */
+  needsUpdate(t: number): boolean {
+    return this.dirty || t !== this.drawnT || this.settingsKey() !== this.drawnKey;
+  }
+
+  /**
+   * The settings the viewer assigns directly, and the chunk stores' load counters: a change in any
+   * of them means the next update(t) draws something new.
+   */
+  private settingsKey(): string {
+    return [
+      this.plain, this.split, this.mirror, this.follow, this.fanCamActive, this.fanCamFacing,
+      this.othersOpacity, this.showSkeleton, this.subBones, this.movingLights, this.faces, this.bloom,
+      this.store.version, this.lips.version, this.subs.version,
+    ].join();
+  }
+
   /** Pose everyone for time t and render. */
   update(t: number) {
     if (this.disposed) return;
+    // before the work, so anything it sets off (controls' change, a load) asks for the next frame
+    this.dirty = false;
+    this.drawnT = t;
+    this.drawnKey = this.settingsKey();
     this.time = t;
     this.store.prefetch(t);
     this.lips.prefetch(t);
@@ -1342,7 +1403,9 @@ export class LiveStage {
         const delta = goal.sub(this.controls.target).multiplyScalar(0.15);
         this.controls.target.add(delta);
         this.camera.position.add(delta);
-        if (this.fanCamActive && this.fanCamFacing) this.swingToFront(m, dt);
+        const swinging = this.fanCamActive && this.fanCamFacing && this.swingToFront(m, dt) > 1e-3;
+        // the camera eases towards her over many frames: keep drawing until it arrives
+        if (swinging || delta.lengthSq() > 1e-8) this.dirty = true;
       }
     }
     this.controls.update();

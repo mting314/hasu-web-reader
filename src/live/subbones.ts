@@ -27,6 +27,8 @@ export class SubBoneStore {
   private cache = new Map<number, Promise<void>>();
   private ready = new Map<number, Map<number, SubTrack>>();
   private out: SubSample = { pos: new Float32Array(SUB_MOVE * 3), rot: new Float32Array(SUB_ROTATE * 4) };
+  /** Counts chunks that finished loading (the viewer redraws when one lands while paused). */
+  version = 0;
 
   constructor(private base: string, private chunkSeconds: number) {}
 
@@ -56,6 +58,7 @@ export class SubBoneStore {
             out.set(cid, { times, pos, rot });
           }
           this.ready.set(i, out);
+          this.version++;
         })
         .catch(() => {
           setTimeout(() => this.cache.delete(i), RETRY_MS); // retry on a later prefetch
