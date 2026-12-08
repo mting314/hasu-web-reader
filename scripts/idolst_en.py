@@ -48,6 +48,8 @@ JP_SPEAKER_TO_EN: dict[str, str] = {
     "校内放送": "PA Announcement (Sachi)",
     "二人": "Both",
     "一同": "Everyone",
+    "クラスメイトたち": "Classmates",
+    "置手紙": "Farewell Letter",
 }
 
 # Non-dialogue headings that appear on Idol Story pages (e.g. stream chat overlays)
@@ -153,14 +155,16 @@ def parse_idolst_markdown(md_text: str) -> list[dict[str, str]]:
     text = re.sub(r"(<img\b[^>]*?)\r?\n\s*", r"\1 ", md_text)
     lines = text.splitlines()
 
-    # Locate start of dialogue (after YouTube banner's `***`, or after `#####` credits `***`)
+    # Locate start of dialogue (after the YouTube banner and the `***` that usually follows it, or
+    # after `#####` credits `***`). 10300404 goes straight from the banner into dialogue, so only a
+    # `***` right after the banner is skipped; the next one is already a scene break.
     start_idx = 0
     for i, line in enumerate(lines):
         if "Click the video" in line:
-            for j in range(i + 1, len(lines)):
-                if lines[j].strip() == "***":
-                    start_idx = j + 1
-                    break
+            start_idx = i + 1
+            j = next((k for k in range(i + 1, len(lines)) if lines[k].strip()), len(lines))
+            if j < len(lines) and lines[j].strip() == "***":
+                start_idx = j + 1
             break
     if start_idx == 0:
         for i, line in enumerate(lines):
@@ -276,6 +280,11 @@ def _norm_speaker(speaker: str) -> str:
     base = re.sub(r"\s*\([^)]*\)\s*$", "", s).strip()
     if base in JP_SPEAKER_TO_EN:
         return JP_SPEAKER_TO_EN[base]
+    # The scripts' own speaker variants, which Idol Story writes as the plain name: an inner
+    # voice "(慈)" / "（慈）" and a qualified speaker like "慈・配信" (Megumi on a stream)
+    jp = re.sub(r"^[(（](.+)[)）]$", r"\1", s).split("・")[0].strip()
+    if jp in JP_SPEAKER_TO_EN:
+        return JP_SPEAKER_TO_EN[jp]
     if any(sep in s for sep in ("＆", "&", "、", ",", " and ")):
         parts = re.split(r"\s*(?:＆|&|、|,|\band\b)\s*", s)
         mapped = sorted(JP_SPEAKER_TO_EN.get(p.strip(), p.strip()) for p in parts if p.strip())
