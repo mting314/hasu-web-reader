@@ -121,7 +121,10 @@ def main() -> None:
             print(f"timeline {probe:7.1f} s: video - timeline = {offset:+.3f} s (peak {peak:.2f}){'' if ok else '  dropped'}")
             if ok:
                 pairs.append((probe, offset))
-        if len(pairs) >= 2 and max(o for _, o in pairs) - min(o for _, o in pairs) < 1.0:
+        # keep the largest group of probes that agree within 1 s (a weak false match can pass 0.5)
+        groups = [[p for p in pairs if abs(p[1] - q[1]) < 1.0] for q in pairs]
+        pairs = max(groups, key=len) if groups else []
+        if len(pairs) >= 2:
             break
     print("--sync " + ",".join(f"{t:g}:{o:.3f}" for t, o in pairs))
 

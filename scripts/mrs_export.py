@@ -55,6 +55,8 @@ from alst_export import write_chunk, write_faces, write_items, write_sub_chunk  
 RPC, COMMAND, SPAWN, DESTROY = 11, 12, 13, 14
 RECORD_TYPES = {10, RPC, COMMAND, SPAWN, DESTROY, 18}
 MOTION_BYTES = 542
+SMD_BYTES = 668  # 2023 recordings' SyncMotionData (mrs_smd.py)
+LIP_COMMAND = bytes.fromhex("1a000000020000008101c00600000089")  # 2023 lip-sync CommandPacket
 GAP_SECONDS = 2.0  # slack when snapping a missing segment's span to the motion frames around it
 SEND_TIME = bytes.fromhex("e10100000087008a")  # Hashtable, 1 entry, byte key 0, long value
 # an init-list spawn entry: u32 object id, u32 len + name, u32 len + params
@@ -65,9 +67,10 @@ INIT_SPAWN = re.compile(
 
 def records(data: bytes) -> tuple[int, list[tuple[int, int, bytes]]]:
     """-> (offset of the timeline, [(time_ms, payload type, payload)]). The timeline is found from
-    its first ReceiveMotion record, then followed back while the record before ends exactly there."""
+    its first motion record (ReceiveMotion, or the 2023 recordings' SyncMotionData), then followed back
+    while the record before ends exactly there."""
     first = None
-    for m in re.finditer(rb"\x0d\x00\x00\x00ReceiveMotion", data):
+    for m in re.finditer(rb"\x0d\x00\x00\x00ReceiveMotion|\x0e\x00\x00\x00SyncMotionData", data):
         if m.start() >= 17 and data[m.start() - 13] == RPC:
             first = m.start() - 17
             break
@@ -239,6 +242,8 @@ def main() -> None:
     ap.add_argument("--video", default="", help="video playlist path, recorded in index.json")
     ap.add_argument("--details", type=Path,
                     help="the archive's get_fes_archive_data JSON: setlist labels from its chapters, stage")
+    ap.add_argument("--avatars", type=Path,
+                    help="costume dir (<id>/<id>_avatar.json + .glb) for 2023 SyncMotionData recordings")
     a = ap.parse_args()
 
     segments = sorted(a.mrs_dir.glob("segment_*.ias"))
@@ -250,7 +255,7 @@ def main() -> None:
     diffs = []
     for seg in segments[:: max(1, len(segments) // 20)]:
         for t, pt, body in records(seg.read_bytes())[1]:
-            if pt == RPC and body[13:26] == b"ReceiveMotion":
+            if pt == RPC and (body[13:26] == b"ReceiveMotion" or body[13:27] == b"SyncMotionData"):
                 sent = rpc(body)[3]
                 if sent is not None:
                     diffs.append(sent - t)
@@ -271,6 +276,22 @@ def main() -> None:
     timelines = []
     pre_video: dict[int, tuple[float, bool]] = {}  # last visibility change before the video starts
     last_t = 0.0
+    converters: dict = {}  # costume -> mrs_smd.Converter
+
+    def convert_smd(batch: dict) -> None:
+        """2023 SyncMotionData frames of one segment {(cid, costume): [(t, blob)]} -> motion frames."""
+        nonlocal last_t
+        import mrs_smd  # numpy; only these recordings need it
+        for (cid, costume), rows in batch.items():
+            if costume not in converters:
+                if a.avatars is None:
+                    sys.exit("this recording has SyncMotionData (2023 format): pass --avatars <costume dir>")
+                converters[costume] = mrs_smd.Converter(a.avatars, costume)
+            pos, rot, mus, sub_p, sub_r = converters[costume].convert([b for _, b in rows])
+            for k, (t, _) in enumerate(rows):
+                fr = (t, tuple(pos[k]), tuple(rot[k]), mus[k].tobytes(), (sub_p[k], sub_r[k]))
+                motion.setdefault(max(0, int(t // a.chunk_seconds)), {}).setdefault(cid, []).append(fr)
+                last_t = max(last_t, t)
 
     def spawn(uid: int, name: str, params: bytes, t: float, live: bool) -> None:
         vals, root = spawn_params(params)
@@ -289,6 +310,7 @@ def main() -> None:
             items["all"].append(entry)
 
     for i, seg in enumerate(segments):
+        smd: dict = {}
         data = seg.read_bytes()
         start, recs = records(data)
         seg_t = clock.at(recs[0][0], None) if recs else 0.0
@@ -310,6 +332,16 @@ def main() -> None:
                     items["open"].pop(uid)["until"] = round(clock.at(t_ms, None), 3)
             elif pt == COMMAND and b"CommandPacket" in body:
                 tail = body[body.find(b"CommandPacket") + 13:]
+                if tail.startswith(LIP_COMMAND):
+                    # 2023 lip-sync: object[6] {i32 LipCommunicator object id << 16, byte A, I, U, E, O}
+                    o = len(LIP_COMMAND)
+                    uid = struct.unpack_from("<I", tail, o)[0] >> 16
+                    mouth = [tail[o + 5 + 2 * k] for k in range(5)]
+                    prefab, cid = objects.get(uid, ("", None))
+                    t = clock.at(t_ms, None)
+                    if cid and prefab == "LipCommunicator" and t >= -1.0:
+                        faces["lip"].setdefault(cid, {})[t] = [x / 100 for x in mouth] + [0.0]
+                    continue
                 j = tail.find(b"\xc0\x02\x00\x00\x00\x86")
                 if j >= 0:
                     tl_id = struct.unpack_from("<q", tail, j + 6)[0]
@@ -334,6 +366,11 @@ def main() -> None:
                     fr = (t, p["body_position"], p["body_rotation"], v[16:206], v[206:542])
                     motion.setdefault(max(0, int(t // a.chunk_seconds)), {}).setdefault(cid, []).append(fr)
                     last_t = max(last_t, t)
+                elif name == "SyncMotionData" and prefab.startswith("3d_costume_") and len(v) == SMD_BYTES:
+                    if (cid, t_ms) in seen:
+                        continue
+                    seen.add((cid, t_ms))
+                    smd.setdefault((cid, prefab), []).append((t, v))
                 elif name == "ReceiveLipSync" and len(v) == 6:
                     faces["lip"].setdefault(cid, {})[t] = [x / 100 for x in v]
                 elif name == "ReceiveExpression" and len(v) == 4:
@@ -344,6 +381,8 @@ def main() -> None:
                     vis = items["open"][uid]["visible"]
                     if vis[-1][1] != int(bool(v)):
                         vis.append([round(t, 3), int(bool(v))])
+        if smd:
+            convert_smd(smd)
         if i % 50 == 0:
             print(f"  segment {i}/{len(segments)} (video t = {last_t:.0f}s)", flush=True)
 
@@ -356,7 +395,14 @@ def main() -> None:
         s, e = idx * a.chunk_seconds, (idx + 1) * a.chunk_seconds
         name = f"chunk_{idx:04d}.bin"
         total += write_chunk(a.out_dir / "motion" / name, s, e, members, 0.0)
-        total += write_sub_chunk(a.out_dir / "sub" / name, members, 0.0)
+        if any(isinstance(f[0][4], tuple) for f in members.values()):  # decoded (SyncMotionData)
+            import mrs_smd
+            import numpy as np
+            total += mrs_smd.write_sub_chunk_decoded(a.out_dir / "sub" / name, {
+                c: (np.array([x[0] for x in f]), np.array([x[4][0] for x in f]), np.array([x[4][1] for x in f]))
+                for c, f in members.items()})
+        else:
+            total += write_sub_chunk(a.out_dir / "sub" / name, members, 0.0)
         chunks.append({"file": f"motion/{name}", "start": s, "end": e,
                        "frames": {str(c): len(f) for c, f in members.items()}})
         for c, f in members.items():
