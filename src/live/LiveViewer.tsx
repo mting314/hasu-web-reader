@@ -1020,6 +1020,14 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
               style={{ left: pct(s.start), width: `calc(${pct(s.end)} - ${pct(s.start)})` }}
             />
           ))}
+          {index?.gaps?.map(([a, b]) => (
+            <div
+              key={a}
+              title={`No motion recording ${fmt(a)}–${fmt(b)} (missing from the archive)`}
+              className="absolute top-1/2 h-4 -translate-y-1/2 rounded-sm bg-red-500/60 ring-1 ring-red-400"
+              style={{ left: pct(a), width: `calc(${pct(b)} - ${pct(a)})` }}
+            />
+          ))}
           {loopA !== null && loopB !== null && (
             <div
               className={`absolute top-1/2 h-3 -translate-y-1/2 rounded ${loopOn ? "bg-emerald-500/50" : "bg-emerald-500/20"}`}

@@ -55,6 +55,7 @@ from alst_export import write_chunk, write_faces, write_items, write_sub_chunk  
 RPC, COMMAND, SPAWN, DESTROY = 11, 12, 13, 14
 RECORD_TYPES = {10, RPC, COMMAND, SPAWN, DESTROY, 18}
 MOTION_BYTES = 542
+GAP_SECONDS = 2.0  # slack when snapping a missing segment's span to the motion frames around it
 SEND_TIME = bytes.fromhex("e10100000087008a")  # Hashtable, 1 entry, byte key 0, long value
 # an init-list spawn entry: u32 object id, u32 len + name, u32 len + params
 INIT_SPAWN = re.compile(
@@ -176,6 +177,30 @@ class Clock:
     def at(self, t_ms: int, sent: int | None) -> float:
         tl = (sent - self.send_offset_ms) if sent is not None else t_ms
         return round(self.video(tl / 1000.0), 4)
+
+
+def missing_spans(mrs_dir: Path, clock: Clock, motion: dict) -> list[list[float]]:
+    """[start, end] video seconds with no motion because segments the .iarc lists are missing from
+    the mirror (404 on the host). Segment N covers timeline [10 (N - 1), 10 N] s; a gap runs from the
+    last frame before the missing segments to the first one after them (or the recording's end)."""
+    iarc = next(mrs_dir.glob("*.iarc"), None)
+    if iarc is None:
+        return []
+    listed = sorted({m.decode() for m in re.findall(rb"segment_[0-9a-f-]+_\d+\.ias", iarc.read_bytes())})
+    missing = [int(n.rsplit("_", 1)[1][:-4]) for n in listed
+               if not (mrs_dir / n).exists() or (mrs_dir / n).stat().st_size == 0]
+    times = sorted({f[0] for m in motion.values() for fr in m.values() for f in fr})
+    spans = []
+    for n in missing:
+        lo, hi = clock.video(10.0 * (n - 1)), clock.video(10.0 * n)
+        before = [t for t in times if t <= lo + GAP_SECONDS][-1:] or [lo]
+        after = [t for t in times if t >= hi - GAP_SECONDS][:1] or [hi]
+        span = [round(before[0], 3), round(after[0], 3)]
+        if spans and span[0] <= spans[-1][1]:
+            spans[-1][1] = max(spans[-1][1], span[1])
+        else:
+            spans.append(span)
+    return spans
 
 
 TALK_TIMELINES = {31016, 31036, 31049}  # 3d_timeline_00<family><NNN>: openings, MCs, interludes
@@ -343,6 +368,12 @@ def main() -> None:
             entry["root"], entry["rootRotation"] = list(seen_roots[0][0]), list(seen_roots[0][1])
         return entry
 
+    gaps = missing_spans(a.mrs_dir, clock, motion)
+    if gaps:
+        last_t = max(last_t, gaps[-1][1])
+        print(f"{len(gaps)} gaps (segments missing from the mirror): "
+              + ", ".join(f"{g[0]:.0f}-{g[1]:.0f}s" for g in gaps))
+
     times = sorted(f[0] for m in motion.values() for f in next(iter(m.values())))
     fps = round(1 / statistics.median(b - a_ for a_, b in zip(times, times[1:]))) if len(times) > 1 else 15
     index = {
@@ -361,6 +392,7 @@ def main() -> None:
                      "frames": frames[cid]} for cid in sorted(frames)],
         "timelines": timelines,
         "chunks": chunks,
+        "gaps": gaps,
     }
     if a.details:
         label_setlist(index, json.loads(a.details.read_text()))
