@@ -152,6 +152,39 @@ states) back each frame, double-buffered, so input and rendering never wait on t
 - Split view renders the scene twice. In Light/Minimal, render the back view at half resolution.
 - Longer term: WebGPU renderer with render bundles for the static venue.
 
+## 3. Minimal as the data saver on mobile data (decided 2026-12-08, not built yet)
+
+Data, not GPU, is the cost on cellular. Stored sizes for fes-20260330: costumes 153 MB (22 ×
+~7 MB), venue 25 MB, motion ~2.2 MB/min, sub-bones ~3 MB/min, audio ~1.2 MB/min. Today
+`LiveStage.preload()` downloads **every** costume in the background after the ones on stage, so a
+single 4-minute, 3-member song costs ~200 MB; with data saving it's ~35–40 MB.
+
+Decisions:
+
+- **Data saver is part of the Minimal preset**, not a separate setting. Minimal gains a
+  `dataSaver` detail (also an Advanced checkbox, so "Custom" still works):
+  - load costumes only for members on stage or entering within ~15 s (the existing lookahead in
+    `update()`); skip the background preload of the rest;
+  - no sub-bone downloads (Minimal already turns secondary motion off; make sure nothing prefetches
+    them), smaller motion/lip prefetch window;
+  - never auto-load the venue; if the user turns the 3D stage on themselves, respect it.
+  Accepted trade-off: there's no "game visuals but save data" combination short of Custom.
+- **Auto-default to Minimal on metered connections** (only while the user hasn't picked a
+  quality themselves; store a `qualityChosen` flag):
+  - Android Chrome/Edge: `navigator.connection.type === "cellular"`, `saveData`, or
+    `effectiveType` 2g/3g. Listen for `connection` `change` (Wi-Fi ⇄ mobile data) and switch
+    while the user hasn't chosen.
+  - **iPhones / browsers without `connection.type`** (Safari, Firefox, desktop Chrome): on a
+    phone (`(pointer: coarse)` + `userAgentData.mobile` / UA), show a one-time prompt: "On mobile
+    data? Use Data saver (Minimal)" with Yes / No; remember the answer.
+  - Whenever the viewer switches by itself, show a dismissible notice ("Data saver on (mobile
+    data) · Turn off") so nothing changes silently.
+- **Separately, for everyone:** a path-keyed Cache API layer for motion, sub-bones, lip-sync and
+  GLBs (signed URLs change on every request, so the HTTP cache never hits and loops re-download).
+
+Effort: detection + defaults + prompt + notice ~half a day; lazy costumes / no sub-bones / no venue
+autoload small; Cache API layer medium. Depends on the Quality presets (PR #30).
+
 ## Suggested order
 
 | # | Item | Impact | Effort | Fidelity risk |
