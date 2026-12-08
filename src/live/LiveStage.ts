@@ -85,6 +85,8 @@ interface Rig {
   faceFollow: { face: THREE.Object3D; body: THREE.Object3D; offset: THREE.Quaternion }[];
   /** Expression/lip/blink driver, when the costume has a face rig export. */
   face: FaceRig | null;
+  /** The face is at rest (FaceRig.rest) because the `faces` option stopped animating it. */
+  faceResting?: boolean;
   /** Helper bones driven by the packet's sub-bone transforms (packet order). */
   sub: { move: (THREE.Object3D | null)[]; rotate: (THREE.Object3D | null)[] };
   /** The helper bones' rest transforms, restored while no sub-bone sample is available. */
@@ -119,6 +121,16 @@ interface LookMesh {
 
 /** Render-order stride between ghosted members (above every Unity render queue). */
 const GHOST_ORDER = 10000;
+
+/**
+ * With faces "near", a member's face is animated only while her head (~FACE_HEAD m) spans at least
+ * this many CSS pixels in a view; the others rest on the normal expression. In the default 12 m
+ * front view of an ~800 px canvas a head is ~30 px, so the lineup stays animated; small windows and
+ * far cameras drop the faces nobody can read.
+ */
+const FACE_MIN_PX = 20;
+const FACE_HEAD = 0.25;
+const TMP_SIZE = new THREE.Vector2();
 
 const FACE_BONES = ["Spine_03", "Neck", "Head"];
 
@@ -226,7 +238,15 @@ export class LiveStage {
   /** Apply the packet's helper-bone transforms (toggle to compare). */
   subBones = true;
   private expressions: Record<string, ExpressionTrack> = {};
-  showFaces = true;
+  /**
+   * Viewer options that trade the game's detail for speed (LiveViewer's Quality presets).
+   * movingLights: the moving lights in full, cones and string lights without the floor pools (no depth
+   * pass), or off. faces: expressions, blinks and lip-sync for everyone, only for members
+   * big enough on screen (FACE_MIN_PX), or nobody (the others rest on the normal expression).
+   */
+  movingLights: "full" | "beams" | "off" = "full";
+  faces: "all" | "near" | "off" = "all";
+  private resolution = 1;
   private muscles = new Float32Array(MUSCLE_COUNT);
   /** Scratch for positionAt, which only needs the root. */
   private aheadPos: Vec3 = [0, 0, 0];
@@ -296,7 +316,7 @@ export class LiveStage {
     // stencil: the game's toon materials use it (brows and eyes show through the fringe)
     this.renderer = new THREE.WebGLRenderer({ antialias: true, stencil: true });
     useLiveLighting();
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    this.renderer.setPixelRatio(this.pixelRatio());
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.bloomSupported = InspixBloom.supported(this.renderer);
     this.mirrorCamera.matrixAutoUpdate = false;
@@ -356,6 +376,18 @@ export class LiveStage {
     this.renderer.domElement.remove();
   }
 
+  private pixelRatio(): number {
+    return Math.min(window.devicePixelRatio, 2) * this.resolution;
+  }
+
+  /** Render at a fraction of the screen's resolution (1 = full). */
+  setResolution(scale: number) {
+    if (scale === this.resolution) return;
+    this.resolution = scale;
+    this.renderer.setPixelRatio(this.pixelRatio());
+    this.resize();
+  }
+
   resize() {
     const w = this.container.clientWidth || 1;
     const h = this.container.clientHeight || 1;
@@ -363,6 +395,8 @@ export class LiveStage {
     this.renderer.domElement.style.width = "100%";
     this.renderer.domElement.style.height = "100%";
     this.layout();
+    // setSize clears the canvas; redraw now so a capped frame rate doesn't show it blank
+    if (!this.disposed && this.time) this.render();
   }
 
   /**
@@ -1206,6 +1240,18 @@ export class LiveStage {
     );
   }
 
+  /** Whether member m's face is animated this frame (the `faces` option). */
+  private facesFor(m: Member): boolean {
+    if (this.faces === "all") return true;
+    if (this.faces === "off") return false;
+    const h = this.renderer.getSize(TMP_SIZE).y;
+    const big = (cam: THREE.PerspectiveCamera) => {
+      const d = Math.max(0.1, cam.position.distanceTo(m.hips));
+      return (FACE_HEAD / (2 * d * Math.tan(THREE.MathUtils.degToRad(cam.fov / 2)))) * h >= FACE_MIN_PX;
+    };
+    return big(this.camera) || (this.split && big(this.backCamera));
+  }
+
   /** Pose everyone for time t and render. */
   update(t: number) {
     if (this.disposed) return;
@@ -1261,8 +1307,12 @@ export class LiveStage {
             rig.sub.move.forEach((n, i) => n && rig.subRest.move[i] && n.position.copy(rig.subRest.move[i]!));
             rig.sub.rotate.forEach((n, i) => n && rig.subRest.rotate[i] && n.quaternion.copy(rig.subRest.rotate[i]!));
           }
-          if (rig.face && this.showFaces) {
+          if (rig.face && this.facesFor(m)) {
             rig.face.apply(expressionAt(this.expressions[String(m.cid)], t), this.lips.sample(m.cid, t), blinkAt(m.cid, t));
+            rig.faceResting = false;
+          } else if (rig.face && !rig.faceResting) {
+            rig.face.rest(); // not mid-blink or mid-syllable for as long as it isn't animated
+            rig.faceResting = true;
           }
         }
         this.placeItems(m, rig, t, shown && alpha > 0.999);
@@ -1275,8 +1325,12 @@ export class LiveStage {
     this.avatarWriter.reset();
     if (this.venue?.visible) {
       this.lighting?.update(t);
-      this.dmx?.update(t);
-      this.dmxRender?.update(t);
+      if (this.dmxRender) this.dmxRender.pools = this.movingLights === "full";
+      if (this.movingLights === "off") this.dmxRender?.hide();
+      else {
+        this.dmx?.update(t);
+        this.dmxRender?.update(t);
+      }
     }
     const now = performance.now();
     const dt = Math.min(0.1, (now - this.lastFrame) / 1000);
