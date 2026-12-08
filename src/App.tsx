@@ -68,8 +68,9 @@ const DEFAULT_SCRIPT_ID = "10300101";
 /** Script-list filter value (in the speaker select) that shows only bookmarked lines. */
 const BOOKMARKED_FILTER = "__bookmarked__";
 
-/** Translation shown until the reader picks one: Idol Story where it exists, else Hasu-KO. */
-const DEFAULT_TRANSLATION_ORDER = ["en_idolst", "en_hasuko"];
+/** Translation shown until the reader picks one: Riimuda where it exists (103 Ep9 onward), else
+ *  Idol Story, else Hasu-KO. */
+const DEFAULT_TRANSLATION_ORDER = ["en_riimuda", "en_idolst", "en_hasuko"];
 import { AudioMixer } from "./AudioMixerSingleton";
 import {
   CatalogData,

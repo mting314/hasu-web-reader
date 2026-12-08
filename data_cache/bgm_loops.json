@@ -1,13 +1,121 @@
 {
+  "bgm_adv_10310191@dream_believers_inst": {
+    "sampleRate": 48000,
+    "samples": 11732096,
+    "loopStart": 4762507,
+    "loopEnd": 11731722
+  },
+  "bgm_adv_10310491@reflection_in_the_mirror_inst": {
+    "sampleRate": 48000,
+    "samples": 11654138,
+    "loopStart": null,
+    "loopEnd": null
+  },
+  "bgm_adv_10311301@identity_inst": {
+    "sampleRate": 48000,
+    "samples": 9307237,
+    "loopStart": null,
+    "loopEnd": null
+  },
+  "bgm_adv_10311801@link_to_the_future": {
+    "sampleRate": 48000,
+    "samples": 14134300,
+    "loopStart": null,
+    "loopEnd": null
+  },
+  "bgm_adv_10410201@sparkly_spot_104ver": {
+    "sampleRate": 48000,
+    "samples": 11220449,
+    "loopStart": null,
+    "loopEnd": null
+  },
+  "bgm_adv_10410901@fanfare_inst": {
+    "sampleRate": 48000,
+    "samples": 8451840,
+    "loopStart": 1029606,
+    "loopEnd": 8451480
+  },
+  "bgm_adv_20311301@special_thanks_inst": {
+    "sampleRate": 48000,
+    "samples": 9854863,
+    "loopStart": null,
+    "loopEnd": null
+  },
+  "bgm_adv_20311501@colorfulness_inst": {
+    "sampleRate": 48000,
+    "samples": 10176094,
+    "loopStart": null,
+    "loopEnd": null
+  },
+  "bgm_adv_20311601@bangyou_gravity_inst": {
+    "sampleRate": 48000,
+    "samples": 10139392,
+    "loopStart": null,
+    "loopEnd": null
+  },
   "bgm_adv_20410401@mirakuri_ation": {
     "sampleRate": 48000,
     "samples": 10004196,
     "loopStart": 727584,
     "loopEnd": 10004196
   },
+  "bgm_adv_20411601@key_of_like_inst": {
+    "sampleRate": 48000,
+    "samples": 8910208,
+    "loopStart": 643776,
+    "loopEnd": 8909888
+  },
+  "bgm_adv_30310101@on_your_mark_inst": {
+    "sampleRate": 48000,
+    "samples": 11334025,
+    "loopStart": null,
+    "loopEnd": null
+  },
+  "bgm_adv_30310291@suisaisekai_inst": {
+    "sampleRate": 48000,
+    "samples": 10202653,
+    "loopStart": null,
+    "loopEnd": null
+  },
+  "bgm_adv_30310491@sparkly_spot_inst": {
+    "sampleRate": 48000,
+    "samples": 8639998,
+    "loopStart": 0,
+    "loopEnd": 8639998
+  },
+  "bgm_adv_30410501@ladybug": {
+    "sampleRate": 48000,
+    "samples": 10209024,
+    "loopStart": null,
+    "loopEnd": null
+  },
+  "bgm_adv_30510701@idome_inst": {
+    "sampleRate": 48000,
+    "samples": 11639673,
+    "loopStart": null,
+    "loopEnd": null
+  },
+  "bgm_adv_40511001@fusioncrust_bpm104_inst": {
+    "sampleRate": 48000,
+    "samples": 12929792,
+    "loopStart": null,
+    "loopEnd": null
+  },
   "bgm_adv_40512301@theater_ikizama_inst": {
     "sampleRate": 48000,
     "samples": 9511316,
+    "loopStart": null,
+    "loopEnd": null
+  },
+  "bgm_adv_40513101@haromegusanka_inst": {
+    "sampleRate": 48000,
+    "samples": 4114560,
+    "loopStart": 1582420,
+    "loopEnd": 4114276
+  },
+  "bgm_adv_@echoes_beyond_inst": {
+    "sampleRate": 48000,
+    "samples": 10925275,
     "loopStart": null,
     "loopEnd": null
   },
@@ -23,6 +131,12 @@
     "loopStart": 0,
     "loopEnd": 3216013
   },
+  "bgm_adv_dancebattle_0001": {
+    "sampleRate": 48000,
+    "samples": 14934620,
+    "loopStart": null,
+    "loopEnd": null
+  },
   "bgm_adv_determination_0001": {
     "sampleRate": 48000,
     "samples": 5313920,
@@ -34,6 +148,12 @@
     "samples": 6814080,
     "loopStart": 38193,
     "loopEnd": 6813794
+  },
+  "bgm_adv_edelied_30510101@edelied_inst": {
+    "sampleRate": 48000,
+    "samples": 8964864,
+    "loopStart": 3503704,
+    "loopEnd": 8964560
   },
   "bgm_adv_epilogue_0001": {
     "sampleRate": 48000,
@@ -64,6 +184,12 @@
     "samples": 4037504,
     "loopStart": 323105,
     "loopEnd": 4037233
+  },
+  "bgm_adv_musical_0001": {
+    "sampleRate": 48000,
+    "samples": 1513934,
+    "loopStart": null,
+    "loopEnd": null
   },
   "bgm_adv_night_0001": {
     "sampleRate": 48000,
@@ -149,6 +275,12 @@
     "loopStart": 246387,
     "loopEnd": 3332102
   },
+  "bgm_quest_raid_0002": {
+    "sampleRate": 48000,
+    "samples": 5191040,
+    "loopStart": 376498,
+    "loopEnd": 5190750
+  },
   "bgm_with_fun_0001": {
     "sampleRate": 48000,
     "samples": 3892224,
@@ -166,5 +298,11 @@
     "samples": 4054016,
     "loopStart": 368386,
     "loopEnd": 4053701
+  },
+  "bgm_with_winter_0001": {
+    "sampleRate": 48000,
+    "samples": 6171392,
+    "loopStart": 548237,
+    "loopEnd": 6171094
   }
 }

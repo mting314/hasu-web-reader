@@ -33,7 +33,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import export_bgm as BGM  # noqa: E402  (bank lookup and the vgmstream driver)
 
 ROOT = Path(__file__).resolve().parent.parent
-HASU_DUB_DIR = Path("/Users/michaelting/github/hasu-dub")
+STORY_DIR = ROOT / "data-inspect" / "story_main_txt"  # unzipped story_main_txt.zip
 VOICE_DIR = ROOT / "public" / "assets" / "story" / "voice"
 SE_DIR = ROOT / "public" / "assets" / "sound" / "effects"
 SE_DURATIONS = ROOT / "data_cache" / "se_durations.json"
@@ -42,7 +42,7 @@ CHUNK = 50
 
 
 def script_text(script_id: str) -> str:
-    return (HASU_DUB_DIR / "story_main_txt" / f"story_main_{script_id}.txt").read_text(encoding="utf-8")
+    return (STORY_DIR / f"story_main_{script_id}.txt").read_text(encoding="utf-8")
 
 
 def se_ids(text: str) -> set[str]:

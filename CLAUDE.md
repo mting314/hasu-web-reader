@@ -266,7 +266,7 @@ under node (`scripts/vgmstream_wasm.cjs`; native binaries are blocked on this Ma
 loops an `AudioBufferSourceNode` with `loopStart`/`loopEnd`, which is also what Cleista does
 (`audio/native-loop.js`). Tracks without a re-export still use the MP3, looped whole.
 
-## Story scripts (`../hasu-dub/story_main_txt/story_main_<scriptId>.txt`)
+## Story scripts (`data-inspect/story_main_txt/story_main_<scriptId>.txt`)
 
 One `[command args…]` per line, with `#` comments; scene names come from `#背景` comments.
 Coordinates are Unity's: the player flips z (`x, y, -z`) and character yaw becomes `180 - ry`.
@@ -316,7 +316,7 @@ none) plus, for the 103rd term only, Idol Story's English (`en_idolst`, `scripts
 idol.st's wiki is the public GitHub wiki `MagiCircles/IdolStoryWiki.wiki`, cached as
 `data_cache/idolst_en_<id>.md`. Its rows are aligned by speaker sequence, and same-speaker runs
 that idol.st merges or splits are re-cut using Hasu-KO's English as the reference. Every
-contributor on the page's credit line goes into the source's `credits` (shown in the Credits panel). Afterwards set the index's `available` flags to the compiled files (rerunning
+contributor on the page's credit line goes into the source's `credits` (shown in the Credits panel). From 103 Episode 9 to the end of the 105th term, and for the bonus chapters 200001/200002, there is also Riimuda's English (`en_riimuda`, `scripts/riimuda_en.py`): one Pastebin transcript per episode (`pastebin.com/u/kahokozusaikou`). **Pastebin is blocked on this Mac**, so the pastes are cached verbatim in `data_cache/riimuda/` (fetched elsewhere; `NOTES.md` there) and that cache is the source of truth. `uv run scripts/riimuda_en.py index` cuts each episode into our parts against the compiled scenarios (speaker alignment over the whole episode, cuts snapped to its `PART n` markers) into `data_cache/riimuda_index.json`; the build aligns each part's rows like Idol Story's. Both share `idolst_en._norm_speaker`, which maps the scripts' Japanese-only NPC names and variants (`(慈)`, `慈・配信`, `広実` → Hiromi) to the translations' English ones. Afterwards set the index's `available` flags to the compiled files (rerunning
 `build_story_index.py` also refreshes its Hasu-KO titles, a separate change). Assets must be in
 the store manifest first (export, upload, `scripts/update_store_manifest.sh`); props whose
 hamproductions index entry isn't complete in the store use our self-contained export. The files
@@ -336,6 +336,15 @@ index (`containers`); rebuild the index with
 `uv run scripts/build_bundle_index.py .inspect-tmp/ios_index.jsonl data-inspect/ios-full/ios`.
 Clips and Avatars are self-contained; meshes and materials reference other bundles through
 `deps` (CAB names, `BundleIndex.by_cab`). `read_typetree()` gives plain dicts.
+
+**Story scripts.** The game loads a part as the raw file `story_main_{0:D8}.txt`. The full scripts
+(all 398 parts, every stage command) come from `story_main_txt.zip`, sent to the user directly;
+unzip it to `data-inspect/story_main_txt/` (git-ignored game data). A copy is in the bucket
+(`dump/story_main_txt.zip`). In `llll-assets-raw.7z` they are among the AES-encrypted small raw
+files, readable only with the resource catalog, which the 7z dumps don't include (the MEGA folder's
+`Metadata/` has it). `scripts/build_scenarios.py`, `export_motions.py`, `export_voices.py`,
+`export_item_sockets.py` and `cache_episode_assets.py` read the scripts from
+`data-inspect/story_main_txt/` (they used to come from the old `../hasu-dub` checkout).
 
 **Converting motions** (`uv run scripts/export_motions.py --scripts 10300101 10300102 --check`,
 or explicit `mot_…` ids). The clips are Mecanim *humanoid* clips: curves hold muscle values,
@@ -525,6 +534,177 @@ Unity's own humanoid look-at, ported in `src/engine/storyLookAt.ts`:
 - The remote side applies packets with `HumanPoseHandler.SetHumanPose` (`MotionController`),
   i.e. the same muscle space our `HumanoidBaker` solves. Sub-bones are written straight to the
   `SubBoneReference.moveSubBones` / `rotateSubBones` transforms.
+- **Stage placement is in the stream, not the video.** The packet's body position is
+  `HumanPose.bodyPosition`: relative to the avatar root and divided by the avatar's
+  `humanScale` (not world metres; raw x is about -100/scale). Each `3d_costume_*` spawn carries
+  a MemoryPack `CharacterModelInitialData` (CharacterId, CostumeId, Vector3 Position, Quaternion
+  Rotation): the root, (100, 0, 0) / identity for every member in fes-20260330. So
+  stage = root + rotation × (packet position × humanScale) (`LiveStage.stageRoot`,
+  `live_moves.to_stage`; `alst_export.py` writes costumes[].root / rootRotation into index.json).
+  That gives the even MC lines the video shows with no fitted parameters. Anchors could move via
+  `PositionController.SetPosition/UpdateAnchor`, but its only callers are `PositionReceiver`
+  (`CharacterPositionCommunicator`, spawned but never updated in the recording) and
+  `Inspix.Timeline.Avatar.CharacterMoveMixerBehaviour` (no bundle uses a CharacterMove track).
+  Read from the 5.1.0 `libil2cpp.so` (in `.inspect-tmp/llll-alfa/`) with an Il2CppDumper run on its
+  own metadata; its file offset = RVA - 0x4000, unlike 5.0.1's `dump.cs`.
+
+### Live venue and its lighting (`export_live_stage.py`, `export_live_lighting.py`, `export_live_dmx.py`)
+
+- **Venue**: `scripts/export_live_stage.py 3d_stage_39` exports the scene bundle
+  (`Assets/.../Live/3d/Scenes/3d_stage_39.unity`) to `live/stage/<stage>.glb`: node pids =
+  Transform path ids (what `<stage>_fixtures.json` uses), TEXCOORD_0/1/2 + COLOR_0, static-batched
+  renderers cut out of their combined mesh into `<name> (batched)` nodes with `extras.renderer`,
+  LOD 1+ skipped, disabled renderers flagged, blending read from the shader's forward-pass `m_State`,
+  every material property in `extras.unity`. (The first `3d_stage_39.glb` came from an uncommitted
+  exporter; `--compare` checks a new export against it.)
+- **Lightbake shading** (all `RS_LightBake_*` variants): `base(uv0) × _BaseColor ×
+  _BaseColor_intensity × clamp(vertexColour + _VertexColor) × _Default_LightMap(uv1) + Σ_c
+  _A_Lightmap(uv2).c × _A_Lightmap_c_Intensity × _A_Lightmap_c` (c = R, G, B, A light layers).
+  That is the output of `RS_LightBake_Add*`. `RS_LightBake_Ref` (stage floor) and `RS_FlowerSeal`
+  use it as the **albedo** of URP Lit instead: ambient is 0 (Skybox ambient, intensity 0) and
+  `ChLight`'s culling mask (layer 21) leaves the floor (layer 0) unlit, so they show only the
+  reflection probe (custom cubemaps, `scenes[0].extras.reflectionProbes`; ported). **The scene has no
+  other Light** (ChLight is its only `Light`, and no code creates one): the light pools on the floor
+  are the fixtures' `BeamDecal` projector meshes drawn over it (see "Moving lights" below), not
+  additional lights, so the PBR branch has no light term to add.
+- **Bloom** (`src/live/bloom.ts`): the venue scene's only volume is a global `Volume` with
+  `GlobalVolumeProfile2504` holding one `Inspix.PostProcessing.InspixBloomVolume` (iteration 4,
+  threshold 1, intensity 1.5, tempTexRes 0.75; lowResolution not overridden, so the ctor default
+  false; ctor RVA 0x4FAB8F4: defaults 5 / 0.5 / 0 / 0.6, threshold clamped to [0, 1]). No timeline
+  has an InspixBloomTrack. It isn't URP's Bloom: `InspixPostFXRendererFeature` (on Fes live's
+  renderer `FesLiveURPData`, pass event 500 = AfterRenderingTransparents) runs
+  `InspixPostFXRenderPass.Execute` (0x4FAB00C) for cameras with `CameraInspixPostFXSetting` enabled,
+  `Render` (0x4FAB1C0) skips intensity <= 0, `ApplyBloom` (0x4FAB2C4): copy the camera target
+  (`_SourceTex`), pass 0 into (int)(0.75 × Screen) / 2, pass 1 for each further iteration (halving,
+  stopping before a side < 4), pass 2 from the smallest target back onto the camera target. The
+  temp targets are `GetTemporaryRT(id, w, h, 0, Bilinear)` = default LDR format, 8-bit. Shader
+  `Inspix/InGame/PostProcessing/Bloom` (`InspixBloomMaterial`, `resources.assets` in the 5.1.0 APK's `data.unity3d`, `.inspect-tmp/llll-alfa/dl/`): pass 0 =
+  average of 4 bilinear taps at (±1, ±1) source texels × max(b - threshold, 0) / max(b, 1e-5),
+  b = max(r, g, b) (hard threshold, no knee); pass 1 = the same taps; pass 2 = source + intensity ×
+  4 taps at (±0.5, ±0.5) of the smallest target; pass 3 = debug. **HDR**: the Fes live view
+  (`School.LiveMain.DynamicCamera` → `Inspix.AlphaBlendCamera` ctor 0x4F3CF08) renders into
+  `B10G11R11_UFloatPack32` render textures and URP takes the camera target format from the target
+  texture, so values above 1 survive (the URP asset `InspixLiveURPAsset`, chosen for Fes by
+  `InLiveSettingChanger.SwitchToLiveSceneSetting`, also has HDR on, 32-bit precision, MSAA 2x;
+  `CameraManager.AddCamera` sets every live camera's `allowHDR` to `isActiveAntialias`, which nothing
+  sets, but that doesn't apply to a camera with a target texture). URP post is on for live cameras
+  but has no overrides (LDR grading: clamp + neutral LUT), and `Hidden/AlphaBlend` clamps the RTs
+  for display: no tone mapping. The reader renders into a half-float target only while the venue is
+  shown (the plain floor has no venue scene, hence no volume: the stack's intensity is 0).
+- **Per-segment lighting**: each 3d_timeline's Root timeline starts sub-timelines through
+  ControlTracks (BG, CharacterLighting, Effect, Pinspot, FixtureSequence, ...). `RendererTrack`s
+  (BG) set the venue's `_BaseColor`/`_A_Lightmap_*` (and swap `_A_Lightmap` textures) per
+  renderer: the hall's house light runs at ~0.1-0.2 in songs and dark MCs, and the layers carry the
+  coloured washes. `AvatarRendererTrack`s set member material values (`_MainLightIntensity` stays
+  1.0 on face/body). Mixing (`RendererMixerBehaviour`, `IntegratedRendererClip.FindActiveClips`):
+  first two clips containing t, w = EaseInOut(0,1,1,0)((t - b.start)/(a.end - b.start)), value =
+  a·w + b·(1-w), w > 0.99 / < 0.01 snap; no clip -> the material's own value.
+  `export_live_lighting.py <live dir>` writes all of it to `renderers.json` (+ swapped textures);
+  `src/live/stageLighting.ts` applies it.
+- **Member shading** (`src/live/memberToon.ts`): the live costumes use the very same shader objects
+  as the story ones (`MELPOT/Toon/UberToonShader` from the same bundle, `Character/ToonShader_
+  CharacterEye`, `..._CharacterHighlight`, `Highlight_Distortion` on the inactive EyeLens), so the
+  viewer runs `gameToonMaterial.ts`'s converted programs (outline pass, stencil, render queues) when
+  the GLB has `extras.unity` (`export_live_costume.py` writes it, plus tangents, node `rootBone`,
+  `active`/`rendererEnabled` and `meshCategory`); older GLBs fall back to MeshToon. The live world
+  is x-mirrored (`setUnityWorldMirror("x")`; the story's is z-mirrored), which matters for the light
+  direction and `_MainLightOffset`. Lighting: `LiveSceneControllerLogic.LoadLocationAssets` loads
+  the stage scene with `AddSceneViewAsync(name, active: true)`, so its RenderSettings apply. Main
+  light = `ChLight`, the scene's only Light: directional, (1, 1, 1) × 1, world rotation (45, 180, 0)
+  (from the audience side, 45° up), culling mask layer 21, never rotated by code. Ambient = the
+  stored probe (Skybox mode; the client has no RenderSettings ambient setters, they're stripped);
+  the toon shader reads only SHA.w = sh[ch*9] - sh[ch*9+6] = (0.155, 0.192, 0.265), as a floor
+  `max(sRGB(SH), 0.1)` under the light colour, so it's what's left when tracks dim the key light.
+- **Avatar tracks** (CharacterLighting): `AvatarRendererTrack.useAvatarPartsSelector` picks either
+  every material slot of the character's renderers in `modelPartCategoryIndexes`
+  (`Inspix.CharacterMeshCategory` 0 Face, 1 Hair, 2 Cloth, 3 Skin, 4 Eye, from the prefab's
+  `CharacterMeshReference`; `AvatarModelsMaterialSlotResolver` takes `Range(0, materials)`), or
+  `materialRefDataArray` (mesh name + slots; fes-20260330 uses it only for `Eye` slot 0, the
+  highlight, `_MainLightIntensity` 1.5-2.5). `textureStPropertyNames` are vectors applied with
+  `Material.SetVector` (`RendererTrackCore.FlushAllValues`), blended like colours: `_MainLightOffset`
+  (added to the light direction; body (0, 1..5, 0)). Songs set `_OverrideMainLightColor` 1 with a
+  dim `_KeyLightColor` × `_MainLightIntensity` (1.0 on face/hair/cloth/skin), so members sit near
+  the ambient floor (there are no additional lights, and the DMX floor pools never land on members). `_MainLightOffsetMode`
+  is keyword-backed and only changes the float. Tracks apply only with the 3D stage shown; the
+  plain floor view keeps the materials' own values under ChLight. Not applied: the highlight's
+  values (its program isn't converted; `createEyeHighlightMaterial` is the story's hand port).
+- **Moving lights** (`Inspix.Dmx`, a lighting console; `scripts/export_live_dmx.py <live dir>` ->
+  `dmx.json` + `dmx/<timeline>.json` + `dmx/*.png`; `src/live/dmx.ts` plays, `dmxRender.ts` draws;
+  `node --experimental-strip-types scripts/check_live_dmx.mjs <live dir> --cue <t>...` checks the
+  playback without a browser). The old `live/<live>/lighting/` files came from an uncommitted exporter
+  and aren't used. RVAs below are the 5.1.0 `libil2cpp.so`:
+  - Scene: one `Fixture` per light (`fixtureId`; every `FixtureProperty`'s default as a `RangedFloat`
+    {normalized value, min, length}: real value = min + value × length; gobo/beam texture lists) with a
+    `BasePropertySetter`. 162 moving heads (Spot/Wash/set) have a `FixturePropertySetter` with
+    pan/tilt transforms, a `BeamCylinder` cone and a `BeamDecal` floor pool (93 of them through
+    `CompoundFixturePropertySetter` together with a `VlbFixturePropertySetter`, a VolumetricLightBeam
+    variant that `VolumetricLightBeamSwitchingTrack` clips swap in); 41 Densyoku/Mole lights drive
+    their mesh's `_BaseColor`; 24 lasers use `Noriben/noribenLaserLightSc`. HASU, MB, truss, the 16
+    `demsyoku` and Baloon fixtures sit on inactive objects (not in the GLB, not drawn by the game).
+  - `FixtureProperty` codes: 101 Dim; 201 Pan, 202 Tilt, 203 Roll (degrees); 301-303 Color R/G/B;
+    401 BeamZoom (cone angle, degrees), 402 BeamRange (m), 403 SourceDiameterWS, 404/405 ShaperX/Y;
+    501 BeamBaseTexture, 502 StrobeSwitch, 503 StrobeSpeed, 504 BeamRotateSpeed, 505 BeamFresnel,
+    506 BeamZoomAtten, 507 BeamRangeAtten, 508 BeamMesh, 509-511 RootBoost power/range/atten;
+    601 Gobo2BaseTexture (gobo wheel index), 602 GoboZoom, 603/604 GoboRangeMin/Max, 605
+    GoboAttenuation, 606 GoboBaseMapFactor, 607 GoboAlphaCoefficient, 608 Gobo1BaseTexture, 609
+    GoboSrcColorBlendMode (the pool's `_SrcBlend`; a BlendMode field, range 0..10, not a RangedFloat); 701-703 transform offsets. Layer index =
+    category × 11 + code % 100 - 12 (`FixturePropertyLayer.GetIndex`). Values are real units, clamped
+    to the fixture's range (`FixturePropertyLayer.SetValue`, 0x4FBF524).
+  - Playback: each segment's `FixtureSequence` and `ManualFixtureSequence` sub-timelines have a
+    `FixtureSequenceTrack` (bound GameObject = the `FixtureCue`s, in `GetComponentsInChildren`
+    order); clip `cueIndex` is 1-based into that list. `FixtureSequenceMixerBehaviour.ProcessFrame`
+    (0x4FCBA28) takes clips with Timeline input weight > 0.001 (EaseInOut blends/eases), time =
+    `syncEffectTime` + clip time, `WeightData.Create` (0x4FB69B8; fadePosition/Color/Focus give
+    category weights time/fade, individualFade per fixture+property, individualDelay), marks the earlier
+    of two clips as fading out, and calls `FixtureCue.PlayCues` (0x4FB1850): value layers (weight from
+    `WeightData.GetWeight` 0x4FB2BB0; `Fixture.AddProgrammerValue` 0x4FB0254: programmer value =
+    lerp(current value, cue value, w), so values persist across cues and frames; a fading-in cue snaps
+    non-dim properties of fixtures that were dark in the previous cue), flush, effect layers
+    (`EffectLayerData.GetValue` 0x4FB29DC: phase = time/60 × BPM speed × speedScale, direction,
+    phase offset, width, then a Form curve remapped low..high; effect value = programmer value + (v -
+    programmer) × w), flush, and the shader globals `global_BeamIntensity`/`global_GoboIntensity` = Σ
+    cue intensity × clip weight. Both tracks run every frame; in fes-20260330 FixtureSequence carries the
+    value layers and ManualFixtureSequence the intensities plus more effects, so the viewer evaluates
+    them in Root track order (FS, then MFS: the globals end up from MFS). That order is an inference;
+    the game's sub-director update order isn't in the data. `FixtureCue.Prepare` (0x4FB243C) resets the
+    programmer values at a segment's first frame; `FixtureCue.Stop` at graph stop flushes effect
+    properties back to programmer values; the fixtures otherwise keep their state into the next
+    segment.
+  - Forms (waveforms: Sin, Pwm, Chase, colour chases...): `Inspix.XmlExportedForms`, loaded with
+    `Resources.Load` from `scriptableobjects/xmlexporteddata/xmlexportedformdata` in the APK's
+    `data.unity3d` (not in the bundles; read without a type tree, fields in dump.cs order).
+  - Setter (`FixturePropertySetter`; in play mode it caches values and applies them in `LateUpdate`,
+    0x4FC3C30): pan/tilt `localRotation = AngleAxis(angle, localRotation × axis)` (all rest rotations
+    are about the axis); strobe multiplies dim by `1 + clamp01(switch)(0.5 cos(12π t speed) - 0.5)`,
+    zeroed below 0.9; `_BaseColor` (cone) / `_Color` (pool) = (r, g, b, dim) through Color32 (clamped to
+    0..1, quantized); renderers enabled while dim > minimumDim (pool also needs goboAlpha > 0); cone
+    transform scale (D shaperX, range, D shaperY) with D = 2 tan(zoom/2) range + sourceDiameter,
+    `_SourceDiameter` = sourceDiameter / D; the pool volume spans goboRangeMin..Max along the beam
+    (`InternalSetGoboScale` 0x4FC2120); `_BaseScroll` integrates rotateSpeed × 0.3 per frame; zoom also
+    sets `_BaseMapFactor` of the pool = remap(1 - zoom01) into goboBaseMapFactor's range. Gobo index =
+    floor(clamp01((v - min)/length) × count) (`GetArrayIndex` 0x4FC26F8).
+  - Shaders (Metal programs in the shader bundles, extracted from the LZ4 `compressedBlob`):
+    `BeamCylinder` (cone mesh y -1..0, source end scaled by `_SourceDiameter`, fresnel, root boost,
+    range/zoom attenuation; Blend OneMinusDstColor One, Cull Front, ZWrite off); `BeamDecal` (a
+    projector box y -1..0: scene position from `_LowResolutionDepthTex`, gobo texture over a cone cross
+    section, distance falloff by `_LightRange`/`_NearAtten`; Blend [_SrcBlend] One with _SrcBlend 1 or
+    2 = DstColor, ZTest off, Cull Front; the `_IS_ANDROID` variant this client enables multiplies by 0.9
+    for additive blends). The game draws the pools with the "IgnoreAvatarDecal"
+    `LowResolutionRenderFeature` (APK `resources.assets`: passTag BeamDecal, BeforeRenderingTransparents,
+    scale 0.5, blended back bilinearly with stencil Equal 0), so they never land on the members, and
+    renderers on layer 25 (`CoreLayerDefine.IgnoreBeamDecal`: chairs, seat floor, stage edge, speakers;
+    `dmx.json` `ignoreDecal`) don't get them; the viewer gets the same result from the draw order
+    (receivers, pools, then members and layer 25) with a full-resolution depth pass of the receivers
+    (camera layers, redrawn only when the view changes; pools depth-tested GreaterEqual against it).
+    `RS_DensyokuLight_2508` (sRGB(_BaseColor) × texture × intensity × dim, overlay
+    with a world-space noise texture; Blend SrcAlpha One). The cones and pools are the scene's first
+    content above 1 in the half-float bloom target, so they bloom like the game's (OneMinusDstColor
+    and DstColor blends are unclamped on float targets there too).
+  - Not played yet: `LightLookAtTrack` (follow spots that aim fixtures at members' bones,
+    `LightLookAtMixerBehaviour.ProcessFrame` 0x4FF3048), the VolumetricLightBeam cones the switching
+    tracks select (the viewer always draws the `BeamCylinder`), lasers, `BeamRootBoostTrack`,
+    `MimicLensFlareByBeamCylinder` lens flares, Densyoku/blinder renderers not attached to fixtures,
+    and the audience penlights (`AudiencePenlightTrack`).
 
 ## Bookmarks and reading progress (`src/readerLibrary.ts`)
 

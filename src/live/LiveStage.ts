@@ -7,12 +7,24 @@
  * isn't available is drawn as a skeleton; the skeleton overlay can also be shown on top of models.
  */
 import * as THREE from "three";
-import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
+import { GLTFLoader, type GLTF } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
-import { HumanoidSolver, toGltfQ, toGltfT, type AvatarJson, type Pose, type Vec3 } from "./humanoid";
+import { HumanoidSolver, qmul, qrot, toGltfQ, toGltfT, type AvatarJson, type Pose, type Quat, type Vec3 } from "./humanoid";
 import { ChunkStore, MUSCLE_COUNT, type LiveIndex } from "./motion";
 import { FaceRig, LipStore, blinkAt, expressionAt, type ExpressionTrack, type FaceJson } from "./face";
 import { SubBoneStore } from "./subbones";
+import { InspixBloom } from "./bloom";
+import {
+  StageLighting, copyLightbakeMaterial, createLightbakeMaterial, isLightbake, type ReflectionProbe, type RendererTrack,
+  type RenderersJson, type AvatarValues,
+} from "./stageLighting";
+import {
+  AvatarTrackWriter, hasUnityMaterials, isOpaquePass, prepareLiveCostume, setGhostAlpha, trackSlots, useLiveLighting,
+  type GameCostume, type MemberMaterialSlot,
+} from "./memberToon";
+import { toonGlobals } from "../engine/gameToonMaterial";
+import { DmxEngine, type DmxJson, type DmxTimelineJson } from "./dmx";
+import { DMX_LAYER, DmxRenderer } from "./dmxRender";
 
 export const MEMBER_COLORS: Record<number, string> = {
   1021: "#68be8d", 1022: "#ba2636", 1023: "#e5a1c3",
@@ -23,10 +35,45 @@ export const MEMBER_COLORS: Record<number, string> = {
 
 export type CameraPreset = "front" | "back" | "left" | "right" | "top";
 
+/**
+ * Materials (one per submesh) of each renderer in a venue GLB, by scene path (export_live_stage.py):
+ * paths from the glTF node names (GLTFLoader renames duplicates, so they come from parser.json),
+ * static-batched renderers from their extras.renderer.
+ */
+function venuePaths(gltf: GLTF): Map<string, THREE.Material[]> {
+  const json = gltf.parser.json as { nodes: { name?: string }[] };
+  const assoc = gltf.parser.associations;
+  const nodeName = (o: THREE.Object3D): string | null => {
+    const a = assoc.get(o) as { nodes?: number } | undefined;
+    return a?.nodes !== undefined ? (json.nodes[a.nodes].name ?? "") : null;
+  };
+  const materials = (o: THREE.Object3D): THREE.Material[] =>
+    (o as THREE.Mesh).isMesh
+      ? [(o as THREE.Mesh).material as THREE.Material]
+      : o.children // a multi-primitive mesh: one child Mesh per primitive
+          .filter((c) => (c as THREE.Mesh).isMesh && nodeName(c) === null)
+          .map((c) => (c as THREE.Mesh).material as THREE.Material);
+  const out = new Map<string, THREE.Material[]>();
+  const visit = (o: THREE.Object3D, path: string) => {
+    for (const c of o.children) {
+      const n = nodeName(c);
+      if (n === null) continue;
+      const p = path ? `${path}/${n}` : n;
+      const m = materials(c);
+      if (c.userData.renderer) out.set(c.userData.renderer, m);
+      else if (m.length) out.set(p, m);
+      visit(c, p);
+    }
+  };
+  for (const root of gltf.scene.children) visit(root, ""); // the root node (the stage id) isn't in the paths
+  return out;
+}
+
 interface Rig {
   costume: string;
   solver: HumanoidSolver;
   model: THREE.Object3D | null;
+  loading: boolean;
   nodes: (THREE.Object3D | null)[];
   /**
    * The face model has its own spine/neck/head bones under the body's upper chest; in the game
@@ -43,6 +90,10 @@ interface Rig {
   /** Both material sets of every mesh (costume / plain colour), switched by setLook. */
   looks: LookMesh[];
   lookKey: string;
+  /** The game materials' Unity slots (costumes exported with extras.unity), for the avatar tracks. */
+  slots: MemberMaterialSlot[];
+  /** trackSlots per avatar track, worked out once. */
+  trackSlots: Map<RendererTrack, MemberMaterialSlot[]>;
 }
 
 interface LookMesh {
@@ -54,7 +105,18 @@ interface LookMesh {
   base: { transparent: boolean; opacity: number }[];
   /** Depth-only twin drawn just before the mesh while the member is ghosted (see depthTwin). */
   depth: THREE.Mesh | null;
+  /** The exported glTF materials the depth twin takes its texture and alpha mode from. */
+  twinSrc: THREE.Material[];
+  /** The game's Outline pass (memberToon.ts), drawn only with the costume look. */
+  outline: THREE.Mesh | null;
+  /** Draw order among the member's meshes (the game's render queue; 0 for MeshToon looks). */
+  order: number;
+  /** The game material's per-draw object-space binding, detached while the plain look is on. */
+  objectSpace: THREE.Object3D["onBeforeRender"] | null;
 }
+
+/** Render-order stride between ghosted members (above every Unity render queue). */
+const GHOST_ORDER = 10000;
 
 const FACE_BONES = ["Spine_03", "Neck", "Head"];
 
@@ -93,13 +155,16 @@ function faceFollowPairs(model: THREE.Object3D, bodyHipsName: string): Rig["face
 interface Member {
   cid: number;
   name: string;
-  costumes: { from: number; costume: string }[];
-  offsets: { from: number; dx: number; dz: number }[];
+  costumes: { from: number; costume: string; root: Vec3; rootRotation: Quat }[];
+  /** Avatar humanScale per costume, once that costume's avatar JSON has loaded (see stageRoot). */
+  scales: Map<string, number>;
   visibility: { t: number; visible: boolean }[];
   /** On stage at the last update (from the recording's VisibleCommunicator). */
   onStage: boolean;
   rigs: Map<string, Promise<Rig | null>>;
   ready: Map<string, Rig>;
+  /** Costumes whose avatar couldn't be loaded (drawn as nothing, not waited for). */
+  failed: Set<string>;
   active: Rig | null;
   skeleton: THREE.LineSegments;
   hips: THREE.Vector3;
@@ -115,6 +180,8 @@ const UNLIT = /^(Face|Eye|Brow|EyeHi|EyeShadow|EyeLens)/i;
 /** Reflection through the x = 0 plane. */
 const MIRROR_X = new THREE.Matrix4().makeScale(-1, 1, 1);
 const HIDDEN_MESHES = /^(EyeLens|EyeShadow)$/;
+/** Avatar root for indexes exported without costumes[].root: fes-20260330's spawns all carry this. */
+const LEGACY_ROOT: Vec3 = [100, 0, 0];
 
 export class LiveStage {
   readonly renderer: THREE.WebGLRenderer;
@@ -155,7 +222,23 @@ export class LiveStage {
   private aheadPos: Vec3 = [0, 0, 0];
   private aheadRoot: Vec3 = [0, 0, 0];
   private gradient: THREE.DataTexture;
-  private centre: Vec3;
+  /** Placeholder floor and grid, hidden while the venue model is shown. */
+  private floor: THREE.Mesh;
+  private grid: THREE.GridHelper;
+  /** The venue model (index.stage), downloaded on first show. */
+  private venue: THREE.Object3D | null = null;
+  private venueRequested = false;
+  /** The venue's renderer materials by scene path, and the timelines' material lighting on them. */
+  private venuePaths = new Map<string, THREE.Material[]>();
+  private lighting: StageLighting | null = null;
+  /** What the avatar tracks wrote into member materials, put back before each update. */
+  private avatarWriter = new AvatarTrackWriter();
+  /** The venue's moving lights (dmx.json): cue playback and its drawing on the venue's nodes. */
+  private dmx: DmxEngine | null = null;
+  private dmxRender: DmxRenderer | null = null;
+  private dmxViewport = new THREE.Vector4();
+  private venueSettled = false;
+  private showStage = false;
   private disposed = false;
   private lastFrame = performance.now();
   /**
@@ -164,13 +247,21 @@ export class LiveStage {
    * object matrix is then mirrored, three flips triangle winding (culling, two-sided normals) itself.
    */
   private readonly mirrorCamera = new THREE.PerspectiveCamera();
+  /**
+   * The venue's bloom (bloom.ts), on while the venue is shown: its InspixBloomVolume lives in the
+   * venue scene, and without it the game's volume stack has intensity 0 and the pass draws nothing.
+   * Set false to compare. One per view (main, back).
+   */
+  bloom = true;
+  private readonly bloomSupported: boolean;
+  private bloomViews: InspixBloom[] = [];
 
   constructor(
     private container: HTMLElement,
     private store: ChunkStore,
     private index: LiveIndex,
     private assetBase: string,
-    liveBase: string,
+    private liveBase: string,
   ) {
     this.lips = new LipStore(liveBase, index.chunkSeconds);
     this.subs = new SubBoneStore(liveBase, index.chunkSeconds);
@@ -178,9 +269,12 @@ export class LiveStage {
       .then((r) => (r.ok ? r.json() : {}))
       .then((e) => (this.expressions = e))
       .catch(() => undefined);
-    this.renderer = new THREE.WebGLRenderer({ antialias: true });
+    // stencil: the game's toon materials use it (brows and eyes show through the fringe)
+    this.renderer = new THREE.WebGLRenderer({ antialias: true, stencil: true });
+    useLiveLighting();
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
+    this.bloomSupported = InspixBloom.supported(this.renderer);
     this.mirrorCamera.matrixAutoUpdate = false;
     this.mirrorCamera.matrixWorldAutoUpdate = false;
     container.appendChild(this.renderer.domElement);
@@ -188,20 +282,21 @@ export class LiveStage {
     this.controls = new OrbitControls(this.camera, this.renderer.domElement);
     this.controls.enableDamping = true;
     this.controls.target.set(0, 1.0, 0);
-    this.centre = [index.stageCentre[0], 0, index.stageCentre[2]];
 
     this.scene.background = new THREE.Color("#10131b");
+    // Scene lights for the plain look and costumes exported without their Unity materials; the
+    // game's toon materials take ChLight and the venue's ambient from memberToon.ts instead.
     this.scene.add(new THREE.HemisphereLight("#ffffff", "#2a2f3d", 1.4));
     const sun = new THREE.DirectionalLight("#ffffff", 1.6);
     sun.position.set(3, 8, 6);
     this.scene.add(sun);
-    const floor = new THREE.Mesh(new THREE.CircleGeometry(14, 64), new THREE.MeshBasicMaterial({ color: "#1b2030" }));
-    floor.rotation.x = -Math.PI / 2;
-    this.scene.add(floor);
-    const grid = new THREE.GridHelper(28, 28, "#3a4258", "#262c3c");
-    (grid.material as THREE.Material).transparent = true;
-    (grid.material as THREE.Material).opacity = 0.6;
-    this.scene.add(grid);
+    this.floor = new THREE.Mesh(new THREE.CircleGeometry(14, 64), new THREE.MeshBasicMaterial({ color: "#1b2030" }));
+    this.floor.rotation.x = -Math.PI / 2;
+    this.scene.add(this.floor);
+    this.grid = new THREE.GridHelper(28, 28, "#3a4258", "#262c3c");
+    (this.grid.material as THREE.Material).transparent = true;
+    (this.grid.material as THREE.Material).opacity = 0.6;
+    this.scene.add(this.grid);
 
     const g = new Uint8Array([90, 90, 90, 255, 255, 255, 255, 255]);
     this.gradient = new THREE.DataTexture(g, 2, 1, THREE.RGBAFormat);
@@ -218,8 +313,9 @@ export class LiveStage {
       skeleton.renderOrder = 1000; // after the ghosts, whose render order goes up with their count
       this.scene.add(skeleton);
       this.members.set(m.characterId, {
-        cid: m.characterId, name: m.name, costumes: m.costumes, offsets: m.offsets ?? [],
-        visibility: m.visibility ?? [], onStage: true, rigs: new Map(), ready: new Map(),
+        cid: m.characterId, name: m.name, scales: new Map(),
+        costumes: m.costumes.map((c) => ({ ...c, root: c.root ?? LEGACY_ROOT, rootRotation: c.rootRotation ?? [0, 0, 0, 1] })),
+        visibility: m.visibility ?? [], onStage: true, rigs: new Map(), ready: new Map(), failed: new Set(),
         active: null, skeleton, hips: new THREE.Vector3(), facing: new THREE.Vector3(0, 0, 1),
         visible: true, present: false, drawnAlpha: 0,
       });
@@ -231,6 +327,7 @@ export class LiveStage {
   dispose() {
     this.disposed = true;
     this.controls.dispose();
+    for (const b of this.bloomViews) b.dispose();
     this.renderer.dispose();
     this.renderer.domElement.remove();
   }
@@ -278,13 +375,25 @@ export class LiveStage {
       back.lookAt(target);
     }
     const views = this.layout();
+    const bloom = this.bloom && this.bloomSupported && !!this.venue?.visible;
+    // free the HDR targets (hundreds of MB at 4K) while unused, and the back view's without split
+    for (let i = bloom ? views.length : 0; i < this.bloomViews.length; i++) this.bloomViews[i]?.dispose();
+    this.bloomViews.length = bloom ? Math.min(this.bloomViews.length, views.length) : 0;
+    const draw = (cam: THREE.Camera, i: number, v: (typeof views)[number]) => {
+      if (!bloom) return this.renderer.render(this.scene, cam);
+      this.bloomViews[i] ??= new InspixBloom(InspixBloom.samples(this.renderer));
+      this.bloomViews[i].render(this.renderer, this.scene, cam, v.w, v.h);
+    };
     this.renderer.setScissorTest(this.split);
-    for (const v of views) {
+    for (const [i, v] of views.entries()) {
       this.renderer.setViewport(v.x, 0, v.w, v.h);
       this.renderer.setScissor(v.x, 0, v.w, v.h);
       this.prepareView(v.cam); // in unmirrored stage space: the mirror is applied below
+      // where the view lands in the target the scene is drawn into (the bloom source starts at 0)
+      this.dmxViewport.set(bloom ? 0 : v.x, 0, v.w, v.h);
       if (!v.mirror) {
-        this.renderer.render(this.scene, v.cam);
+        if (this.venue?.visible) this.dmxRender?.beforeRender(this.renderer, this.scene, v.cam, this.dmxViewport, i);
+        draw(v.cam, i, v);
         continue;
       }
       const mc = this.mirrorCamera;
@@ -296,9 +405,17 @@ export class LiveStage {
       v.cam.updateMatrixWorld();
       mc.matrixWorld.copy(MIRROR_X).multiply(v.cam.matrixWorld).multiply(MIRROR_X);
       mc.matrixWorldInverse.copy(mc.matrixWorld).invert();
+      // the toon shaders' light direction is a uniform, so mirror it with the scene
+      const light = toonGlobals._MainLightPosition.value as THREE.Vector4;
+      light.x = -light.x;
       this.scene.scale.x = -1;
-      this.renderer.render(this.scene, mc);
+      if (this.venue?.visible && this.dmxRender) {
+        this.scene.updateMatrixWorld(); // the decals' object space comes from the mirrored matrices
+        this.dmxRender.beforeRender(this.renderer, this.scene, mc, this.dmxViewport, i);
+      }
+      draw(mc, i, v);
       this.scene.scale.x = 1;
+      light.x = -light.x;
       this.scene.updateMatrixWorld(); // posing next frame reads world matrices
     }
     this.renderer.setScissorTest(false);
@@ -319,9 +436,12 @@ export class LiveStage {
     const d = (m: Member) => m.hips.distanceToSquared(cam.position);
     ghosts.sort((a, b) => d(b) - d(a));
     ghosts.forEach((m, i) => {
+      // all of her depth twins, then her colour in the game's queue order (outlines after their pass)
+      const k = GHOST_ORDER * (i + 1);
       for (const l of m.active!.looks) {
-        if (l.depth) l.depth.renderOrder = 1 + 2 * i;
-        l.mesh.renderOrder = 2 + 2 * i;
+        if (l.depth) l.depth.renderOrder = k;
+        l.mesh.renderOrder = k + 1 + l.order;
+        if (l.outline) l.outline.renderOrder = k + 1.5 + l.order;
       }
     });
   }
@@ -380,38 +500,47 @@ export class LiveStage {
     return new Set([...this.members.values()].filter((m) => m.onStage).map((m) => m.cid));
   }
 
-  private offsetAt(m: Member, t: number): { dx: number; dz: number } | null {
-    let o: { dx: number; dz: number } | null = null;
-    for (const e of m.offsets) if (t >= e.from - 0.5) o = e;
-    return o ?? m.offsets[0] ?? null;
+  /**
+   * Body position on the stage (Unity space) from a packet's. The game spawns each costume's
+   * avatar at a root carried in the stream (CharacterModelInitialData, in the index as
+   * root/rootRotation), never moves its anchor in these lives, and applies the packet with
+   * HumanPoseHandler.SetHumanPose (MotionController.UpdateHumanoidParameters), whose bodyPosition is
+   * relative to that root and normalized by the avatar's humanScale.
+   */
+  private stageRoot(c: Member["costumes"][number], pos: Vec3, humanScale: number, out: Vec3): Vec3 {
+    const p = qrot(c.rootRotation, [pos[0] * humanScale, pos[1] * humanScale, pos[2] * humanScale]);
+    for (let i = 0; i < 3; i++) out[i] = c.root[i] + p[i];
+    return out;
   }
 
-  /** Root position (game space) on the stage: the sample's capture-space pos moved to her formation slot. */
-  private stageRoot(m: Member, t: number, pos: Vec3, out: Vec3): Vec3 {
-    const off = this.offsetAt(m, t);
-    out[0] = off ? pos[0] + off.dx : pos[0] - this.centre[0];
-    out[1] = pos[1];
-    out[2] = off ? pos[2] + off.dz : pos[2] - this.centre[2];
-    return out;
+  /** Body rotation on the stage (Unity space): HumanPose.bodyRotation is relative to the root too. */
+  private stageRotation(c: Member["costumes"][number], rot: Quat): Quat {
+    return qmul(c.rootRotation, rot);
   }
 
   /**
    * Where member cid's hips are at time t (three.js world space, same placement as update), for
-   * looking ahead of the playhead. False while she's off stage or that motion chunk isn't loaded.
+   * looking ahead of the playhead. False while she's off stage, that motion chunk isn't loaded or
+   * her costume's avatar (with its humanScale) hasn't arrived.
    */
   positionAt(cid: number, t: number, out: THREE.Vector3): boolean {
     const m = this.members.get(cid);
-    if (!m || !this.visibleAt(m, t)) return false;
-    if (!this.store.samplePosition(cid, t, this.aheadPos)) return false;
-    const r = this.stageRoot(m, t, this.aheadPos, this.aheadRoot);
+    const c = m && this.visibleAt(m, t) ? this.costumeEntryAt(m, t) : null;
+    const humanScale = c ? m!.scales.get(c.costume) : undefined;
+    if (!c || humanScale === undefined || !this.store.samplePosition(cid, t, this.aheadPos)) return false;
+    const r = this.stageRoot(c, this.aheadPos, humanScale, this.aheadRoot);
     out.set(-r[0], r[1], r[2]); // toGltfT
     return true;
   }
 
+  private costumeEntryAt(m: Member, t: number): Member["costumes"][number] | null {
+    let c: Member["costumes"][number] | null = null;
+    for (const e of m.costumes) if (t >= e.from - 0.5) c = e;
+    return c ?? m.costumes[0] ?? null;
+  }
+
   private costumeAt(m: Member, t: number): string | null {
-    let c: string | null = null;
-    for (const e of m.costumes) if (t >= e.from - 0.5) c = e.costume;
-    return c ?? m.costumes[0]?.costume ?? null;
+    return this.costumeEntryAt(m, t)?.costume ?? null;
   }
 
   private loadRig(m: Member, costume: string): Promise<Rig | null> {
@@ -423,38 +552,72 @@ export class LiveStage {
           return r.json();
         });
         const solver = new HumanoidSolver(av);
-        let model: THREE.Object3D | null = null;
-        let looks: LookMesh[] = [];
-        try {
-          const gltf = await this.loader.loadAsync(`${dir}/${costume}.glb`);
-          model = gltf.scene;
-          looks = this.toonify(model, MEMBER_COLORS[m.cid] ?? "#ffffff");
-        } catch {
-          model = null; // no exported costume yet: skeleton only
+        m.scales.set(costume, av.scale);
+        // Publish a skeleton-capable rig as soon as the tiny avatar JSON arrives so on-stage
+        // performers appear immediately as skeletons while their multi-MB GLB streams in.
+        const rig: Rig = {
+          costume,
+          solver,
+          model: null,
+          loading: true,
+          nodes: av.nodes.map(() => null),
+          faceFollow: [],
+          face: null,
+          sub: { move: [], rotate: [] },
+          subRest: { move: [], rotate: [] },
+          looks: [],
+          lookKey: "",
+          slots: [],
+          trackSlots: new Map(),
+        };
+        m.ready.set(costume, rig);
+
+        const [gltf, fj] = await Promise.all([
+          this.loader.loadAsync(`${dir}/${costume}.glb`).catch(() => null),
+          fetch(`${this.assetBase}/face/${costume}_face.json`)
+            .then((r) => (r.ok ? (r.json() as Promise<FaceJson>) : null))
+            .catch(() => null),
+        ]);
+        if (this.disposed) {
+          rig.loading = false;
+          return rig;
         }
-        const nodes = av.nodes.map((n) => model?.getObjectByName(THREE.PropertyBinding.sanitizeNodeName(n.name)) ?? null);
-        if (model) reattachFace(model, av.nodes[av.hips].name);
-        const faceFollow = model ? faceFollowPairs(model, av.nodes[av.hips].name) : [];
-        let face: FaceRig | null = null;
-        if (model) {
+        const model = gltf?.scene ?? null;
+        if (gltf && model) {
+          const color = MEMBER_COLORS[m.cid] ?? "#ffffff";
+          // the game's toon shading when the export carries the Unity materials, else MeshToon
+          const game = hasUnityMaterials(model)
+            ? await prepareLiveCostume(model, (i) => gltf.parser.getDependency("texture", i) as Promise<THREE.Texture>)
+            : null;
+          if (this.disposed) {
+            rig.loading = false;
+            return rig;
+          }
+          const looks = game ? this.gameLooks(game, color) : this.toonify(model, color);
+          rig.slots = game?.slots ?? [];
+          reattachFace(model, av.nodes[av.hips].name);
+          const faceFollow = faceFollowPairs(model, av.nodes[av.hips].name);
           model.visible = false;
           this.scene.add(model);
-          const fj: FaceJson | null = await fetch(`${this.assetBase}/face/${costume}_face.json`)
-            .then((r) => (r.ok ? r.json() : null))
-            .catch(() => null);
-          if (fj) face = new FaceRig(fj, model);
+          const byName = (n: string) => model.getObjectByName(THREE.PropertyBinding.sanitizeNodeName(n)) ?? null;
+          const sub = { move: (av.subBones?.move ?? []).map(byName), rotate: (av.subBones?.rotate ?? []).map(byName) };
+          rig.nodes = av.nodes.map((n) => byName(n.name));
+          rig.faceFollow = faceFollow;
+          rig.face = fj ? new FaceRig(fj, model) : null;
+          rig.sub = sub;
+          rig.subRest = {
+            move: sub.move.map((n) => n?.position.clone() ?? null),
+            rotate: sub.rotate.map((n) => n?.quaternion.clone() ?? null),
+          };
+          rig.looks = looks;
+          rig.lookKey = "";
+          rig.model = model;
         }
-        const byName = (n: string) => model?.getObjectByName(THREE.PropertyBinding.sanitizeNodeName(n)) ?? null;
-        const sub = { move: (av.subBones?.move ?? []).map(byName), rotate: (av.subBones?.rotate ?? []).map(byName) };
-        const subRest = {
-          move: sub.move.map((n) => n?.position.clone() ?? null),
-          rotate: sub.rotate.map((n) => n?.quaternion.clone() ?? null),
-        };
-        const rig: Rig = { costume, solver, model, nodes, faceFollow, face, sub, subRest, looks, lookKey: "costume|1" };
-        m.ready.set(costume, rig);
+        rig.loading = false;
         return rig;
       })().catch((e) => {
         console.warn(`[live] ${m.name} ${costume}:`, e);
+        m.failed.add(costume);
         return null;
       });
       m.rigs.set(costume, p);
@@ -482,7 +645,9 @@ export class LiveStage {
       }
       const array = Array.isArray(mesh.material);
       const mats = array ? (mesh.material as THREE.Material[]) : [mesh.material as THREE.Material];
-      const look: LookMesh = { mesh, array, costume: [], plain: [], base: [], depth: null };
+      const look: LookMesh = {
+        mesh, array, costume: [], plain: [], base: [], depth: null, twinSrc: [], outline: null, order: 0, objectSpace: null,
+      };
       for (const mat of mats) {
         const src = mat as THREE.MeshStandardMaterial;
         const common = {
@@ -492,15 +657,7 @@ export class LiveStage {
         const unlit = UNLIT.test(mesh.name) || UNLIT.test(src.name);
         const m = unlit ? new THREE.MeshBasicMaterial(common) : new THREE.MeshToonMaterial({ ...common, gradientMap: this.gradient });
         m.name = src.name;
-        const plain = new THREE.MeshToonMaterial({ ...common, color: plainColor, gradientMap: this.gradient });
-        plain.name = `${src.name} (plain)`;
-        plain.onBeforeCompile = (sh) => {
-          sh.fragmentShader = sh.fragmentShader.replace(
-            "#include <map_fragment>",
-            "#ifdef USE_MAP\n\tdiffuseColor.a *= texture2D( map, vMapUv ).a;\n#endif",
-          );
-        };
-        plain.customProgramCacheKey = () => "live-plain-alpha";
+        const plain = this.plainMaterial(src, plainColor);
         if (/EyeHi|Highlight|Lens/i.test(src.name)) {
           m.blending = THREE.AdditiveBlending;
           m.depthWrite = false;
@@ -508,6 +665,7 @@ export class LiveStage {
         }
         look.costume.push(m);
         look.plain.push(plain);
+        look.twinSrc.push(m);
         look.base.push({ transparent: m.transparent, opacity: m.opacity });
       }
       mesh.material = array ? look.costume : look.costume[0];
@@ -518,6 +676,213 @@ export class LiveStage {
   }
 
   /**
+   * The plain-colour look of an exported material: the member's colour with toon shading, keeping
+   * only the texture's alpha so hair cards and lace stay cut out instead of turning into solid quads.
+   */
+  private plainMaterial(src: THREE.MeshStandardMaterial, color: THREE.Color): THREE.MeshToonMaterial {
+    const plain = new THREE.MeshToonMaterial({
+      map: src.map ?? null, transparent: src.transparent, opacity: src.opacity, alphaTest: src.alphaTest,
+      side: src.side, depthWrite: src.depthWrite, color, gradientMap: this.gradient,
+    });
+    plain.name = `${src.name} (plain)`;
+    plain.onBeforeCompile = (sh) => {
+      sh.fragmentShader = sh.fragmentShader.replace(
+        "#include <map_fragment>",
+        "#ifdef USE_MAP\n\tdiffuseColor.a *= texture2D( map, vMapUv ).a;\n#endif",
+      );
+    };
+    plain.customProgramCacheKey = () => "live-plain-alpha";
+    return plain;
+  }
+
+  /** Looks for a costume with the game's materials (memberToon.ts), plus the plain alternative. */
+  private gameLooks(game: GameCostume, memberColor: string): LookMesh[] {
+    const plainColor = new THREE.Color(memberColor).lerp(new THREE.Color("#ffffff"), 0.35);
+    const looks = game.meshes.map((g): LookMesh => {
+      const src = g.src as THREE.MeshStandardMaterial;
+      const plain = this.plainMaterial(src, plainColor);
+      plain.visible = !g.plainHidden;
+      return {
+        mesh: g.mesh, array: false, costume: [g.mesh.material as THREE.Material], plain: [plain],
+        // only the plain look reads base (setLook fades game materials by constant alpha)
+        base: [{ transparent: plain.transparent, opacity: plain.opacity }], depth: null, twinSrc: [src], outline: g.outline,
+        order: g.order, objectSpace: g.objectSpace,
+      };
+    });
+    for (const l of looks) l.depth = this.depthTwin(l);
+    return looks;
+  }
+
+  /**
+   * Show or hide the venue model (live/stage/<index.stage>.glb), downloading it on first show. It
+   * is exported in the same game space as the members, so it goes in at the origin.
+   */
+  setStage(show: boolean) {
+    this.showStage = show;
+    const id = this.index.stage;
+    if (show && id && !this.venueRequested) {
+      this.venueRequested = true;
+      this.loader
+        .loadAsync(`${this.assetBase}/stage/${id}.glb`)
+        .then(async (gltf) => {
+          await this.prepareVenue(gltf);
+          if (this.disposed) return;
+          this.venue = gltf.scene;
+          this.scene.add(gltf.scene);
+          void this.loadStageLighting();
+          void this.loadDmx(gltf.scene);
+        })
+        .catch((e) => console.warn(`[live] stage ${id}:`, e))
+        .finally(() => {
+          this.venueSettled = true;
+          this.applyStage();
+        });
+    }
+    this.applyStage();
+  }
+
+  /** The venue model is shown but still downloading. */
+  get stageLoading(): boolean {
+    return this.showStage && this.venueRequested && !this.venueSettled;
+  }
+
+  private applyStage() {
+    const shown = this.showStage && !!this.venue;
+    if (this.venue) this.venue.visible = shown;
+    this.floor.visible = !shown;
+    this.grid.visible = !shown;
+  }
+
+  /**
+   * Swap the venue's exported PBR materials (the Unity shader is in their extras) for unlit ones:
+   * the hall is lit by its baked lightmaps, not by the scene lights that shade the members. The
+   * game renders in gamma space, so colour factors are read as sRGB like the textures, and three's
+   * linear-space product then encodes back to the game's plain product.
+   */
+  private async prepareVenue(gltf: GLTF) {
+    const off = new THREE.MeshBasicMaterial({ visible: false });
+    const texture = (i: number) => gltf.parser.getDependency("texture", i) as Promise<THREE.Texture>;
+    // Reflection probes (export_live_stage.py): six face images each, reflected by the URP Lit variants
+    const parser = gltf.parser as unknown as {
+      loadImageSource(i: number, loader: THREE.Loader): Promise<THREE.Texture>;
+      textureLoader: THREE.Loader;
+    };
+    type ProbeJson = { name: string; intensity: number; faces: number[] };
+    const probes: ReflectionProbe[] = await Promise.all(
+      ((gltf.scene.userData.reflectionProbes ?? []) as ProbeJson[]).map(async (p) => {
+        const faces = await Promise.all(p.faces.map((i) => parser.loadImageSource(i, parser.textureLoader)));
+        const cube = new THREE.CubeTexture(faces.map((t) => t.image));
+        cube.colorSpace = THREE.NoColorSpace;
+        cube.needsUpdate = true;
+        return { name: p.name, intensity: p.intensity, cube };
+      }),
+    );
+    const convert = async (src: THREE.MeshStandardMaterial): Promise<THREE.Material> => {
+      src.dispose();
+      // Every additive material here is a light the show's cues drive (DMX beams and their floor
+      // decals, Densyoku string and flower lights, blinders, penlights). At rest they're dimmed to
+      // nothing, so the static stage leaves them out; the DMX fixtures' own meshes get their
+      // materials back from DmxRenderer (loadDmx).
+      if (src.userData.additive) return off;
+      // Venue exports with the full Unity material (export_live_stage.py): the game's lightbake
+      // shading, which the timelines' renderer tracks drive (stageLighting.ts).
+      if (isLightbake(src)) return createLightbakeMaterial(src, texture, probes);
+      const { r, g, b } = src.color;
+      const m = new THREE.MeshBasicMaterial({
+        name: src.name, map: src.map, color: new THREE.Color().setRGB(r, g, b, THREE.SRGBColorSpace),
+        transparent: src.transparent, opacity: src.opacity, alphaTest: src.alphaTest, side: src.side,
+        depthWrite: src.depthWrite,
+      });
+      // Unity alpha-tests the texture alone; the factor's alpha (0 on the flowers) would cut it all.
+      if (src.alphaTest > 0) m.opacity = 1;
+      const lightMap = src.userData.lightMap;
+      if (typeof lightMap === "number") {
+        // RS_LightBake_*: colour × _Default_LightMap on uv1, plus _A_Lightmap channels whose colours
+        // the light cues animate (left out). Three's basic material scales lightmaps by 1/π.
+        // A copy: the loader caches the texture, and another material could use it on uv0.
+        const tex = ((await gltf.parser.getDependency("texture", lightMap)) as THREE.Texture).clone();
+        tex.colorSpace = THREE.SRGBColorSpace;
+        tex.channel = 1;
+        m.lightMap = tex;
+        m.lightMapIntensity = Math.PI;
+      }
+      return m;
+    };
+    const converted = new Map<THREE.Material, Promise<THREE.Material>>();
+    const meshes: THREE.Mesh[] = [];
+    gltf.scene.traverse((o) => {
+      if ((o as THREE.Mesh).isMesh) meshes.push(o as THREE.Mesh);
+    });
+    await Promise.all(
+      meshes.map(async (mesh) => {
+        const srcs = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+        const mats = await Promise.all(
+          srcs.map(async (s) => {
+            if (!converted.has(s)) converted.set(s, convert(s as THREE.MeshStandardMaterial));
+            const m = await converted.get(s)!;
+            // one instance per renderer: the timelines set properties per renderer, like Unity's
+            // material instances
+            if (m === off) return m;
+            return m.userData.lightbake ? copyLightbakeMaterial(m as THREE.ShaderMaterial) : m.clone();
+          }),
+        );
+        mesh.material = Array.isArray(mesh.material) ? mats : mats[0];
+      }),
+    );
+    // Renderers the game starts disabled (DMX beams, effects) stay hidden.
+    gltf.scene.traverse((o) => {
+      if (o.userData.rendererEnabled === false) o.visible = false;
+    });
+    this.venuePaths = venuePaths(gltf);
+  }
+
+  /** Per-segment material lighting of the live (renderers.json), once the venue is in. */
+  private async loadStageLighting() {
+    const data: RenderersJson | null = await fetch(`${this.liveBase}/renderers.json`)
+      .then((r) => (r.ok ? r.json() : null))
+      .catch(() => null);
+    if (!data || this.disposed) return;
+    const paths = this.venuePaths;
+    this.lighting = new StageLighting(
+      data, this.index.timelines, (p) => paths.get(p) ?? [], this.liveBase,
+      (track, values) => this.applyAvatarTrack(track, values),
+    );
+  }
+
+  /** The members' CharacterLighting: an avatar track's values on the matching members' materials. */
+  private applyAvatarTrack(track: RendererTrack, values: AvatarValues) {
+    for (const cid of track.characters ?? []) {
+      const rig = this.members.get(cid)?.active;
+      if (!rig?.slots.length) continue;
+      let slots = rig.trackSlots.get(track);
+      if (!slots) rig.trackSlots.set(track, (slots = trackSlots(track, rig.slots)));
+      this.avatarWriter.apply(track, values, slots);
+    }
+  }
+
+  /**
+   * The venue's moving lights (dmx.json, scripts/export_live_dmx.py): the cues the timelines play on
+   * the fixtures (dmx.ts), drawn as beam cones, floor pools and string lights on the venue's own
+   * nodes (dmxRender.ts). Absent for lives exported before it.
+   */
+  private async loadDmx(venue: THREE.Object3D) {
+    const data: DmxJson | null = await fetch(`${this.liveBase}/dmx.json`)
+      .then((r) => (r.ok ? r.json() : null))
+      .catch(() => null);
+    if (!data || this.disposed) return;
+    const load = (path: string): Promise<DmxTimelineJson | null> =>
+      fetch(`${this.liveBase}/${path}`).then((r) => (r.ok ? r.json() : null));
+    this.dmx = new DmxEngine(data, this.index.timelines, load);
+    this.dmxRender = new DmxRenderer(this.dmx, venue, this.liveBase);
+    for (const cam of [this.camera, this.backCamera, this.mirrorCamera]) cam.layers.enable(DMX_LAYER);
+  }
+
+  /** The DMX engine and renderer, for debugging in devtools (window.__liveStage.lights). */
+  get lights() {
+    return this.dmx ? { engine: this.dmx, renderer: this.dmxRender } : null;
+  }
+
+  /**
    * A depth-only copy of a mesh for ghosting. Drawn just before the ghost's colour, it leaves only
    * her nearest surface able to pass the depth test (colour uses LessEqual), so she reads as one
    * translucent silhouette instead of showing eyes through hair and body through costume. Shares the
@@ -525,12 +890,12 @@ export class LiveStage {
    */
   private depthTwin(l: LookMesh): THREE.Mesh {
     const src = l.mesh;
-    const mats = l.costume.map((m, i) => {
+    const mats = l.twinSrc.map((m) => {
       const c = m as THREE.MeshBasicMaterial;
       const d = new THREE.MeshBasicMaterial({
         map: c.map, side: c.side, transparent: true, colorWrite: false, depthWrite: true,
         // blended textures (lace, soft hair tips) only hide what's behind where they're mostly opaque
-        alphaTest: Math.max(c.alphaTest, l.base[i].transparent ? 0.5 : 0),
+        alphaTest: Math.max(c.alphaTest, c.transparent ? 0.5 : 0),
         // a hair further back, so the same surface's colour never loses the depth test to it
         polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1,
       });
@@ -567,21 +932,74 @@ export class LiveStage {
     const ghost = alpha < 0.999;
     for (const l of rig.looks) {
       const mats = plain ? l.plain : l.costume;
+      const game = !plain && l.objectSpace !== null;
       mats.forEach((mat, i) => {
+        if (game) {
+          setGhostAlpha(mat, alpha); // the game's passes keep their output; blend by constant alpha
+          return;
+        }
         const b = l.base[i];
         if (mat.transparent !== (b.transparent || ghost)) mat.needsUpdate = true;
         mat.transparent = b.transparent || ghost;
         mat.opacity = b.opacity * alpha;
       });
       l.mesh.material = l.array ? mats : mats[0];
+      // the game pass reads its object space per draw; MeshToon has no such uniforms
+      if (l.objectSpace) l.mesh.onBeforeRender = plain ? () => {} : l.objectSpace;
+      if (l.outline) {
+        const om = l.outline.material as THREE.Material;
+        // a blended outline (brows) can't be faded by a constant alpha too, so it sits out ghosting
+        l.outline.visible = !plain && (!ghost || isOpaquePass(om));
+        setGhostAlpha(om, alpha);
+      }
       if (l.depth) l.depth.visible = ghost;
-      if (!ghost) l.mesh.renderOrder = 0; // ghosts are ordered per view in prepareView
+      if (!ghost) {
+        // ghosts are ordered per view in prepareView
+        l.mesh.renderOrder = l.order;
+        if (l.outline) l.outline.renderOrder = l.order + 0.5;
+      }
     }
   }
 
-  /** Preload every costume a member wears (cheap: a handful of GLBs). */
-  preload() {
-    for (const m of this.members.values()) for (const c of m.costumes) this.loadRig(m, c.costume);
+  /** Earliest time >= t when member m is on stage (t itself if she is; Infinity if never again). */
+  private nextOnStage(m: Member, t: number): number {
+    if (this.visibleAt(m, t)) return t;
+    for (const v of m.visibility) if (v.visible && v.t >= t) return v.t;
+    return Infinity;
+  }
+
+  /**
+   * Preload costumes in priority order: first the active costumes of members on stage at `t0`,
+   * then remaining costumes two at a time in the background so initial motion/model fetches aren't
+   * starved by off-stage members or encore outfits.
+   */
+  preload(t0 = 0) {
+    const first: Promise<Rig | null>[] = [];
+    const later: { m: Member; costume: string; sortKey: number }[] = [];
+    for (const m of this.members.values()) {
+      const active = this.costumeAt(m, t0);
+      const staged = this.visibleAt(m, t0);
+      const nextOnStage = this.nextOnStage(m, t0);
+      for (const c of m.costumes) {
+        if (staged && c.costume === active) {
+          first.push(this.loadRig(m, c.costume));
+        } else {
+          const dist = c.costume === active ? nextOnStage : Math.max(nextOnStage, c.from);
+          later.push({ m, costume: c.costume, sortKey: dist });
+        }
+      }
+    }
+    later.sort((a, b) => a.sortKey - b.sortKey);
+    void Promise.all(first).then(async () => {
+      let idx = 0;
+      const worker = async () => {
+        while (!this.disposed && idx < later.length) {
+          const item = later[idx++];
+          await this.loadRig(item.m, item.costume);
+        }
+      };
+      await Promise.all([worker(), worker()]);
+    });
   }
 
   /** Is member m between the camera at `cam` and the fan-cam target (within ~0.45 m of the sight line)? */
@@ -611,10 +1029,24 @@ export class LiveStage {
       for (const c of m.costumes) {
         total++;
         const r = m.ready.get(c.costume);
-        if (r) r.model ? loaded++ : missing++;
+        if (r && !r.loading) r.model ? loaded++ : missing++;
+        else if (m.failed.has(c.costume)) missing++;
       }
     }
     return { loaded, total, missing };
+  }
+
+  /** Names of visible on-stage members at time `t` whose 3D costume GLB is still loading. */
+  pendingStageModels(t: number): string[] {
+    const out: string[] = [];
+    for (const m of this.members.values()) {
+      if (!m.visible || !this.visibleAt(m, t)) continue;
+      const costume = this.costumeAt(m, t);
+      if (!costume || m.failed.has(costume)) continue;
+      const r = m.ready.get(costume);
+      if (!r || r.loading) out.push(m.name);
+    }
+    return out;
   }
 
   private applyPose(rig: Rig, pose: Pose) {
@@ -702,12 +1134,14 @@ export class LiveStage {
     if (this.subBones) this.subs.prefetch(t);
     for (const m of this.members.values()) {
       m.drawnAlpha = 0;
-      const costume = this.costumeAt(m, t);
-      if (!costume) continue;
-      this.loadRig(m, costume);
+      const entry = this.costumeEntryAt(m, t);
+      if (!entry) continue;
+      const costume = entry.costume;
+      m.onStage = this.visibleAt(m, t);
+      // Also start members entering soon, so they don't pop in as skeletons.
+      if (this.nextOnStage(m, t) < t + 15) this.loadRig(m, costume);
       const rig = m.ready.get(costume) ?? null;
       for (const r of m.ready.values()) if (r !== rig && r.model) r.model.visible = false;
-      m.onStage = this.visibleAt(m, t);
       const s = m.onStage ? this.store.sample(m.cid, t, this.muscles) : null;
       m.present = !!s;
       if (!rig || !s) {
@@ -715,11 +1149,12 @@ export class LiveStage {
         m.skeleton.visible = false;
         continue;
       }
-      const rootT = this.stageRoot(m, t, s.pos, [0, 0, 0]);
-      const pose = rig.solver.solve(s.muscles, rootT, s.rot);
+      const rootT = this.stageRoot(entry, s.pos, m.scales.get(costume) ?? 1, [0, 0, 0]);
+      const rootQ = this.stageRotation(entry, s.rot);
+      const pose = rig.solver.solve(s.muscles, rootT, rootQ);
       const hipsWorld = toGltfT(rootT);
       m.hips.set(hipsWorld[0], hipsWorld[1], hipsWorld[2]);
-      const rq = toGltfQ(s.rot);
+      const rq = toGltfQ(rootQ);
       const fwd = new THREE.Vector3(0, 0, 1).applyQuaternion(new THREE.Quaternion(rq[0], rq[1], rq[2], rq[3])).setY(0);
       if (fwd.lengthSq() > 1e-6) m.facing.copy(fwd.normalize());
       if (rig.model) {
@@ -749,6 +1184,14 @@ export class LiveStage {
       }
       this.drawSkeleton(m, rig, pose, m.visible && (this.showSkeleton || !rig.model));
       m.active = rig;
+    }
+    // The timelines' material lighting, venue and members (after the loop: avatar tracks write to
+    // each member's active rig). Without the venue the members keep their own material values.
+    this.avatarWriter.reset();
+    if (this.venue?.visible) {
+      this.lighting?.update(t);
+      this.dmx?.update(t);
+      this.dmxRender?.update(t);
     }
     const now = performance.now();
     const dt = Math.min(0.1, (now - this.lastFrame) / 1000);
