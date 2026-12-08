@@ -97,23 +97,30 @@ def main() -> None:
     pairs = []
     probes = ([float(x) for x in a.probes.split(",")] if a.probes
               else [float(t) for t in range(300, 10 * len(segments) - 150, 600)])
-    for probe in probes:
+    def measure(probe: float, search: float) -> tuple[float, float]:
         lo, hi = probe - a.window / 2, probe + a.window / 2
         segs = [s for s in segments if lo - 10 <= 10 * (int(s.stem.rsplit("_", 1)[1]) - 1) <= hi + 10]
         t0, mrs = broadcaster_audio(segs or segments, lo, hi)
-        vid_t0 = t0 - a.search
+        vid_t0 = t0 - search
         em = envelope(mrs)
-        ev = envelope(video_audio(a.audio, vid_t0, len(mrs) / RATE + 2 * a.search))
+        ev = envelope(video_audio(a.audio, vid_t0, len(mrs) / RATE + 2 * search))
         n = 1 << int(np.ceil(np.log2(len(em) + len(ev))))
         c = np.fft.irfft(np.fft.rfft(ev, n) * np.conj(np.fft.rfft(em, n)), n)
         lag = int(np.argmax(c))
         lag = lag if lag < n // 2 else lag - n
-        peak = c.max() / len(em)
-        offset = max(0.0, vid_t0) + lag * HOP / RATE - t0
-        ok = peak >= 0.5
-        print(f"timeline {probe:7.1f} s: video - timeline = {offset:+.3f} s (peak {peak:.2f}){'' if ok else '  dropped'}")
-        if ok:
-            pairs.append((probe, offset))
+        return max(0.0, vid_t0) + lag * HOP / RATE - t0, c.max() / len(em)
+
+    # Some archive videos are cut minutes after the recording starts (AUTUMN LINKED CARNIVAL: 539 s),
+    # so if nothing matches within --search, look again over 15 minutes.
+    for search in (a.search, 900.0):
+        for probe in probes:
+            offset, peak = measure(probe, search)
+            ok = peak >= 0.5
+            print(f"timeline {probe:7.1f} s: video - timeline = {offset:+.3f} s (peak {peak:.2f}){'' if ok else '  dropped'}")
+            if ok:
+                pairs.append((probe, offset))
+        if pairs:
+            break
     print("--sync " + ",".join(f"{t:g}:{o:.3f}" for t, o in pairs))
 
 

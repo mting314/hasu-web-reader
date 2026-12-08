@@ -264,6 +264,7 @@ def main() -> None:
     visibility: dict[int, set] = {}
     items: dict = {"open": {}, "all": []}
     timelines = []
+    pre_video: dict[int, tuple[float, bool]] = {}  # last visibility change before the video starts
     last_t = 0.0
 
     def spawn(uid: int, name: str, params: bytes, t: float, live: bool) -> None:
@@ -315,6 +316,11 @@ def main() -> None:
                     continue
                 t = clock.at(t_ms, sent)
                 v = vals[0]
+                if t < -1.0:  # recorded before the archive video starts: keep only who is on stage
+                    if name == "UpdateAvatarVisibility" and prefab == "VisibleCommunicator":
+                        if t >= pre_video.get(cid, (-1e9, None))[0]:
+                            pre_video[cid] = (t, bool(v))
+                    continue
                 if name == "ReceiveMotion" and prefab == "MotionCommunicator" and len(v) == MOTION_BYTES:
                     if (cid, t_ms) in seen:
                         continue
@@ -336,6 +342,8 @@ def main() -> None:
         if i % 50 == 0:
             print(f"  segment {i}/{len(segments)} (video t = {last_t:.0f}s)", flush=True)
 
+    for cid, (_, vis) in pre_video.items():
+        visibility.setdefault(cid, set()).add((0.0, vis))
     (a.out_dir / "motion").mkdir(parents=True, exist_ok=True)
     (a.out_dir / "sub").mkdir(parents=True, exist_ok=True)
     chunks, total, frames = [], 0, {}
