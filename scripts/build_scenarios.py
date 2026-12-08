@@ -32,6 +32,7 @@ STORY_DIR = ROOT_DIR / "data-inspect" / "story_main_txt"
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import idolst_en  # noqa: E402
+import riimuda_en  # noqa: E402
 import jp_lexer  # noqa: E402
 
 JMDICT_RELEASE_URL = (
@@ -1316,6 +1317,16 @@ def compile_script(
         if len(idolst_map) < len(turns):
             print(f"  [WARN] {script_id}: Idol Story has {len(idolst['rows'])} rows for {len(turns)} lines; "
                   f"{len(turns) - len(idolst_map)} line(s) left without its translation")
+    # Riimuda's transcripts (103 Ep9 to the end of the 105th term), cut into parts by
+    # scripts/riimuda_en.py and aligned the same way
+    riimuda = riimuda_en.load_riimuda(script_id)
+    if riimuda:
+        riimuda_map = idolst_en.align_idolst_turns(turns, riimuda["rows"])
+        for i, row in riimuda_map.items():
+            turns[i]["translations"]["en_riimuda"] = row
+        if len(riimuda_map) < len(turns):
+            print(f"  [WARN] {script_id}: Riimuda has {len(riimuda['rows'])} rows for {len(turns)} lines; "
+                  f"{len(turns) - len(riimuda_map)} line(s) left without its translation")
 
     hasuko_en_url = f"https://hasu-ko.vercel.app/en/story/{hasuko_id}"
     hasuko_ko_url = f"https://hasu-ko.vercel.app/story/{hasuko_id}"
@@ -1350,6 +1361,17 @@ def compile_script(
             "homepage": idolst["homepage"],
             "note": idolst["note"],
             "credits": idolst["credits"],
+        })
+    if riimuda:
+        translation_sources.append({
+            "id": "en_riimuda",
+            "lang": "en",
+            "label": "English (Riimuda)",
+            "attribution": riimuda["attribution"],
+            "url": riimuda["url"],
+            "homepage": riimuda["homepage"],
+            "note": riimuda["note"],
+            "credits": riimuda["credits"],
         })
     if ko_hasuko:
         translation_sources.append({
