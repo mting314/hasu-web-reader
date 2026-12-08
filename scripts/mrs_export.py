@@ -204,7 +204,7 @@ def missing_spans(mrs_dir: Path, clock: Clock, motion: dict) -> list[list[float]
 
 
 TALK_TIMELINES = {31016, 31036, 31049}  # 3d_timeline_00<family><NNN>: openings, MCs, interludes
-NOT_SONGS = re.compile(r"^(MC\d*|幕間|Fes×LIVE AFTER.*|.*振り返り.*)$")
+NOT_SONGS = re.compile(r"^(MC\d*|幕間|OPENING|ENDING|本編開始|結果発表|Fes×LIVE AFTER.*|.*振り返り.*)$")
 
 
 def label_setlist(index: dict, details: dict) -> None:
@@ -218,6 +218,11 @@ def label_setlist(index: dict, details: dict) -> None:
         family = int(t["timeline"][-10:]) // 1000 % 100000
         t["label"] = label
         t["kind"] = "talk" if family in TALK_TIMELINES or NOT_SONGS.match(label) or not before else "song"
+    # A song can start several stage timelines in a row (the 決勝大会 lives: one per unit or camera
+    # set); keep the first, so the setlist lists it once and the song runs until the next part.
+    index["timelines"] = [t for i, t in enumerate(index["timelines"])
+                          if i == 0 or (t["label"], t["kind"]) != (index["timelines"][i - 1]["label"],
+                                                                   index["timelines"][i - 1]["kind"])]
     if details.get("live_location_id"):
         index["stage"] = f"3d_stage_{details['live_location_id']}"
 
