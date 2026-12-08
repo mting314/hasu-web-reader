@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
-  Bone, BookmarkPlus, Circle, Crosshair, Eye, EyeOff, FlipHorizontal2, Pause, Play, Repeat, Square, StepBack, StepForward, Video,
-  Volume2, VolumeX, X,
+  Bone, BookmarkPlus, Circle, Crosshair, Eye, EyeOff, FlipHorizontal2, LayoutGrid, Pause, Play, Repeat, Square, StepBack, StepForward,
+  Video, Volume2, VolumeX, X,
 } from "lucide-react";
 import { ChunkStore, type LiveIndex } from "./motion";
 import { LiveStage, MEMBER_COLORS, type CameraPreset } from "./LiveStage";
@@ -12,6 +12,7 @@ import { MoveArrows, cueMemberFor, leadFor } from "./moves";
 import { MoveCue, MoveTicks, useMoves } from "./MoveCues";
 import { assetUrl } from "../remoteAssets";
 import { ClipRecorder, downloadBlob, recordingSupported } from "./recorder";
+import LiveBrowser from "./LiveBrowser";
 
 /**
  * Fes×LIVE 3D choreo viewer: the decoded live motion of every member on a free-camera stage,
@@ -22,7 +23,8 @@ import { ClipRecorder, downloadBlob, recordingSupported } from "./recorder";
  * Data (see scripts/alst_export.py, export_live_avatar.py, export_live_costume.py):
  *   /assets/live/<live>/index.json, motion/chunk_NNNN.bin, audio.m4a
  *   /assets/live/costume/<id>/<id>.glb, <id>_avatar.json
- * URL: live.html?live=fes-20260330&song=aishii_2603  (or &t=<seconds>)
+ * URL: live.html?live=fes-20260330&song=aishii_2603  (or &t=<seconds>); live.html alone is the
+ * Fes×LIVE browser (LiveBrowser.tsx), which the header's Archive button also opens over a live.
  */
 
 const ASSET_BASE = assetUrl("/assets/live");
@@ -130,9 +132,11 @@ const DEFAULTS: Settings = {
   ...QUALITY.game.detail,
 };
 
-export default function LiveViewer() {
+export default function LiveViewer({ liveId }: { liveId: string }) {
   const params = useMemo(() => new URLSearchParams(window.location.search), []);
-  const liveId = params.get("live") ?? "fes-20260330";
+  const [browserOpen, setBrowserOpen] = useState(false);
+  const browserOpenRef = useRef(false);
+  browserOpenRef.current = browserOpen;
   const storageKey = `live-viewer:${liveId}`;
 
   const containerRef = useRef<HTMLDivElement>(null);
@@ -266,7 +270,8 @@ export default function LiveViewer() {
     const tick = (now: number) => {
       const clock = clockRef.current;
       const stage = stageRef.current;
-      if (clock && stage) {
+      // nothing to draw under the Fes×LIVE browser (it covers the stage); the clock is paused
+      if (clock && stage && !browserOpenRef.current) {
         clock.sync();
         const r = recRef.current;
         let clipEnded = false;
@@ -598,6 +603,7 @@ export default function LiveViewer() {
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      if (browserOpenRef.current) return; // the Fes×LIVE browser has the keyboard
       const el = e.target as HTMLElement | null;
       if (el && (el.tagName === "INPUT" || el.tagName === "TEXTAREA" || el.tagName === "SELECT")) return;
       if (e.metaKey || e.ctrlKey || e.altKey) return;
@@ -650,13 +656,32 @@ export default function LiveViewer() {
   const currentSong = songs.find((s) => time >= s.start && time < s.end);
 
   if (error) {
-    return <div className="p-6 text-red-300">Couldn't load the live: {error}</div>;
+    return (
+      <div className="p-6 text-red-300">
+        Couldn't load the live: {error}{" "}
+        <a href="?" className="text-amber-300 underline hover:text-amber-200">Browse the Fes×LIVE archive</a>
+      </div>
+    );
   }
 
   return (
     <div className="flex h-screen flex-col">
       <header className="flex items-center gap-3 border-b border-slate-800 px-4 py-2 text-sm">
         <span className="font-semibold text-amber-300">Fes×LIVE Choreo Viewer</span>
+        <button
+          onClick={() => {
+            // the browser covers the stage: stop the live (and any recording) while choosing
+            if (recRef.current) void stopRecordingRef.current();
+            clockRef.current?.pause();
+            resumeAtRef.current = null;
+            setPlaying(false);
+            setBrowserOpen(true);
+          }}
+          className="flex shrink-0 items-center gap-1 rounded bg-slate-800 px-2 py-0.5 text-xs text-slate-200 hover:bg-slate-700"
+          title="Choose another live (the game's archive list)"
+        >
+          <LayoutGrid size={12} /> Archive
+        </button>
         <span className="truncate text-slate-400">{index?.title ?? "Loading…"}</span>
         {currentSong && (
           <span className="rounded bg-amber-500/15 px-2 py-0.5 text-amber-200">
@@ -1099,6 +1124,8 @@ export default function LiveViewer() {
           </div>
         </div>
       </footer>
+
+      <LiveBrowser open={browserOpen} currentLiveId={liveId} onClose={() => setBrowserOpen(false)} />
 
       <audio
         ref={audioRef}
