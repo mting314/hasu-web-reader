@@ -2749,6 +2749,15 @@
       "totalDurationSec": 270.0,
       "translationSources": [
         {
+          "id": "en_hasuko",
+          "lang": "en",
+          "label": "English (Hasu-KO)",
+          "attribution": "Hasunosora Activity Record Translation (Hasu-KO)",
+          "url": "https://hasu-ko.vercel.app/en/story/10300391",
+          "homepage": "https://hasu-ko.vercel.app/en/",
+          "note": "Unofficial English fan translation of the Link! Like! Love Live! activity records."
+        },
+        {
           "id": "en_idolst",
           "lang": "en",
           "label": "English (Idol Story)",
@@ -2798,6 +2807,15 @@
               ]
             }
           ]
+        },
+        {
+          "id": "ko_hasuko",
+          "lang": "ko",
+          "label": "한국어 (Hasu-KO)",
+          "attribution": "하스노소라 활동기록 번역 (Hasu-KO)",
+          "url": "https://hasu-ko.vercel.app/story/10300391",
+          "homepage": "https://hasu-ko.vercel.app/",
+          "note": "Link! Like! 러브라이브! 활동기록 비공식 한국어 번역 (unofficial Korean fan translation)."
         }
       ],
       "assetCounts": {
@@ -5085,6 +5103,15 @@
       "totalDurationSec": 346.8,
       "translationSources": [
         {
+          "id": "en_hasuko",
+          "lang": "en",
+          "label": "English (Hasu-KO)",
+          "attribution": "Hasunosora Activity Record Translation (Hasu-KO)",
+          "url": "https://hasu-ko.vercel.app/en/story/10300691",
+          "homepage": "https://hasu-ko.vercel.app/en/",
+          "note": "Unofficial English fan translation of the Link! Like! Love Live! activity records."
+        },
+        {
           "id": "en_idolst",
           "lang": "en",
           "label": "English (Idol Story)",
@@ -5134,6 +5161,15 @@
               ]
             }
           ]
+        },
+        {
+          "id": "ko_hasuko",
+          "lang": "ko",
+          "label": "한국어 (Hasu-KO)",
+          "attribution": "하스노소라 활동기록 번역 (Hasu-KO)",
+          "url": "https://hasu-ko.vercel.app/story/10300691",
+          "homepage": "https://hasu-ko.vercel.app/",
+          "note": "Link! Like! 러브라이브! 활동기록 비공식 한국어 번역 (unofficial Korean fan translation)."
         }
       ],
       "assetCounts": {
@@ -35114,12 +35150,12 @@
       "assetCounts": {
         "characters": 3,
         "backgrounds": 3,
-        "props": 3,
+        "props": 4,
         "motions": 79,
         "bgm": 2,
         "se": 3,
         "voices": 89,
-        "total": 182
+        "total": 183
       },
       "castCharacters": [
         {
@@ -52796,7 +52832,26 @@
       "descriptionEn": "At last, the fourth spring of cherry blossoms arrives. With the Bloom Garden Party just around the corner, the graduates of the 102nd class have returned to Hasunosora. The curtain rises on their greatest, and final, stage--",
       "totalTurns": 17,
       "totalDurationSec": 96.1,
-      "translationSources": [],
+      "translationSources": [
+        {
+          "id": "en_hasuko",
+          "lang": "en",
+          "label": "English (Hasu-KO)",
+          "attribution": "Hasunosora Activity Record Translation (Hasu-KO)",
+          "url": "https://hasu-ko.vercel.app/en/story/10501291",
+          "homepage": "https://hasu-ko.vercel.app/en/",
+          "note": "Unofficial English fan translation of the Link! Like! Love Live! activity records."
+        },
+        {
+          "id": "ko_hasuko",
+          "lang": "ko",
+          "label": "한국어 (Hasu-KO)",
+          "attribution": "하스노소라 활동기록 번역 (Hasu-KO)",
+          "url": "https://hasu-ko.vercel.app/story/10501291",
+          "homepage": "https://hasu-ko.vercel.app/",
+          "note": "Link! Like! 러브라이브! 활동기록 비공식 한국어 번역 (unofficial Korean fan translation)."
+        }
+      ],
       "assetCounts": {
         "characters": 2,
         "backgrounds": 3,

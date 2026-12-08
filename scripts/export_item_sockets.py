@@ -29,7 +29,7 @@ import unity_assets as UA  # noqa: E402
 ROOT = Path(__file__).resolve().parent.parent
 DEFAULT_INDEX = ROOT / ".inspect-tmp" / "ios_index.jsonl"
 DEFAULT_OUT = ROOT / "data_cache" / "item_sockets.json"
-STORY_DIR = ROOT / "data-inspect" / "story_main_txt"  # scripts/extract_story_scripts.py
+STORY_DIR = ROOT / "data-inspect" / "story_main_txt"  # unzipped story_main_txt.zip
 
 
 def vec(d: dict) -> list[float]:
@@ -53,7 +53,7 @@ def main() -> None:
     index = UA.BundleIndex(args.index)
     out: dict[str, dict] = {}
     for name in sorted(names):
-        if name not in index.by_container:
+        if index.record(name) is None:
             print(f"  [missing] {name}")
             continue
         env, bundle = index.load_closure(name)

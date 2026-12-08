@@ -31,7 +31,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import unity_assets as UA  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
-STORY_DIR = ROOT / "data-inspect" / "story_main_txt"  # scripts/extract_story_scripts.py
+STORY_DIR = ROOT / "data-inspect" / "story_main_txt"  # unzipped story_main_txt.zip
 DEFAULT_INDEX = ROOT / ".inspect-tmp" / "ios_index.jsonl"
 DEFAULT_OUT = ROOT / "public" / "assets" / "3d" / "motions"
 CLIP_ORDER = ("@i", "@a", "@l", "@o")

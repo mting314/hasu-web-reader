@@ -33,7 +33,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import export_bgm as BGM  # noqa: E402  (bank lookup and the vgmstream driver)
 
 ROOT = Path(__file__).resolve().parent.parent
-STORY_DIR = ROOT / "data-inspect" / "story_main_txt"  # scripts/extract_story_scripts.py
+STORY_DIR = ROOT / "data-inspect" / "story_main_txt"  # unzipped story_main_txt.zip
 VOICE_DIR = ROOT / "public" / "assets" / "story" / "voice"
 SE_DIR = ROOT / "public" / "assets" / "sound" / "effects"
 SE_DURATIONS = ROOT / "data_cache" / "se_durations.json"
