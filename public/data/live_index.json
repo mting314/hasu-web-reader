@@ -401,7 +401,12 @@
    ],
    "recording": "mrs",
    "stage": 26,
-   "venue": "八重咲ステージ"
+   "venue": "八重咲ステージ",
+   "viewer": {
+    "id": "fes-20250330",
+    "songs": 7,
+    "members": 9
+   }
   },
   {
    "archiveId": "8bd2ec46-5b88-4f15-b670-92e06d526db2",
