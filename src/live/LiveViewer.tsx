@@ -37,7 +37,6 @@ type Settings = {
   volume: number; muted: boolean;
   /** Opacity of everyone but the followed member. */
   othersOpacity: number;
-  plain: boolean;
   /** Fan cam stays in front of the member rather than on the audience side. */
   fanFacing: boolean;
   /** Seconds of pause before each loop repeat. */
@@ -61,7 +60,7 @@ type Detail = {
   /** The venue's moving lights: everything, cones and string lights only (no floor pools), or off. */
   lights: "full" | "beams" | "off";
   bloom: boolean;
-  /** Face animation for everyone, only near the camera, or nobody. */
+  /** Face animation for everyone, only for faces big enough on screen to read, or nobody. */
   faces: "all" | "near" | "off";
   /** Skirt, hair and accessory helper bones from the stream. */
   secondary: boolean;
@@ -80,7 +79,7 @@ const QUALITY: Record<Quality, { label: string; title: string; detail: Detail }>
   },
   balanced: {
     label: "Balanced",
-    title: "Moving lights without their floor pools, faces only near the camera",
+    title: "Moving lights without their floor pools; faces too small on screen to read stay still",
     detail: { lights: "beams", bloom: true, faces: "near", secondary: true, resolution: 1, fpsCap: 0, plain: false },
   },
   light: {
@@ -98,6 +97,10 @@ const DETAIL_KEYS = Object.keys(QUALITY.game.detail) as (keyof Detail)[];
 /** The preset whose values the settings match, or null (custom). */
 const qualityOf = (s: Detail): Quality | null =>
   (Object.keys(QUALITY) as Quality[]).find((q) => DETAIL_KEYS.every((k) => QUALITY[q].detail[k] === s[k])) ?? null;
+
+/** Detail settings describe the device, not the live, so they're kept for every live under one key. */
+const DETAIL_STORAGE_KEY = "live-viewer:quality";
+const pick = (s: Detail): Detail => Object.fromEntries(DETAIL_KEYS.map((k) => [k, s[k]])) as Detail;
 
 const DEFAULTS: Settings = {
   rate: 1, mirror: false, offsetMs: 0, hidden: [], skeleton: false, volume: 1, muted: false,
@@ -136,7 +139,9 @@ export default function LiveViewer() {
   const [camera, setCameraState] = useState<CameraPreset>("front");
   const [settings, setSettings] = useState<Settings>(() => {
     try {
-      return { ...DEFAULTS, ...JSON.parse(localStorage.getItem(storageKey) ?? "{}") };
+      const live = JSON.parse(localStorage.getItem(storageKey) ?? "{}");
+      const device = JSON.parse(localStorage.getItem(DETAIL_STORAGE_KEY) ?? "{}");
+      return { ...DEFAULTS, ...live, ...device };
     } catch {
       return DEFAULTS;
     }
@@ -149,7 +154,10 @@ export default function LiveViewer() {
   const resumeAtRef = useRef<number | null>(null);
   const [gapLeft, setGapLeft] = useState<number | null>(null);
   const update = useCallback((p: Partial<Settings>) => setSettings((s) => ({ ...s, ...p })), []);
-  useEffect(() => localStorage.setItem(storageKey, JSON.stringify(settings)), [storageKey, settings]);
+  useEffect(() => {
+    localStorage.setItem(storageKey, JSON.stringify(settings));
+    localStorage.setItem(DETAIL_STORAGE_KEY, JSON.stringify(pick(settings)));
+  }, [storageKey, settings]);
 
   const base = `${ASSET_BASE}/${liveId}`;
   const duration = index?.duration ?? 0;
@@ -245,9 +253,11 @@ export default function LiveViewer() {
           clock.play();
         }
         const t = clock.time + offsetMs / 1000;
-        // the frame cap skips drawing, not the clock or the loop logic above (1 ms of slack for jitter)
-        if (!fpsCap || now - lastDraw >= 1000 / fpsCap - 1) {
-          lastDraw = now;
+        // the frame cap skips drawing, not the clock or the loop logic above; the schedule advances by
+        // whole intervals so a 60 fps cap on a 75 or 144 Hz display averages 60, not every other frame
+        const interval = fpsCap ? 1000 / fpsCap : 0;
+        if (!fpsCap || now - lastDraw >= interval - 1) {
+          lastDraw = fpsCap && now - lastDraw < 2 * interval ? lastDraw + interval : now;
           arrowsRef.current.update(stage, t, cueRef.current.events, cueRef.current.cid, cueRef.current.lead);
           stage.update(t);
         }
@@ -651,81 +661,55 @@ export default function LiveViewer() {
                 3D stage (T)
               </label>
             )}
-            <label className="flex items-center gap-2" title="How much of the game's detail to draw. Lighter settings keep scrubbing and playback smooth on slower computers">
-              <span className="w-24 shrink-0">Quality</span>
-              <select
-                value={quality ?? "custom"}
-                onChange={(e) => {
-                  const q = e.target.value as Quality | "custom";
-                  if (q !== "custom") update(QUALITY[q].detail);
-                }}
-                className="min-w-0 flex-1 rounded bg-slate-900 px-1 py-0.5 text-slate-200 ring-1 ring-slate-700"
-              >
-                {(Object.keys(QUALITY) as Quality[]).map((q) => (
-                  <option key={q} value={q} title={QUALITY[q].title}>{QUALITY[q].label}</option>
-                ))}
-                {quality === null && <option value="custom">Custom</option>}
-              </select>
-            </label>
+            <LabeledSelect
+              label="Quality"
+              title="How much of the game's detail to draw. Lighter settings keep scrubbing and playback smooth on slower computers"
+              value={quality ?? "custom"}
+              options={[
+                ...(Object.keys(QUALITY) as Quality[]).map((q) => ({ value: q, label: QUALITY[q].label, title: QUALITY[q].title })),
+                ...(quality === null ? [{ value: "custom" as const, label: "Custom" }] : []),
+              ]}
+              onChange={(q) => q !== "custom" && update(QUALITY[q].detail)}
+            />
             <details className="rounded bg-slate-900/50 px-2 py-1">
               <summary className="cursor-pointer select-none text-slate-400">Advanced</summary>
               <div className="mt-1.5 space-y-1.5">
-                <label className="flex items-center gap-2" title="The venue's moving lights (3D stage): beam cones, the light pools they cast on the floor, and string lights. 'Beams only' drops the floor pools, the costliest part">
-                  <span className="w-24 shrink-0">Moving lights</span>
-                  <select
-                    value={lights}
-                    onChange={(e) => update({ lights: e.target.value as Detail["lights"] })}
-                    className="min-w-0 flex-1 rounded bg-slate-900 px-1 py-0.5 text-slate-200 ring-1 ring-slate-700"
-                  >
-                    <option value="full">Full</option>
-                    <option value="beams">Beams only</option>
-                    <option value="off">Off</option>
-                  </select>
-                </label>
+                <LabeledSelect
+                  label="Moving lights"
+                  title="The venue's moving lights (3D stage): beam cones, the light pools they cast on the floor, and string lights. 'Beams only' drops the floor pools, the costliest part"
+                  value={lights}
+                  options={[{ value: "full", label: "Full" }, { value: "beams", label: "Beams only" }, { value: "off", label: "Off" }]}
+                  onChange={(v) => update({ lights: v })}
+                />
                 <label className="flex items-center gap-2" title="The game's glow around bright lights (3D stage)">
                   <input type="checkbox" checked={bloom} onChange={(e) => update({ bloom: e.target.checked })} className="accent-amber-500" />
                   Bloom
                 </label>
-                <label className="flex items-center gap-2" title="Expressions, blinking and lip-sync. 'Near camera' animates only members within 8 m of the camera">
-                  <span className="w-24 shrink-0">Faces</span>
-                  <select
-                    value={faces}
-                    onChange={(e) => update({ faces: e.target.value as Detail["faces"] })}
-                    className="min-w-0 flex-1 rounded bg-slate-900 px-1 py-0.5 text-slate-200 ring-1 ring-slate-700"
-                  >
-                    <option value="all">Everyone</option>
-                    <option value="near">Near camera</option>
-                    <option value="off">Off</option>
-                  </select>
-                </label>
+                <LabeledSelect
+                  label="Faces"
+                  title="Expressions, blinking and lip-sync. 'Readable size' animates only faces big enough on screen to read (close-ups, larger windows)"
+                  value={faces}
+                  options={[{ value: "all", label: "Everyone" }, { value: "near", label: "Readable size" }, { value: "off", label: "Off" }]}
+                  onChange={(v) => update({ faces: v })}
+                />
                 <label className="flex items-center gap-2" title="Skirt, hair and accessory sway recorded in the stream">
                   <input type="checkbox" checked={secondary} onChange={(e) => update({ secondary: e.target.checked })} className="accent-amber-500" />
                   Skirt &amp; hair motion
                 </label>
-                <label className="flex items-center gap-2" title="Render at a fraction of the screen's resolution">
-                  <span className="w-24 shrink-0">Resolution</span>
-                  <select
-                    value={resolution}
-                    onChange={(e) => update({ resolution: Number(e.target.value) })}
-                    className="min-w-0 flex-1 rounded bg-slate-900 px-1 py-0.5 text-slate-200 ring-1 ring-slate-700"
-                  >
-                    <option value={1}>100%</option>
-                    <option value={0.75}>75%</option>
-                    <option value={0.5}>50%</option>
-                  </select>
-                </label>
-                <label className="flex items-center gap-2" title="Draw at most this many frames per second (saves battery and keeps the rest of the page responsive)">
-                  <span className="w-24 shrink-0">Frame rate</span>
-                  <select
-                    value={fpsCap}
-                    onChange={(e) => update({ fpsCap: Number(e.target.value) })}
-                    className="min-w-0 flex-1 rounded bg-slate-900 px-1 py-0.5 text-slate-200 ring-1 ring-slate-700"
-                  >
-                    <option value={0}>Max</option>
-                    <option value={60}>60 fps</option>
-                    <option value={30}>30 fps</option>
-                  </select>
-                </label>
+                <LabeledSelect
+                  label="Resolution"
+                  title="Render at a fraction of the screen's resolution"
+                  value={resolution}
+                  options={[{ value: 1, label: "100%" }, { value: 0.75, label: "75%" }, { value: 0.5, label: "50%" }]}
+                  onChange={(v) => update({ resolution: v })}
+                />
+                <LabeledSelect
+                  label="Frame rate"
+                  title="Draw at most this many frames per second (saves battery and keeps the rest of the page responsive)"
+                  value={fpsCap}
+                  options={[{ value: 0, label: "Max" }, { value: 60, label: "60 fps" }, { value: 30, label: "30 fps" }]}
+                  onChange={(v) => update({ fpsCap: v })}
+                />
               </div>
             </details>
             <label className="flex items-center gap-2" title="Spin and walk markers on the timeline, plus a cue and a floor arrow shortly before each of the followed member's moves (W)">
@@ -925,5 +909,29 @@ export default function LiveViewer() {
         preload="metadata"
       />
     </div>
+  );
+}
+
+/** A labelled select in the View panel; the value keeps its type (option values are matched by index). */
+function LabeledSelect<T extends string | number>({ label, title, value, options, onChange }: {
+  label: string;
+  title: string;
+  value: T;
+  options: { value: T; label: string; title?: string }[];
+  onChange: (value: T) => void;
+}) {
+  return (
+    <label className="flex items-center gap-2" title={title}>
+      <span className="w-24 shrink-0">{label}</span>
+      <select
+        value={options.findIndex((o) => o.value === value)}
+        onChange={(e) => onChange(options[Number(e.target.value)].value)}
+        className="min-w-0 flex-1 rounded bg-slate-900 px-1 py-0.5 text-slate-200 ring-1 ring-slate-700"
+      >
+        {options.map((o, i) => (
+          <option key={i} value={i} title={o.title}>{o.label}</option>
+        ))}
+      </select>
+    </label>
   );
 }

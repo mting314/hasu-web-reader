@@ -567,14 +567,24 @@ export class DmxRenderer {
   /** Draw the floor pools (off: cones and string lights only, and no depth pass). A viewer option. */
   pools = true;
 
+  /** Without pools, free their depth targets (tens of MB at 4K) until they're needed again. */
+  private freeUnusedDepth() {
+    if (this.pools || !this.depthTargets.length) return;
+    for (const d of this.depthTargets) d?.dispose();
+    this.depthTargets.length = 0;
+    this.depthKeys.length = 0;
+  }
+
   /** Hide every light (the viewer's "moving lights off"). */
   hide() {
+    this.freeUnusedDepth();
     for (const b of this.bound) for (const part of [b.beam, b.gobo, b.color]) if (part) part.mesh.visible = false;
     this.stats = { beams: 0, pools: 0, colors: 0 };
   }
 
   /** Apply the engine's fixture state for video time t. */
   update(t: number) {
+    this.freeUnusedDepth();
     this.shared.uTime.value = t;
     this.shared.global_BeamIntensity.value = this.engine.beamIntensity;
     this.shared.global_GoboIntensity.value = this.engine.goboIntensity;

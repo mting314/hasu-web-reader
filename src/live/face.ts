@@ -173,6 +173,11 @@ export class FaceRig {
     return this.face.face[key] ? key : "expression_normal";
   }
 
+  /** The resting face (normal expression, mouth at rest, eyes open), for faces the viewer stops animating. */
+  rest() {
+    this.apply({ next: -1, last: -1, w: 1 }, REST_MOUTH, 0);
+  }
+
   apply(expr: { next: number; last: number; w: number }, mouth: Mouth, blink: number) {
     const params = new Map<string, number>();
     const add = (k: string, w: number) => params.set(k, (params.get(k) ?? 0) + w);
