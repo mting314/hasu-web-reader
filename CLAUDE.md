@@ -721,6 +721,40 @@ Unity's own humanoid look-at, ported in `src/engine/storyLookAt.ts`:
     `MimicLensFlareByBeamCylinder` lens flares, Densyoku/blinder renderers not attached to fixtures,
     and the audience penlights (`AudiencePenlightTrack`).
 
+### Fes×LIVE archive list (`Tecotec.SchoolConnectArchiveList*`, `src/live/LiveBrowser.tsx`)
+
+The choreo viewer's live browser (`live.html` without `?live=`, or its header's Archive button)
+copies the game's archive tab. RVAs are **5.1.0** (`data-inspect/client-dump-5.1.0/`):
+- `SchoolIdolMeetUI` (スクールアイドルコネクト) tabs → screens (`OnTabChanged` 0x40B5BF4, jump table at
+  0x1b02180): 0 MyPage, 1 SeasonList, 2 **ArchiveList**, 3 WithStationList, 4 MusicVideoList,
+  5 RankingList.
+- `SchoolConnectArchiveListView`: a `LoopListView2` whose row 0 is `archiveHeaderNode` (filter, sort,
+  order toggle; `RowCount` 0x406CE58 = rows + 1), then `LiveArchiveRowItem`s of two `LiveArchiveItem`s.
+  `get_archive_list` pages 16 at a time (`ArchiveLimitCount`); a cell click goes straight to
+  `LiveSceneHelper.OutGameToLiveAsync` (`EnterToLiveScene` 0x406E184).
+- Cell (`LiveArchiveItem.UpdateVisual` 0x406B454, model ctor 0x406BB50, built in `AddRowItems`
+  0x406C248 from `LiveInfo`): thumbnail (`thumbnail_image_url`, 480×270 JPEGs with the date drawn in;
+  `SetRecordDay` 0x406B85C sets the day text to "" even though it's given `LiveEndTime`), name
+  (`TextAutoScroll`: ctor defaults wait 3 s, scroll 10 s, gap 50), playing time
+  (`SchoolText.ToTimeSpanString` 0x441A0BC: `hh\:mm\:ss` from an hour, else `mm\:ss`), With Star
+  icons (`SetWithStar`: icon i on when i < the player's `earned_star_count`) and the アフター icon
+  (`GetAfterType`: always None for Fes×LIVE, `live_type` 1).
+- `ArchiveFilterPopup`: live type (指定なし / Fes×LIVE / With×MEETS), the two アフター rows (only
+  interactable for With×MEETS, `UpdateAfterFilterInteractables` 0x4066D10) and per character
+  指定なし / 出演 / 非出演 (`FilterCharacterCasting`); `ArchiveSortPopup`: the response's
+  `sortable_fields` (日付順 = `live_start_time`, With Starの数 = `star_count`) plus an asc/desc toggle.
+  Defaults: `live_start_time`, descending (`SaveDataStorage` ctor 0x3F37A18; the HAR captures'
+  requests agree). Filter state persists (`SaveStorageFilteringState`).
+- The UI prefabs and sprites aren't in the iOS bundle dump (no archive containers in
+  `ios_index.jsonl`), so the browser's look is the viewer's own.
+
+`scripts/build_live_index.py` writes `public/data/live_index.json` (committed) from the archive list
+(`.inspect-tmp/llll-alfa/chocoie/archive.json`), the archive details (characters, venue) and the
+exported lives in the bucket (matched by `index.json` `liveStart` = `live_start_time`), and converts
+the thumbnails (MEGA `Assets/llll-assets-feslive.7z`; the asset server no longer serves them) to
+`live/thumbnails/<uuid>.webp`. Re-run it after exporting a live; archives without an export are listed
+locked.
+
 ## Bookmarks and reading progress (`src/readerLibrary.ts`)
 
 Line bookmarks (with a note) and the last line read in each part live in the browser only:

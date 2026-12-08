@@ -1,0 +1,612 @@
+{
+ "source": "get_archive_list (live_type 1 = Fes×LIVE) + get_fes_archive_data; see scripts/build_live_index.py",
+ "filterableCharacters": [
+  {
+   "characterId": 1052,
+   "label": "セラス"
+  },
+  {
+   "characterId": 1051,
+   "label": "泉"
+  },
+  {
+   "characterId": 1041,
+   "label": "吟子"
+  },
+  {
+   "characterId": 1042,
+   "label": "小鈴"
+  },
+  {
+   "characterId": 1043,
+   "label": "姫芽"
+  },
+  {
+   "characterId": 1031,
+   "label": "花帆"
+  },
+  {
+   "characterId": 1032,
+   "label": "さやか"
+  },
+  {
+   "characterId": 1033,
+   "label": "瑠璃乃"
+  },
+  {
+   "characterId": 1021,
+   "label": "梢"
+  },
+  {
+   "characterId": 1022,
+   "label": "綴理"
+  },
+  {
+   "characterId": 1023,
+   "label": "慈"
+  }
+ ],
+ "sortableFields": [
+  {
+   "key": "live_start_time",
+   "label": "日付順"
+  },
+  {
+   "key": "star_count",
+   "label": "With Starの数"
+  }
+ ],
+ "lives": [
+  {
+   "archiveId": "aa2474fa-b9f9-4039-914c-509116fb8f1d",
+   "name": "103期4月度Fes×LIVE",
+   "liveStart": "2023-05-01T09:50:02.675Z",
+   "playingTime": 2246,
+   "thumbnail": "live/thumbnails/cb93dadb-3fdd-4030-b8fd-1fd81946845b.webp",
+   "characters": [
+    1031,
+    1032,
+    1021,
+    1022
+   ],
+   "recording": null
+  },
+  {
+   "archiveId": "9608b5c0-56b4-4528-b3c2-e4a5816da2d5",
+   "name": "103期5月度Fes×LIVE",
+   "liveStart": "2023-05-31T10:50:08.456Z",
+   "playingTime": 2176,
+   "thumbnail": "live/thumbnails/019d2441-1866-4449-a014-0634db370d8f.webp",
+   "characters": [
+    1031,
+    1032,
+    1021,
+    1022
+   ],
+   "recording": null
+  },
+  {
+   "archiveId": "7965ff51-fa4f-44a0-aa2f-2fd9e8bad686",
+   "name": "103期6月度Fes×LIVE",
+   "liveStart": "2023-06-29T10:50:03.775Z",
+   "playingTime": 2760,
+   "thumbnail": "live/thumbnails/6ad90b27-9350-4509-9889-ad38cb941b75.webp",
+   "characters": [
+    1031,
+    1032,
+    1021,
+    1022
+   ],
+   "recording": null
+  },
+  {
+   "archiveId": "6d939839-ebc1-4e7c-aeb6-647905dac6dd",
+   "name": "103期7月度Fes×LIVE",
+   "liveStart": "2023-07-31T10:50:01.598Z",
+   "playingTime": 2700,
+   "thumbnail": "live/thumbnails/4b8301f0-abad-4376-a140-db6cc9aea9d6.webp",
+   "characters": [
+    1031,
+    1032,
+    1033,
+    1021,
+    1022
+   ],
+   "recording": null
+  },
+  {
+   "archiveId": "4e22673d-8e1e-4711-89b1-d9c940abb0f4",
+   "name": "103期8月度Fes×LIVE",
+   "liveStart": "2023-08-30T09:50:00.862Z",
+   "playingTime": 3120,
+   "thumbnail": "live/thumbnails/46a49ea2-f41c-4a43-987f-42b66723b080.webp",
+   "characters": [
+    1031,
+    1032,
+    1033,
+    1021,
+    1022,
+    1023
+   ],
+   "recording": null
+  },
+  {
+   "archiveId": "1ccf4476-7c99-42da-bf77-a8b296b8e657",
+   "name": "103期9月度Fes×LIVE",
+   "liveStart": "2023-09-28T10:58:06.164Z",
+   "playingTime": 3787,
+   "thumbnail": "live/thumbnails/41697bf9-8c0a-4b31-ab7b-5c031c73b29b.webp",
+   "characters": [
+    1031,
+    1032,
+    1033,
+    1021,
+    1022,
+    1023
+   ],
+   "recording": null
+  },
+  {
+   "archiveId": "025816e3-0c7b-4fa3-b552-423a770730a7",
+   "name": "103期10月度Fes×LIVE 第1部",
+   "liveStart": "2023-10-30T09:50:04.753Z",
+   "playingTime": 3480,
+   "thumbnail": "live/thumbnails/8d722397-04eb-4f6d-896c-78eddcadb12d.webp",
+   "characters": [
+    1031,
+    1032,
+    1033,
+    1021,
+    1022,
+    1023
+   ],
+   "recording": "mrs"
+  },
+  {
+   "archiveId": "f9cb4aaf-5c98-4054-a2cf-9de103303f25",
+   "name": "103期10月度Fes×LIVE 第2部",
+   "liveStart": "2023-10-30T11:20:02.115Z",
+   "playingTime": 990,
+   "thumbnail": "live/thumbnails/52356079-9e23-4fc3-b0e4-b27a1eb9d75d.webp",
+   "characters": [
+    1031,
+    1032,
+    1033,
+    1021,
+    1022,
+    1023
+   ],
+   "recording": "mrs"
+  },
+  {
+   "archiveId": "a50f4a67-0222-46ab-8ac9-10d1ae47353f",
+   "name": "103期11月度Fes×LIVE",
+   "liveStart": "2023-11-29T10:50:00.198Z",
+   "playingTime": 2820,
+   "thumbnail": "live/thumbnails/efab4302-b933-4652-83a7-a148cdbc7902.webp",
+   "characters": [
+    1031,
+    1032,
+    1033,
+    1021,
+    1022,
+    1023
+   ],
+   "recording": "mrs"
+  },
+  {
+   "archiveId": "15c00170-c2da-4d74-b387-4692b86df207",
+   "name": "103期12月度Fes×LIVE",
+   "liveStart": "2023-12-28T10:50:00.289Z",
+   "playingTime": 1690,
+   "thumbnail": "live/thumbnails/5d863262-3f23-4275-bc3d-db49c3e008a2.webp",
+   "characters": [
+    1031,
+    1032,
+    1033,
+    1021,
+    1022,
+    1023
+   ],
+   "recording": "mrs"
+  },
+  {
+   "archiveId": "3f361d68-2491-4596-91bc-4d5e45c89b2a",
+   "name": "103期1月度Fes×LIVE",
+   "liveStart": "2024-01-31T10:50:02.112Z",
+   "playingTime": 2580,
+   "thumbnail": "live/thumbnails/730c224f-0332-4431-a908-555d78e3f414.webp",
+   "characters": [
+    1031,
+    1032,
+    1033,
+    1021,
+    1022,
+    1023
+   ],
+   "recording": "mrs"
+  },
+  {
+   "archiveId": "e75a05f8-0feb-4a47-a6b7-b76cc42f52a8",
+   "name": "103期2月度Fes×LIVE",
+   "liveStart": "2024-02-29T11:10:05.16Z",
+   "playingTime": 2520,
+   "thumbnail": "live/thumbnails/c076c054-c62b-450b-9eed-b7d7858f6b9e.webp",
+   "characters": [
+    1031,
+    1032,
+    1033,
+    1021,
+    1022,
+    1023
+   ],
+   "recording": "mrs"
+  },
+  {
+   "archiveId": "575124a7-b8f4-4978-b70a-5f649cecaf78",
+   "name": "103期3月度Fes×LIVE",
+   "liveStart": "2024-03-28T10:50:24.01Z",
+   "playingTime": 2100,
+   "thumbnail": "live/thumbnails/16d094cb-96d4-42f3-8820-6fd4dd25530c.webp",
+   "characters": [
+    1031,
+    1032,
+    1033,
+    1021,
+    1022,
+    1023
+   ],
+   "recording": "mrs"
+  },
+  {
+   "archiveId": "8e6f3c5f-7e80-4dbf-be86-1ac797423933",
+   "name": "104期OPENING！ Fes×LIVE",
+   "liveStart": "2024-04-29T11:00:05.379Z",
+   "playingTime": 3895,
+   "thumbnail": "live/thumbnails/7d1485e1-5b8d-4d2c-9d51-df5224050682.webp",
+   "characters": [
+    1041,
+    1042,
+    1043,
+    1031,
+    1032,
+    1033,
+    1021,
+    1022,
+    1023
+   ],
+   "recording": "mrs"
+  },
+  {
+   "archiveId": "b333dc32-76bf-41cc-bc6c-11b39a5eac6f",
+   "name": "104期 Fes×LIVE TWINKLE STAR FESTIVAL!!",
+   "liveStart": "2024-07-31T10:50:56.976Z",
+   "playingTime": 3450,
+   "thumbnail": "live/thumbnails/e51587d7-5d5c-4164-a547-0d35f38fc32b.webp",
+   "characters": [
+    1041,
+    1042,
+    1043,
+    1031,
+    1032,
+    1033,
+    1021,
+    1022,
+    1023
+   ],
+   "recording": "mrs",
+   "stage": 2,
+   "venue": "金沢駅東広場(鼓門)"
+  },
+  {
+   "archiveId": "9e5ac8a8-54c3-4586-8a55-eea0e17502d5",
+   "name": "104期 Fes×LIVE AUTUMN LINKED CARNIVAL",
+   "liveStart": "2024-10-28T10:50:00.964Z",
+   "playingTime": 1860,
+   "thumbnail": "live/thumbnails/5f5b72ab-3830-4429-abeb-5c1ef3c95060.webp",
+   "characters": [
+    1041,
+    1042,
+    1043,
+    1031,
+    1032,
+    1033,
+    1021,
+    1022,
+    1023
+   ],
+   "recording": "mrs",
+   "stage": 26,
+   "venue": "八重咲ステージ"
+  },
+  {
+   "archiveId": "8441b7d0-4091-43d3-816a-18d9860c7027",
+   "name": "104期 Fes×LIVE AUTUMN LINKED CARNIVAL ～ラブライブ！地区予選エントリー～",
+   "liveStart": "2024-10-28T11:45:00.743Z",
+   "playingTime": 1080,
+   "thumbnail": "live/thumbnails/0e5ae389-cad0-43c6-bdce-5f04a684fa8a.webp",
+   "characters": [
+    1041,
+    1042,
+    1043,
+    1031,
+    1032,
+    1033,
+    1021,
+    1022,
+    1023
+   ],
+   "recording": "mrs",
+   "stage": 26,
+   "venue": "八重咲ステージ"
+  },
+  {
+   "archiveId": "ec0c0a07-c6f4-4999-9bf8-5051efa551c1",
+   "name": "104期 Fes×LIVE ラブライブ！決勝大会プレーオフ",
+   "liveStart": "2025-01-26T10:50:00.616Z",
+   "playingTime": 1680,
+   "thumbnail": "live/thumbnails/39f4ccef-a2f7-494a-bcfc-461a332d5167.webp",
+   "characters": [
+    1041,
+    1042,
+    1043,
+    1031,
+    1032,
+    1033,
+    1021,
+    1022,
+    1023
+   ],
+   "recording": "mrs",
+   "stage": 30,
+   "venue": "ドーム"
+  },
+  {
+   "archiveId": "77cd3cdc-ea3d-49f4-9e1c-8bfcba2652f6",
+   "name": "104期 Fes×LIVE ラブライブ！決勝大会プレーオフ エキシビション",
+   "liveStart": "2025-01-26T11:45:01.315Z",
+   "playingTime": 2292,
+   "thumbnail": "live/thumbnails/6cbf4a78-9ef2-4e1c-bd6d-fd9caa9d4f42.webp",
+   "characters": [
+    1041,
+    1042,
+    1043,
+    1031,
+    1032,
+    1033,
+    1021,
+    1022,
+    1023
+   ],
+   "recording": "mrs",
+   "stage": 30,
+   "venue": "ドーム"
+  },
+  {
+   "archiveId": "3deab2d6-09b7-4f6d-9677-74240cda09db",
+   "name": "104期 Fes×LIVE -蓮華祭-",
+   "liveStart": "2025-03-30T10:50:00.733Z",
+   "playingTime": 3960,
+   "thumbnail": "live/thumbnails/8a206ddb-3c3e-40e5-acfd-e7e64be41a21.webp",
+   "characters": [
+    1041,
+    1042,
+    1043,
+    1031,
+    1032,
+    1033,
+    1021,
+    1022,
+    1023
+   ],
+   "recording": "mrs",
+   "stage": 26,
+   "venue": "八重咲ステージ"
+  },
+  {
+   "archiveId": "8bd2ec46-5b88-4f15-b670-92e06d526db2",
+   "name": "105期OPENING！ Fes×LIVE",
+   "liveStart": "2025-04-30T10:50:00.838Z",
+   "playingTime": 4380,
+   "thumbnail": "live/thumbnails/5a7d9ec8-4695-4d3b-a2a3-9b8a2846c980.webp",
+   "characters": [
+    1052,
+    1051,
+    1041,
+    1042,
+    1043,
+    1031,
+    1032,
+    1033
+   ],
+   "recording": "mrs",
+   "stage": 33,
+   "venue": "八重咲ステージ2504"
+  },
+  {
+   "archiveId": "5572e4cb-7218-40c7-a9ff-5e654a367856",
+   "name": "105期 Fes×LIVE -撫子祭-",
+   "liveStart": "2025-06-29T10:50:01.111Z",
+   "playingTime": 3959,
+   "thumbnail": "live/thumbnails/84e3b44b-5cf2-48b0-ab79-11b6d883340f.webp",
+   "characters": [
+    1052,
+    1051,
+    1041,
+    1042,
+    1043,
+    1031,
+    1032,
+    1033
+   ],
+   "recording": "alst",
+   "stage": 35,
+   "venue": "八重咲ステージ2506",
+   "viewer": {
+    "id": "fes-20250629",
+    "songs": 6,
+    "members": 8
+   }
+  },
+  {
+   "archiveId": "2fd5361e-75a5-4442-a006-3cd83f6e20cf",
+   "name": "105期 Fes×LIVE 〜A Day in Summer Light〜",
+   "liveStart": "2025-08-29T10:51:00.726Z",
+   "playingTime": 3300,
+   "thumbnail": "live/thumbnails/078a85cf-d749-418a-baa9-c884c09852fa.webp",
+   "characters": [
+    1052,
+    1051,
+    1041,
+    1042,
+    1043,
+    1031,
+    1032,
+    1033
+   ],
+   "recording": "alst",
+   "stage": 36,
+   "venue": "徳光海岸2508",
+   "viewer": {
+    "id": "fes-20250829",
+    "songs": 6,
+    "members": 8
+   }
+  },
+  {
+   "archiveId": "18e74ccd-df14-4e60-b962-4f4f992ed348",
+   "name": "Fes×ReC：LIVE Bloom Days Extra Day.1",
+   "liveStart": "2025-10-04T07:50:00.551Z",
+   "playingTime": 3240,
+   "thumbnail": "live/thumbnails/e6e8d360-d5d1-42cd-90c7-c046d9a76c75.webp",
+   "characters": [
+    1052,
+    1051,
+    1041,
+    1042,
+    1043,
+    1031,
+    1032,
+    1033
+   ],
+   "recording": null
+  },
+  {
+   "archiveId": "f75e3f6a-950f-46b5-ac62-d246d3263406",
+   "name": "Fes×ReC：LIVE Bloom Days Extra Day.2",
+   "liveStart": "2025-10-05T06:20:00.506Z",
+   "playingTime": 3117,
+   "thumbnail": "live/thumbnails/43f072f2-ac99-460d-a310-8ba15e1e8d9a.webp",
+   "characters": [
+    1052,
+    1051,
+    1041,
+    1042,
+    1043,
+    1031,
+    1032,
+    1033
+   ],
+   "recording": null
+  },
+  {
+   "archiveId": "d225bb09-99fb-4100-ab55-c979b7e7b1df",
+   "name": "105期 Fes×LIVE -竜胆祭-",
+   "liveStart": "2025-10-31T10:50:04.394Z",
+   "playingTime": 6416,
+   "thumbnail": "live/thumbnails/4e3e1eee-1085-45cb-ab7e-bd31e7515b34.webp",
+   "characters": [
+    1052,
+    1051,
+    1041,
+    1042,
+    1043,
+    1031,
+    1032,
+    1033
+   ],
+   "recording": "alst",
+   "stage": 37,
+   "venue": "八重咲ステージ2510",
+   "viewer": {
+    "id": "fes-20251031",
+    "songs": 8,
+    "members": 8
+   }
+  },
+  {
+   "archiveId": "af23d18c-ba54-41cd-b69e-af391744a6e9",
+   "name": "105期 Fes×LIVE 〜The Buds after Snowmelt〜",
+   "liveStart": "2025-12-28T10:50:00.619Z",
+   "playingTime": 3278,
+   "thumbnail": "live/thumbnails/01c322bc-ab14-48c0-b517-ad706fbf055d.webp",
+   "characters": [
+    1052,
+    1051,
+    1041,
+    1042,
+    1043,
+    1031,
+    1032,
+    1033
+   ],
+   "recording": "alst",
+   "stage": 38,
+   "venue": "学校前2512",
+   "viewer": {
+    "id": "fes-20251228",
+    "songs": 6,
+    "members": 8
+   }
+  },
+  {
+   "archiveId": "8ba1e2d8-2bbf-415d-ba2c-c046ee0b647d",
+   "name": "103-105th Fes×ReC：LIVE ～Road to Bloom～ CHAPTER:Beyond",
+   "liveStart": "2026-01-21T10:50:00.726Z",
+   "playingTime": 2477,
+   "thumbnail": "live/thumbnails/9b3d9bf3-5bac-448f-9edf-edbe1dd4cbff.webp",
+   "characters": [
+    1052,
+    1051,
+    1041,
+    1042,
+    1043,
+    1031,
+    1032,
+    1033,
+    1021,
+    1022,
+    1023
+   ],
+   "recording": null
+  },
+  {
+   "archiveId": "8ccceeea-2c46-4ecd-a57d-703376ac5c81",
+   "name": "Bloom Garden Party Fes×LIVE STAGE",
+   "liveStart": "2026-03-30T10:50:00.489Z",
+   "playingTime": 3780,
+   "thumbnail": "live/thumbnails/b07875e2-6146-4276-b2ce-973b1606be3e.webp",
+   "characters": [
+    1052,
+    1051,
+    1041,
+    1042,
+    1043,
+    1031,
+    1032,
+    1033,
+    1021,
+    1022,
+    1023
+   ],
+   "recording": "alst",
+   "stage": 39,
+   "venue": "八重咲ステージ2603",
+   "viewer": {
+    "id": "fes-20260330",
+    "songs": 7,
+    "members": 11
+   }
+  }
+ ]
+}
