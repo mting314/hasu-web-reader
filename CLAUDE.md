@@ -526,6 +526,17 @@ Unity's own humanoid look-at, ported in `src/engine/storyLookAt.ts`:
   i.e. the same muscle space our `HumanoidBaker` solves. Sub-bones are written straight to the
   `SubBoneReference.moveSubBones` / `rotateSubBones` transforms.
 
+## Bookmarks and reading progress (`src/readerLibrary.ts`)
+
+Line bookmarks (with a note) and the last line read in each part live in the browser only:
+`localStorage["hasu-reader.library.v1"]` (`{ v: 1, bookmarks, progress }`), with JSON export /
+import in the Bookmarks panel (`src/components/BookmarksPanel.tsx`). Import merges, newer
+`updatedAt` wins. Opening the site without `?story=` resumes the part read last if it was left
+mid-way, and the chapter menu opens such a part at its saved line. Lines are stored by
+`lineNumber` **and** `textJp`, because a scenario rebuild can renumber lines: `resolveLine` looks for
+the stored Japanese text nearest the stored number. Cleista has no equivalent; its only "bookmark"
+is the URL (`?line=N`), and its favorites are per-story and need an account (`/api/favorites`).
+
 ## Inspecting the reference reader (Cleista, `pjsk.cleista.cc`)
 
 Cleista (`https://pjsk.cleista.cc`) is the reference web story reader for UI/UX behaviour (stage
