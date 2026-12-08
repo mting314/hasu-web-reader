@@ -50,6 +50,37 @@ JP_SPEAKER_TO_EN: dict[str, str] = {
     "一同": "Everyone",
     "クラスメイトたち": "Classmates",
     "置手紙": "Farewell Letter",
+    # 104th/105th-term speakers, under the names Riimuda's transcripts use
+    "広実": "Hiromi",
+    "広実の友達": "Hiromi's Friend",
+    "吟子祖母": "Ginko's Grandmother",
+    "海莉": "Kairi",
+    "つぐみ": "Tsugumi",
+    "せっちゃん": "Secchan",
+    "慈ママ": "Megu Mama",
+    "姫芽のお姉ちゃん": "Hime's Sister",
+    "マイカ": "Maika",
+    "葵": "Aoi",
+    "全員": "Everyone",
+    "先輩": "Senpai",
+    "小学生": "Young Girl",
+    "お手伝いのスクールアイドル": "Helping School Idol",
+    "アナウンサー": "Announcer",
+    "ローカルテレビのアナウンサー": "Local TV Reporter",
+    "社会人のお姉さん": "Working Lady",
+    "金沢市民": "Kanazawa Citizen",
+    "他校の生徒": "Visiting Student",
+    "スクールアイドルA": "School Idol A",
+    "スクールアイドルB": "School Idol B",
+    "スクールアイドルC": "School Idol C",
+    "スクールアイドルD": "School Idol D",
+    "スクールアイドルＤ": "School Idol D",
+}
+
+# The same speaker written differently by the translations (folded after the JP mapping)
+SPEAKER_ALIASES: dict[str, str] = {
+    "All": "Everyone",
+    "Dormmother": "Dorm Mother",
 }
 
 # Non-dialogue headings that appear on Idol Story pages (e.g. stream chat overlays)
@@ -275,9 +306,9 @@ def _norm_speaker(speaker: str) -> str:
     if not s:
         return ""
     if s in JP_SPEAKER_TO_EN:
-        return JP_SPEAKER_TO_EN[s]
-    # Strip parenthetical tags like "Megumi (Stream)" -> "Megumi"
-    base = re.sub(r"\s*\([^)]*\)\s*$", "", s).strip()
+        return SPEAKER_ALIASES.get(JP_SPEAKER_TO_EN[s], JP_SPEAKER_TO_EN[s])
+    # Strip trailing tags like "Megumi (Stream)" / "Megumi [Stream]" -> "Megumi"
+    base = re.sub(r"\s*(?:\([^)]*\)|\[[^\]]*\])\s*$", "", s).strip()
     if base in JP_SPEAKER_TO_EN:
         return JP_SPEAKER_TO_EN[base]
     # The scripts' own speaker variants, which Idol Story writes as the plain name: an inner
@@ -285,11 +316,13 @@ def _norm_speaker(speaker: str) -> str:
     jp = re.sub(r"^[(（](.+)[)）]$", r"\1", s).split("・")[0].strip()
     if jp in JP_SPEAKER_TO_EN:
         return JP_SPEAKER_TO_EN[jp]
-    if any(sep in s for sep in ("＆", "&", "、", ",", " and ")):
-        parts = re.split(r"\s*(?:＆|&|、|,|\band\b)\s*", s)
-        mapped = sorted(JP_SPEAKER_TO_EN.get(p.strip(), p.strip()) for p in parts if p.strip())
+    # several speakers at once: "Kaho & Sayaka", "花帆＆さやか", Riimuda's "Kaho/Sayaka"
+    if any(sep in s for sep in ("＆", "&", "、", ",", " and ", "/")):
+        parts = re.split(r"\s*(?:＆|&|、|,|/|\band\b)\s*", s)
+        mapped = sorted(SPEAKER_ALIASES.get(n, n) for n in (JP_SPEAKER_TO_EN.get(q.strip(), q.strip()) for q in parts if q.strip()))
         return " & ".join(mapped)
-    return base or s
+    base = base or s
+    return SPEAKER_ALIASES.get(base, base)
 
 
 def _norm_for_sim(s: str) -> str:

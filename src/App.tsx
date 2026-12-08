@@ -47,8 +47,9 @@ function scriptIdFromUrl(): string | null {
   return params.get("script");
 }
 
-/** Translation shown until the reader picks one: Idol Story where it exists, else Hasu-KO. */
-const DEFAULT_TRANSLATION_ORDER = ["en_idolst", "en_hasuko"];
+/** Translation shown until the reader picks one: Riimuda where it exists (103 Ep9 onward), else
+ *  Idol Story, else Hasu-KO. */
+const DEFAULT_TRANSLATION_ORDER = ["en_riimuda", "en_idolst", "en_hasuko"];
 import { AudioMixer } from "./AudioMixerSingleton";
 import {
   CatalogData,
