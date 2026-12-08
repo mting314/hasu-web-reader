@@ -111,15 +111,17 @@ def main() -> None:
         return max(0.0, vid_t0) + lag * HOP / RATE - t0, c.max() / len(em)
 
     # Some archive videos are cut minutes after the recording starts (AUTUMN LINKED CARNIVAL: 539 s),
-    # so if nothing matches within --search, look again over 15 minutes.
+    # so unless at least two probes agree within --search, look again over 15 minutes (a lone weak
+    # match there can be a false one: 103期3月度 gave -122 s at peak 0.54, the real offset is -515.5 s).
     for search in (a.search, 900.0):
+        pairs = []
         for probe in probes:
             offset, peak = measure(probe, search)
             ok = peak >= 0.5
             print(f"timeline {probe:7.1f} s: video - timeline = {offset:+.3f} s (peak {peak:.2f}){'' if ok else '  dropped'}")
             if ok:
                 pairs.append((probe, offset))
-        if pairs:
+        if len(pairs) >= 2 and max(o for _, o in pairs) - min(o for _, o in pairs) < 1.0:
             break
     print("--sync " + ",".join(f"{t:g}:{o:.3f}" for t, o in pairs))
 
