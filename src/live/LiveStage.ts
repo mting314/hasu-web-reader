@@ -120,6 +120,9 @@ interface LookMesh {
 /** Render-order stride between ghosted members (above every Unity render queue). */
 const GHOST_ORDER = 10000;
 
+/** With faces "near", members whose hips are farther than this (m) from the camera keep a still face. */
+const FACE_NEAR = 8;
+
 const FACE_BONES = ["Spine_03", "Neck", "Head"];
 
 /**
@@ -227,6 +230,15 @@ export class LiveStage {
   subBones = true;
   private expressions: Record<string, ExpressionTrack> = {};
   showFaces = true;
+  /**
+   * Viewer options that trade the game's detail for speed (LiveViewer's Quality presets).
+   * movingLights: the moving lights in full, cones and string lights without the floor pools (no depth
+   * pass), or off. faces: expressions, blinks and lip-sync for everyone, only for members
+   * near the camera (FACE_NEAR), or nobody (faces hold their last state).
+   */
+  movingLights: "full" | "beams" | "off" = "full";
+  faces: "all" | "near" | "off" = "all";
+  private resolution = 1;
   private muscles = new Float32Array(MUSCLE_COUNT);
   /** Scratch for positionAt, which only needs the root. */
   private aheadPos: Vec3 = [0, 0, 0];
@@ -296,7 +308,7 @@ export class LiveStage {
     // stencil: the game's toon materials use it (brows and eyes show through the fringe)
     this.renderer = new THREE.WebGLRenderer({ antialias: true, stencil: true });
     useLiveLighting();
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    this.renderer.setPixelRatio(this.pixelRatio());
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.bloomSupported = InspixBloom.supported(this.renderer);
     this.mirrorCamera.matrixAutoUpdate = false;
@@ -354,6 +366,18 @@ export class LiveStage {
     for (const b of this.bloomViews) b.dispose();
     this.renderer.dispose();
     this.renderer.domElement.remove();
+  }
+
+  private pixelRatio(): number {
+    return Math.min(window.devicePixelRatio, 2) * this.resolution;
+  }
+
+  /** Render at a fraction of the screen's resolution (1 = full). */
+  setResolution(scale: number) {
+    if (scale === this.resolution) return;
+    this.resolution = scale;
+    this.renderer.setPixelRatio(this.pixelRatio());
+    this.resize();
   }
 
   resize() {
@@ -1206,6 +1230,13 @@ export class LiveStage {
     );
   }
 
+  /** Whether member m's face is animated this frame (the `faces` option). */
+  private facesFor(m: Member): boolean {
+    if (this.faces === "all") return true;
+    if (this.faces === "off") return false;
+    return this.camera.position.distanceToSquared(m.hips) < FACE_NEAR * FACE_NEAR;
+  }
+
   /** Pose everyone for time t and render. */
   update(t: number) {
     if (this.disposed) return;
@@ -1261,7 +1292,7 @@ export class LiveStage {
             rig.sub.move.forEach((n, i) => n && rig.subRest.move[i] && n.position.copy(rig.subRest.move[i]!));
             rig.sub.rotate.forEach((n, i) => n && rig.subRest.rotate[i] && n.quaternion.copy(rig.subRest.rotate[i]!));
           }
-          if (rig.face && this.showFaces) {
+          if (rig.face && this.showFaces && this.facesFor(m)) {
             rig.face.apply(expressionAt(this.expressions[String(m.cid)], t), this.lips.sample(m.cid, t), blinkAt(m.cid, t));
           }
         }
@@ -1275,8 +1306,12 @@ export class LiveStage {
     this.avatarWriter.reset();
     if (this.venue?.visible) {
       this.lighting?.update(t);
-      this.dmx?.update(t);
-      this.dmxRender?.update(t);
+      if (this.movingLights === "off") this.dmxRender?.hide();
+      else {
+        this.dmx?.update(t);
+        if (this.dmxRender) this.dmxRender.pools = this.movingLights === "full";
+        this.dmxRender?.update(t);
+      }
     }
     const now = performance.now();
     const dt = Math.min(0.1, (now - this.lastFrame) / 1000);

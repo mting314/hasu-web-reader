@@ -564,6 +564,15 @@ export class DmxRenderer {
     });
   }
 
+  /** Draw the floor pools (off: cones and string lights only, and no depth pass). A viewer option. */
+  pools = true;
+
+  /** Hide every light (the viewer's "moving lights off"). */
+  hide() {
+    for (const b of this.bound) for (const part of [b.beam, b.gobo, b.color]) if (part) part.mesh.visible = false;
+    this.stats = { beams: 0, pools: 0, colors: 0 };
+  }
+
   /** Apply the engine's fixture state for video time t. */
   update(t: number) {
     this.shared.uTime.value = t;
@@ -571,8 +580,7 @@ export class DmxRenderer {
     this.shared.global_GoboIntensity.value = this.engine.goboIntensity;
     if (!this.engine.ready) {
       // still catching up with a seek (or loading): draw nothing rather than the fast-forward
-      for (const b of this.bound) for (const part of [b.beam, b.gobo, b.color]) if (part) part.mesh.visible = false;
-      this.stats = { beams: 0, pools: 0, colors: 0 };
+      this.hide();
       return;
     }
     const stats = { beams: 0, pools: 0, colors: 0 };
@@ -632,7 +640,7 @@ export class DmxRenderer {
         if (b.gobo) {
           const u = b.gobo.mat.uniforms;
           // a Zero/One blend leaves the frame as it is: skip the draw (and its full-volume fill)
-          b.gobo.mesh.visible = on && s.goboAlpha > 0 && s.goboSrcBlend !== 0;
+          b.gobo.mesh.visible = this.pools && on && s.goboAlpha > 0 && s.goboSrcBlend !== 0;
           if (b.gobo.mesh.visible) stats.pools++;
           u._Color.value.set(color[0], color[1], color[2], color[3]);
           u._SourceDiameter.value = dMin / dMax;

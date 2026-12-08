@@ -51,12 +51,60 @@ type Settings = {
   moves: boolean;
   /** The venue model (index.stage) instead of the placeholder floor; off by default (~26 MB). */
   stage: boolean;
+} & Detail;
+
+/**
+ * Detail the viewer can drop for speed (QUALITY presets set them all; "plain" doubles as its own
+ * View switch). lights/bloom only matter with the 3D stage on.
+ */
+type Detail = {
+  /** The venue's moving lights: everything, cones and string lights only (no floor pools), or off. */
+  lights: "full" | "beams" | "off";
+  bloom: boolean;
+  /** Face animation for everyone, only near the camera, or nobody. */
+  faces: "all" | "near" | "off";
+  /** Skirt, hair and accessory helper bones from the stream. */
+  secondary: boolean;
+  /** Fraction of the screen's resolution to render at. */
+  resolution: number;
+  /** Frames per second at most (0 = every display frame). */
+  fpsCap: number;
+  plain: boolean;
 };
+type Quality = "game" | "balanced" | "light" | "minimal";
+const QUALITY: Record<Quality, { label: string; title: string; detail: Detail }> = {
+  game: {
+    label: "Game",
+    title: "Everything the game draws",
+    detail: { lights: "full", bloom: true, faces: "all", secondary: true, resolution: 1, fpsCap: 0, plain: false },
+  },
+  balanced: {
+    label: "Balanced",
+    title: "Moving lights without their floor pools, faces only near the camera",
+    detail: { lights: "beams", bloom: true, faces: "near", secondary: true, resolution: 1, fpsCap: 0, plain: false },
+  },
+  light: {
+    label: "Light",
+    title: "No moving lights or bloom, 75% resolution, 60 fps at most",
+    detail: { lights: "off", bloom: false, faces: "near", secondary: true, resolution: 0.75, fpsCap: 60, plain: false },
+  },
+  minimal: {
+    label: "Minimal (practice)",
+    title: "Plain-coloured members without faces or skirt/hair motion, no stage effects: just the formation and the moves",
+    detail: { lights: "off", bloom: false, faces: "off", secondary: false, resolution: 0.75, fpsCap: 60, plain: true },
+  },
+};
+const DETAIL_KEYS = Object.keys(QUALITY.game.detail) as (keyof Detail)[];
+/** The preset whose values the settings match, or null (custom). */
+const qualityOf = (s: Detail): Quality | null =>
+  (Object.keys(QUALITY) as Quality[]).find((q) => DETAIL_KEYS.every((k) => QUALITY[q].detail[k] === s[k])) ?? null;
+
 const DEFAULTS: Settings = {
   rate: 1, mirror: false, offsetMs: 0, hidden: [], skeleton: false, volume: 1, muted: false,
-  othersOpacity: 1, plain: false, fanFacing: false, loopGap: 0, segments: [],
+  othersOpacity: 1, fanFacing: false, loopGap: 0, segments: [],
   split: false, minimap: true,
   moves: true, stage: false,
+  ...QUALITY.game.detail,
 };
 
 export default function LiveViewer() {
@@ -95,6 +143,8 @@ export default function LiveViewer() {
   });
   const { rate, mirror, offsetMs, hidden, skeleton, volume, muted, othersOpacity, plain, fanFacing, loopGap, segments } = settings;
   const { split, minimap, stage: showStage } = settings;
+  const { lights, bloom, faces, secondary, resolution, fpsCap } = settings;
+  const quality = qualityOf(settings);
   /** Wall-clock time (performance.now) when a paused loop repeat resumes, during a loop gap. */
   const resumeAtRef = useRef<number | null>(null);
   const [gapLeft, setGapLeft] = useState<number | null>(null);
@@ -177,6 +227,7 @@ export default function LiveViewer() {
   useEffect(() => {
     let raf = 0;
     let lastUi = 0;
+    let lastDraw = 0;
     const tick = (now: number) => {
       const clock = clockRef.current;
       const stage = stageRef.current;
@@ -194,8 +245,12 @@ export default function LiveViewer() {
           clock.play();
         }
         const t = clock.time + offsetMs / 1000;
-        arrowsRef.current.update(stage, t, cueRef.current.events, cueRef.current.cid, cueRef.current.lead);
-        stage.update(t);
+        // the frame cap skips drawing, not the clock or the loop logic above (1 ms of slack for jitter)
+        if (!fpsCap || now - lastDraw >= 1000 / fpsCap - 1) {
+          lastDraw = now;
+          arrowsRef.current.update(stage, t, cueRef.current.events, cueRef.current.cid, cueRef.current.lead);
+          stage.update(t);
+        }
         if (now - lastUi > 50) {
           lastUi = now;
           setTime(clock.time);
@@ -217,7 +272,7 @@ export default function LiveViewer() {
     };
     raf = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(raf);
-  }, [loopOn, loopA, loopB, offsetMs, loopGap]);
+  }, [loopOn, loopA, loopB, offsetMs, loopGap, fpsCap]);
 
   useEffect(() => {
     if (clockRef.current) clockRef.current.rate = rate;
@@ -251,6 +306,16 @@ export default function LiveViewer() {
   useEffect(() => {
     stageRef.current?.setStage(showStage);
   }, [showStage, index]);
+
+  useEffect(() => {
+    const stage = stageRef.current;
+    if (!stage) return;
+    stage.movingLights = lights;
+    stage.bloom = bloom;
+    stage.faces = faces;
+    stage.subBones = secondary;
+    stage.setResolution(resolution);
+  }, [lights, bloom, faces, secondary, resolution, index]);
 
   const seek = useCallback(
     (t: number) => {
@@ -581,11 +646,88 @@ export default function LiveViewer() {
               Formation minimap (N)
             </label>
             {index?.stage && (
-              <label className="flex items-center gap-2" title="The venue as exported from the game, lit like each song and MC in the game (house lights and coloured washes; no moving lights yet). A ~33 MB download the first time (T)">
+              <label className="flex items-center gap-2" title="The venue as exported from the game, lit like each song and MC in the game (house lights, colour washes and moving lights). A ~33 MB download the first time (T)">
                 <input type="checkbox" checked={showStage} onChange={(e) => update({ stage: e.target.checked })} className="accent-amber-500" />
                 3D stage (T)
               </label>
             )}
+            <label className="flex items-center gap-2" title="How much of the game's detail to draw. Lighter settings keep scrubbing and playback smooth on slower computers">
+              <span className="w-24 shrink-0">Quality</span>
+              <select
+                value={quality ?? "custom"}
+                onChange={(e) => {
+                  const q = e.target.value as Quality | "custom";
+                  if (q !== "custom") update(QUALITY[q].detail);
+                }}
+                className="min-w-0 flex-1 rounded bg-slate-900 px-1 py-0.5 text-slate-200 ring-1 ring-slate-700"
+              >
+                {(Object.keys(QUALITY) as Quality[]).map((q) => (
+                  <option key={q} value={q} title={QUALITY[q].title}>{QUALITY[q].label}</option>
+                ))}
+                {quality === null && <option value="custom">Custom</option>}
+              </select>
+            </label>
+            <details className="rounded bg-slate-900/50 px-2 py-1">
+              <summary className="cursor-pointer select-none text-slate-400">Advanced</summary>
+              <div className="mt-1.5 space-y-1.5">
+                <label className="flex items-center gap-2" title="The venue's moving lights (3D stage): beam cones, the light pools they cast on the floor, and string lights. 'Beams only' drops the floor pools, the costliest part">
+                  <span className="w-24 shrink-0">Moving lights</span>
+                  <select
+                    value={lights}
+                    onChange={(e) => update({ lights: e.target.value as Detail["lights"] })}
+                    className="min-w-0 flex-1 rounded bg-slate-900 px-1 py-0.5 text-slate-200 ring-1 ring-slate-700"
+                  >
+                    <option value="full">Full</option>
+                    <option value="beams">Beams only</option>
+                    <option value="off">Off</option>
+                  </select>
+                </label>
+                <label className="flex items-center gap-2" title="The game's glow around bright lights (3D stage)">
+                  <input type="checkbox" checked={bloom} onChange={(e) => update({ bloom: e.target.checked })} className="accent-amber-500" />
+                  Bloom
+                </label>
+                <label className="flex items-center gap-2" title="Expressions, blinking and lip-sync. 'Near camera' animates only members within 8 m of the camera">
+                  <span className="w-24 shrink-0">Faces</span>
+                  <select
+                    value={faces}
+                    onChange={(e) => update({ faces: e.target.value as Detail["faces"] })}
+                    className="min-w-0 flex-1 rounded bg-slate-900 px-1 py-0.5 text-slate-200 ring-1 ring-slate-700"
+                  >
+                    <option value="all">Everyone</option>
+                    <option value="near">Near camera</option>
+                    <option value="off">Off</option>
+                  </select>
+                </label>
+                <label className="flex items-center gap-2" title="Skirt, hair and accessory sway recorded in the stream">
+                  <input type="checkbox" checked={secondary} onChange={(e) => update({ secondary: e.target.checked })} className="accent-amber-500" />
+                  Skirt &amp; hair motion
+                </label>
+                <label className="flex items-center gap-2" title="Render at a fraction of the screen's resolution">
+                  <span className="w-24 shrink-0">Resolution</span>
+                  <select
+                    value={resolution}
+                    onChange={(e) => update({ resolution: Number(e.target.value) })}
+                    className="min-w-0 flex-1 rounded bg-slate-900 px-1 py-0.5 text-slate-200 ring-1 ring-slate-700"
+                  >
+                    <option value={1}>100%</option>
+                    <option value={0.75}>75%</option>
+                    <option value={0.5}>50%</option>
+                  </select>
+                </label>
+                <label className="flex items-center gap-2" title="Draw at most this many frames per second (saves battery and keeps the rest of the page responsive)">
+                  <span className="w-24 shrink-0">Frame rate</span>
+                  <select
+                    value={fpsCap}
+                    onChange={(e) => update({ fpsCap: Number(e.target.value) })}
+                    className="min-w-0 flex-1 rounded bg-slate-900 px-1 py-0.5 text-slate-200 ring-1 ring-slate-700"
+                  >
+                    <option value={0}>Max</option>
+                    <option value={60}>60 fps</option>
+                    <option value={30}>30 fps</option>
+                  </select>
+                </label>
+              </div>
+            </details>
             <label className="flex items-center gap-2" title="Spin and walk markers on the timeline, plus a cue and a floor arrow shortly before each of the followed member's moves (W)">
               <input type="checkbox" checked={moves} onChange={(e) => update({ moves: e.target.checked })} className="accent-amber-500" />
               Spin &amp; walk cues
