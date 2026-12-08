@@ -547,6 +547,19 @@ Unity's own humanoid look-at, ported in `src/engine/storyLookAt.ts`:
   `Inspix.Timeline.Avatar.CharacterMoveMixerBehaviour` (no bundle uses a CharacterMove track).
   Read from the 5.1.0 `libil2cpp.so` (in `.inspect-tmp/llll-alfa/`) with an Il2CppDumper run on its
   own metadata; its file offset = RVA - 0x4000, unlike 5.0.1's `dump.cs`.
+- **Hand props (mics, fans) are in the stream too.** Each one is a `CharacterItemManipulator`
+  spawn whose InitData (9-byte header, `u8, i32 count`, then `(u8 rpc, i32 len, value)`) holds
+  `ItemManipulator`'s SyncProperties: RpcId 0 CharacterId, 1 ItemId (i32), 2 IsVisible (bool, also
+  sent as updates). Props are destroyed and respawned at every costume change, and a member can
+  hold two at once (mic in the left hand, うちわ in the right in A Day in Summer Light's encore).
+  `alst_export.py` writes `items.json` (a full export, or `--items` alone). The props are `3d_item_<ItemId:D9>` prefabs
+  (`export_live_items.py` → `live/item/`, with the masterdata `liveitems` records in
+  `data_cache/live_items.json`: label, `bindBone` as a HumanBodyBones value, pose id).
+  `ItemManipulator.CreateItemObject` instantiates the prefab under the manipulator, keeping the
+  prefab root's grip offset, and `ItemSyncTransform` copies the bone's world position and rotation
+  (not scale) onto the manipulator (`LiveStage.placeItems`). `CharacterPoseReceiver` also sends a
+  grip pose id (e.g. 10011042 "L_Mic持ち"), but the `3d_pose_*` AvatarPoseSettings aren't in either
+  final catalog, and the captured finger muscles already close round the mic.
 
 ### Live venue and its lighting (`export_live_stage.py`, `export_live_lighting.py`, `export_live_dmx.py`)
 

@@ -33,6 +33,8 @@ Standard library only, so it runs with the transfer VM's python3.
 
 Usage:
   alst_export.py <alst dir> <out dir> --live-start 2026-03-30T10:50:00.489Z [--chunk-seconds 60]
+  (--faces, --subbones and --items write only lip/expressions, sub-bones or items.json; a full or
+  --index-only export also writes items.json, the hand props)
 """
 from __future__ import annotations
 
@@ -77,9 +79,72 @@ def costume_root(blob: bytes) -> tuple[list[float], list[float]] | None:
     return [round(v, 6) for v in vals[:3]], [round(v, 6) for v in vals[3:]]
 
 
+def item_init(blob: bytes) -> dict[int, bytes]:
+    """CharacterItemManipulator spawn field 11: u8 + i32 + i32 length header, then u8, i32 count and
+    that many (u8 RpcId, i32 length, value) SyncProperty values of Inspix ItemManipulator:
+    0 CharacterId (i32), 1 ItemId (i32), 2 IsVisible (bool). -> {RpcId: value bytes}; a truncated or
+    malformed list stops at the last whole value."""
+    out, o = {}, 9
+    if len(blob) < o + 5:
+        return out
+    (count,) = struct.unpack_from("<i", blob, o + 1)
+    o += 5
+    for _ in range(max(0, count)):
+        if o + 5 > len(blob):
+            break
+        rpc, n = blob[o], struct.unpack_from("<i", blob, o + 1)[0]
+        if n < 0 or o + 5 + n > len(blob):
+            break
+        out[rpc] = blob[o + 5:o + 5 + n]
+        o += 5 + n
+    return out
+
+
+def track_item(items: dict, kind: int, tid, fields: dict, t: float) -> None:
+    """Follow the members' hand props (microphones, fans, ...): the stream's CharacterItemManipulator
+    objects. The game (ItemManipulator.CreateItemObject / SetupItemObject) instantiates
+    3d_item_<ItemId:D9> under the manipulator and ItemSyncTransform copies the bind bone's world
+    position and rotation onto the manipulator every frame; the item record (masterdata liveitems:
+    label, bind bone, pose) is in live/item/items.json (scripts/export_live_items.py). Each costume
+    change destroys the items and spawns new ones. IsVisible updates carry no time of their own, so
+    t is the record time (video seconds), like the costume spawns.
+    items: {"open": {object id: entry}, "all": [entry]}, filled across segments."""
+    t = round(max(0.0, t), 3)
+    open_ = items.setdefault("open", {})
+    if kind == 128 and A.spawn_name(fields.get(10, [b""])[0]) == "CharacterItemManipulator":
+        init = item_init(fields.get(11, [b""])[0])
+        if tid in open_ or len(init.get(0, b"")) < 4 or len(init.get(1, b"")) < 4:
+            return
+        entry = {"cid": struct.unpack_from("<i", init[0])[0], "item": struct.unpack_from("<i", init[1])[0],
+                 "from": t, "until": None, "visible": [[t, int(init.get(2, b"\1")[:1] == b"\1")]]}
+        open_[tid] = entry
+        items.setdefault("all", []).append(entry)
+    elif kind == 129 and tid in open_:
+        for method, blob in zip(fields.get(9, []), fields.get(10, [])):
+            vis = open_[tid]["visible"]
+            if method == 2 and blob[:1] in (b"\0", b"\1") and vis[-1][1] != blob[0]:
+                vis.append([t, blob[0]])
+    elif kind == 130 and tid in open_:
+        open_.pop(tid)["until"] = t  # the id is free again: a later spawn with it is a new prop
+
+
+def write_items(items: dict, out_dir: Path) -> None:
+    """<out>/items.json: {"format", "members": {character id: [{"item", "from", "until" (null = to
+    the end), "visible": [[t, 0|1], ...] (changes only, starting at "from")}]}}."""
+    objects = items.get("all", [])
+    members: dict[str, list] = {}
+    for o in sorted(objects, key=lambda o: (o["cid"], o["from"])):
+        members.setdefault(str(o["cid"]), []).append({k: o[k] for k in ("item", "from", "until", "visible")})
+    (out_dir / "items.json").write_text(json.dumps({"format": "live-items/1", "members": members},
+                                                   separators=(",", ":")))
+    print(f"wrote items.json: {len(objects)} item objects for {len(members)} members, "
+          f"items {sorted({o['item'] for o in objects})}")
+
+
 def scan_segment(path: Path, live_start_us: int, owners: dict, costumes: dict, offsets: list,
                  timeline_events: list | None = None, receivers: dict | None = None,
-                 visibility: dict | None = None, faces: dict | None = None, roots: dict | None = None):
+                 visibility: dict | None = None, faces: dict | None = None, roots: dict | None = None,
+                 items: dict | None = None):
     """-> {character id: list of (packet time, pos, quat, muscles bytes)} for one segment.
 
     costumes: character id -> {costume: first record time (s since live start)}
@@ -87,6 +152,7 @@ def scan_segment(path: Path, live_start_us: int, owners: dict, costumes: dict, o
     timeline_events: (packet time, timeline id) from TimelineReceiver updates
     visibility: character id -> set of (packet time of change, visible) from VisibleCommunicator
       (16-byte updates: u8 visible, 7 bytes padding, f64 time of the change on the packet clock)
+    items: the hand props (track_item)
     """
     out: dict[int, list] = {}
     receivers = {} if receivers is None else receivers
@@ -101,6 +167,8 @@ def scan_segment(path: Path, live_start_us: int, owners: dict, costumes: dict, o
                 for f, w, x in A.try_message(inner) or []:
                     fields.setdefault(f, []).append(x)
                 tid = fields.get(8, [None])[0]
+                if items is not None:
+                    track_item(items, kind, tid, fields, (rec_ts - live_start_us) / 1e6)
                 if kind == 128:
                     name = A.spawn_name(fields.get(10, [b""])[0])
                     extra = fields.get(11, [b""])[0]
@@ -253,11 +321,19 @@ def main() -> None:
     ap.add_argument("--index-only", action="store_true", help="rebuild index.json, keep the existing chunks")
     ap.add_argument("--faces", action="store_true", help="only write lip chunks + expressions.json")
     ap.add_argument("--subbones", action="store_true", help="only write sub-bone chunks (sub/chunk_NNNN.bin)")
+    ap.add_argument("--items", action="store_true", help="only write items.json (hand props; a full export writes it too)")
     a = ap.parse_args()
 
     live_start = datetime.datetime.fromisoformat(a.live_start.replace("Z", "+00:00"))
     live_start_us = int(live_start.timestamp() * 1e6)
     segments = playlist_segments(a.alst_dir)
+    if a.items:
+        a.out_dir.mkdir(parents=True, exist_ok=True)
+        items: dict = {}
+        for seg in segments:
+            scan_segment(seg, live_start_us, {}, {}, [], items=items)
+        write_items(items, a.out_dir)
+        return
     (a.out_dir / "motion").mkdir(parents=True, exist_ok=True)
 
     # Pass 1: calibrate the packet clock against video time on a sample of segments.
@@ -295,9 +371,10 @@ def main() -> None:
 
     costumes, timeline_events, receivers, visibility, roots = {}, [], {}, {}, {}
     faces = {"lip": {}, "expr": {}} if a.faces else None
+    items: dict | None = None if a.faces or a.subbones else {}
     for i, seg in enumerate(segments):
         per_member = scan_segment(seg, live_start_us, owners, costumes, [], timeline_events, receivers, visibility,
-                                  faces, roots)
+                                  faces, roots, items)
         if a.faces:
             if i % 50 == 0:
                 print(f"  segment {i}/{len(segments)} (faces)", flush=True)
@@ -408,6 +485,7 @@ def main() -> None:
             old_t = notes.get((t["timeline"], round(t["start"], 1)), {})
             t.update({k: v for k, v in old_t.items() if k not in ("start", "timeline")})
     (a.out_dir / "index.json").write_text(json.dumps(index, indent=1, ensure_ascii=False))
+    write_items(items or {}, a.out_dir)
     print(f"wrote {len(chunks)} chunks ({total_bytes / 1e6:.1f} MB), {len(index['members'])} members, "
           f"duration {last_t:.0f}s -> {a.out_dir}")
 
