@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
-  Bone, BookmarkPlus, Crosshair, Eye, EyeOff, FlipHorizontal2, Pause, Play, Repeat, StepBack, StepForward, Video, Volume2,
-  VolumeX, X,
+  Bone, BookmarkPlus, Circle, Crosshair, Eye, EyeOff, FlipHorizontal2, Pause, Play, Repeat, Square, StepBack, StepForward, Video,
+  Volume2, VolumeX, X,
 } from "lucide-react";
 import { ChunkStore, type LiveIndex } from "./motion";
 import { LiveStage, MEMBER_COLORS, type CameraPreset } from "./LiveStage";
@@ -11,11 +11,13 @@ import { fmt } from "./format";
 import { MoveArrows, cueMemberFor, leadFor } from "./moves";
 import { MoveCue, MoveTicks, useMoves } from "./MoveCues";
 import { assetUrl } from "../remoteAssets";
+import { ClipRecorder, downloadBlob, recordingSupported } from "./recorder";
 
 /**
  * Fes×LIVE 3D choreo viewer: the decoded live motion of every member on a free-camera stage,
  * with the live's audio as the clock. Slow-mo, frame stepping, A/B loops, mirroring, solo/hide
- * and follow-cam for studying the choreography.
+ * and follow-cam for studying the choreography. Record (recorder.ts) saves what's on screen as a
+ * practice clip: one pass of the A/B loop, or until stopped.
  *
  * Data (see scripts/alst_export.py, export_live_avatar.py, export_live_costume.py):
  *   /assets/live/<live>/index.json, motion/chunk_NNNN.bin, audio.m4a
@@ -98,6 +100,11 @@ export default function LiveViewer() {
   /** Wall-clock time (performance.now) when a paused loop repeat resumes, during a loop gap. */
   const resumeAtRef = useRef<number | null>(null);
   const [gapLeft, setGapLeft] = useState<number | null>(null);
+  /** Practice-clip recording: the recorder, the live time it stops at (one loop pass) and its file name. */
+  const recRef = useRef<{ rec: ClipRecorder; until: number | null; name: string } | null>(null);
+  const [rec, setRec] = useState<{ phase: "starting" | "recording" | "saving"; seconds: number; length: number | null } | null>(null);
+  const [recNote, setRecNote] = useState<string | null>(null);
+  const recSupported = useMemo(recordingSupported, []);
   const update = useCallback((p: Partial<Settings>) => setSettings((s) => ({ ...s, ...p })), []);
   useEffect(() => localStorage.setItem(storageKey, JSON.stringify(settings)), [storageKey, settings]);
 
@@ -182,6 +189,11 @@ export default function LiveViewer() {
       const stage = stageRef.current;
       if (clock && stage) {
         clock.sync();
+        const r = recRef.current;
+        if (r && r.until !== null && clock.time >= r.until) {
+          clock.pause();
+          stopRecordingRef.current();
+        } else if (r) r.rec.setPaused(clock.paused);
         if (loopOn && loopA !== null && loopB !== null && loopB > loopA && clock.time >= loopB) {
           clock.time = loopA;
           if (loopGap > 0) {
@@ -201,6 +213,8 @@ export default function LiveViewer() {
           setTime(clock.time);
           setPlaying(!clock.paused || resumeAtRef.current !== null);
           setGapLeft(resumeAtRef.current === null ? null : Math.ceil((resumeAtRef.current - now) / 1000));
+          const rr = recRef.current;
+          if (rr) setRec((p) => (p && p.phase === "recording" ? { ...p, seconds: rr.rec.seconds } : p));
           setSilent(clock.silentReason);
           setBuffering(!storeRef.current?.isReady(t));
           setModels(stage.loadedModels());
@@ -348,6 +362,80 @@ export default function LiveViewer() {
     const name = `${song?.label ?? "Live"} ${rel(loopA)}–${rel(loopB)}`;
     update({ segments: [...segments, { id: `${Date.now()}`, name, a: loopA, b: loopB }] });
   };
+  const stopRecording = useCallback(async () => {
+    const r = recRef.current;
+    if (!r) return;
+    recRef.current = null;
+    setRec((p) => (p ? { ...p, phase: "saving" } : p));
+    const blob = await r.rec.stop();
+    setRec(null);
+    if (!blob.size) {
+      setRecNote("Nothing was recorded.");
+      return;
+    }
+    downloadBlob(blob, `${r.name}.${r.rec.extension}`);
+    setRecNote(
+      `Saved ${r.name}.${r.rec.extension} (${(blob.size / 1e6).toFixed(1)} MB)` +
+        (r.rec.hasAudio
+          ? ""
+          : audioRef.current?.error
+            ? " without sound: this browser can't play the live's audio"
+            : " without sound: this browser can't capture the audio"),
+    );
+  }, []);
+  const stopRecordingRef = useRef(stopRecording);
+  stopRecordingRef.current = stopRecording;
+
+  /**
+   * Record a practice clip of what's on screen. With an A/B loop it records one pass of the loop
+   * (waiting at A until that stretch's motion and models are loaded); otherwise it plays from here
+   * until stopped. Pausing pauses the recording.
+   */
+  const startRecording = useCallback(async () => {
+    const stage = stageRef.current;
+    const clock = clockRef.current;
+    if (!stage || !clock || recRef.current || rec) return;
+    const loop = loopA !== null && loopB !== null && loopB > loopA ? { a: loopA, b: loopB } : null;
+    const from = loop?.a ?? clock.time;
+    const song = songs.find((s) => from >= s.start && from < s.end);
+    const rel = (t: number) => fmt(t - (song?.start ?? 0)).replace(/\.\d$/, "").replace(":", "m");
+    const name = [
+      liveId,
+      song?.label ?? "",
+      loop ? `${rel(loop.a)}-${rel(loop.b)}` : rel(from),
+      rate !== 1 ? `${rate}x` : "",
+      mirror ? "mirrored" : "",
+    ].filter(Boolean).join(" ").replace(/[\\/:*?"<>|]/g, "_");
+    setRecNote(null);
+    setRec({ phase: "starting", seconds: 0, length: loop ? (loop.b - loop.a) / rate : null });
+    if (loop) {
+      clock.pause();
+      resumeAtRef.current = null;
+      seek(loop.a);
+      const t = loop.a + offsetMs / 1000;
+      const deadline = performance.now() + 20_000;
+      while (performance.now() < deadline &&
+             (!storeRef.current?.isReady(t) || stage.pendingStageModels(t).length > 0 || stage.stageLoading)) {
+        await new Promise((r) => setTimeout(r, 100));
+      }
+      await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))); // A drawn
+    }
+    if (stageRef.current !== stage) return setRec(null);
+    const recorder = new ClipRecorder(stage.renderer.domElement, audioRef.current);
+    recRef.current = { rec: recorder, until: loop?.b ?? null, name };
+    recorder.start();
+    clock.play();
+    setRec({ phase: "recording", seconds: 0, length: loop ? (loop.b - loop.a) / rate : null });
+  }, [loopA, loopB, songs, liveId, rate, mirror, offsetMs, seek, rec]);
+
+  const toggleRecording = useCallback(() => {
+    if (recRef.current) stopRecording();
+    else startRecording();
+  }, [startRecording, stopRecording]);
+
+  // a recording in progress is dropped (not saved) if the viewer goes away
+  useEffect(() => () => void recRef.current?.rec.stop(), []);
+
   const playSegment = (s: Segment) => loopSong({ start: s.a, end: s.b });
   const renameSegment = (id: string, name: string) =>
     update({ segments: segments.map((s) => (s.id === id ? { ...s, name } : s)) });
@@ -388,6 +476,7 @@ export default function LiveViewer() {
       else if (k === "v" && follow !== null) startFanCam(fanCam ? null : follow);
       else if (k === "w") update({ moves: !moves });
       else if (k === "t" && index?.stage) update({ stage: !showStage });
+      else if (k === "r" && recSupported) toggleRecording();
       else handled = false;
       if (handled) e.preventDefault();
     };
@@ -469,6 +558,13 @@ export default function LiveViewer() {
             {follow !== null && (
               <span className="rounded bg-black/70 px-1.5 py-0.5" style={{ color: MEMBER_COLORS[follow] }}>
                 {fanCam ? "Fan cam" : "Following"} {index?.members.find((m) => m.characterId === follow)?.name}
+              </span>
+            )}
+            {rec && (
+              <span className="flex items-center gap-1 rounded bg-rose-600/90 px-1.5 py-0.5 font-medium text-white">
+                <Circle size={8} fill="currentColor" />
+                {rec.phase === "starting" ? "Getting ready…" : rec.phase === "saving" ? "Saving…" : `REC ${fmt(rec.seconds)}`}
+                {rec.phase === "recording" && rec.length !== null && <span className="text-rose-100/80"> / {fmt(rec.length)}</span>}
               </span>
             )}
             {buffering && <span className="rounded bg-black/70 px-1.5 py-0.5 text-slate-300">Loading motion…</span>}
@@ -650,7 +746,7 @@ export default function LiveViewer() {
             <div><kbd>Space</kbd> play · <kbd>,</kbd>/<kbd>.</kbd> frame · <kbd>←</kbd>/<kbd>→</kbd> ±1s</div>
             <div><kbd>[</kbd>/<kbd>]</kbd> speed · <kbd>A</kbd>/<kbd>B</kbd>/<kbd>L</kbd>/<kbd>C</kbd> loop · <kbd>S</kbd> save loop</div>
             <div><kbd>M</kbd> mirror · <kbd>K</kbd> skeleton · <kbd>P</kbd> plain · <kbd>N</kbd> minimap · <kbd>1</kbd>–<kbd>5</kbd> cameras · <kbd>F</kbd> unfollow · <kbd>V</kbd> fan cam · <kbd>D</kbd> split</div>
-            <div><kbd>W</kbd> spin &amp; walk cues · <kbd>T</kbd> 3D stage</div>
+            <div><kbd>W</kbd> spin &amp; walk cues · <kbd>T</kbd> 3D stage · <kbd>R</kbd> record</div>
             <div>Drag to orbit, right-drag to pan, wheel to zoom.</div>
             <label className="mt-2 flex items-center gap-2">
               Audio sync
@@ -759,6 +855,27 @@ export default function LiveViewer() {
           >
             <Bone size={12} /> Skeleton
           </button>
+          <button
+            onClick={toggleRecording}
+            disabled={!recSupported || rec?.phase === "saving"}
+            className={`flex items-center gap-1 rounded px-1.5 py-0.5 text-xs disabled:opacity-40 ${rec ? "bg-rose-600 text-white" : "bg-slate-800 hover:bg-slate-700"}`}
+            title={
+              !recSupported
+                ? "This browser can't record the canvas"
+                : "Save what's on screen as a video: one pass of the A/B loop if set, else until you stop (R). Keep this tab in front while it records."
+            }
+          >
+            {rec ? <Square size={11} fill="currentColor" /> : <Circle size={11} className="text-rose-400" fill="currentColor" />}
+            {rec ? "Stop" : loopA !== null && loopB !== null && loopB > loopA ? "Record loop" : "Record"}
+          </button>
+          {recNote && (
+            <span className="flex items-center gap-1 text-xs text-slate-400">
+              {recNote}
+              <button onClick={() => setRecNote(null)} className="text-slate-600 hover:text-slate-300" aria-label="Dismiss">
+                <X size={12} />
+              </button>
+            </span>
+          )}
           <div className="ml-auto flex items-center gap-1.5">
             <button onClick={() => update({ muted: !muted })} className="text-slate-300 hover:text-white" aria-label={muted ? "Unmute" : "Mute"}>
               {muted || volume === 0 ? <VolumeX size={16} /> : <Volume2 size={16} />}
@@ -781,6 +898,7 @@ export default function LiveViewer() {
         ref={audioRef}
         src={`${base}/audio.m4a`}
         preload="metadata"
+        crossOrigin="anonymous" // so recorder.ts can capture it (the store and signer allow any origin)
       />
     </div>
   );

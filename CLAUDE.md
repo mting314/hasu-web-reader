@@ -68,7 +68,9 @@ account hit Google's project quota). **Private since 2026-11-25**: no public rea
 `.github/workflows/deploy-pages.yml`) gets short-lived V4 signed URLs via 302 redirects from
 the Cloud Run service `hasu-asset-signer` (`services/asset-signer/`,
 `https://hasu-asset-signer-278890546984.us-central1.run.app`), while local dev reads
-`public/assets/`. CORS GET/HEAD from `*` is still set.
+`public/assets/`. CORS GET/HEAD from `*` is still set, and the signer's redirect sends it too: the live
+viewer loads its audio with `crossOrigin="anonymous"` so practice-clip recording (`src/live/recorder.ts`) can
+capture it, and without CORS that audio wouldn't load at all.
 GLB/JSON are stored gzip-encoded; `.webm` is labelled `audio/webm`.
 `Cache-Control: public, max-age=3600` while models are still being re-exported; only switch to
 long/immutable caching with versioned paths.
