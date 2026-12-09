@@ -32,12 +32,14 @@ export function createFaceBonesCopier(
     const b = root.getObjectByName(body);
     return f && b ? { face: f, body: b } : null;
   };
-  const p = pairs;
-  const spine = p.spine03 ? find(p.spine03) : null;
+  const spine = pairs.spine03 ? find(pairs.spine03) : null;
   const locals = (["neck", "head", "leftEye", "rightEye"] as const)
-    .map((k) => (p[k] ? find(p[k]) : null))
+    .map((k) => (pairs[k] ? find(pairs[k]) : null))
     .filter((x): x is { face: THREE.Object3D; body: THREE.Object3D } => x !== null);
   if (!spine && !locals.length) return null;
+  // the choreo viewer's face hangs under the body head: walking its parent's chain covers UpperChest's
+  let bodyAbove = false;
+  for (let o = spine?.face.parent ?? null; o && !bodyAbove; o = o.parent) bodyAbove = o === spine!.body;
 
   const world = new THREE.Matrix4();
   const parentInv = new THREE.Matrix4();
@@ -46,8 +48,8 @@ export function createFaceBonesCopier(
   const scale = new THREE.Vector3();
   return () => {
     if (spine?.face.parent) {
-      spine.body.updateWorldMatrix(true, false);
       spine.face.parent.updateWorldMatrix(true, false);
+      if (!bodyAbove) spine.body.updateWorldMatrix(true, false);
       // spine03.position / .rotation = UpperChest's (world space); its own scale stays
       spine.body.matrixWorld.decompose(pos, quat, scale);
       world.compose(pos, quat, spine.face.scale);

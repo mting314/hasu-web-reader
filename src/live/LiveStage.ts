@@ -116,9 +116,9 @@ interface Rig {
   loading: boolean;
   nodes: (THREE.Object3D | null)[];
   /**
-   * The face model has its own spine/neck/head bones under the body's upper chest; in the game
-   * RotationConstraints make them copy the body's bones. Pairs of (face bone, body bone, rest
-   * offset = inverse(body rest world) * face rest world), parents first.
+   * The game's FaceBonesCopier (createFaceBonesCopier, liveFaceBonePairs): the face rig's spine takes the
+   * body's UpperChest world pose, its neck, head and eyes the body's local rotations. null without a
+   * face rig to copy onto: the face then just follows the body head it's exported under.
    */
   copyFaceBones: (() => void) | null;
   /** Expression/lip/blink driver, when the costume has a face rig export. */
@@ -273,10 +273,22 @@ function liveFaceBonePairs(av: AvatarJson): FaceBonePairs {
   const fields = [["spine03", "UpperChest", "Spine_03"], ["neck", "Neck", "Neck"], ["head", "Head", "Head"],
     ["leftEye", "LeftEye", "LEye"], ["rightEye", "RightEye", "REye"]] as const;
   for (const [field, human, face] of fields) {
-    const body = av.bones[human];
+    // the spine falls back to Chest like export_live_costume.attach_face
+    const body = av.bones[human] ?? (human === "UpperChest" ? av.bones.Chest : undefined);
     if (body !== undefined) out[field] = [name(`${chr}_${face}`), name(av.nodes[body].name)];
   }
   return out;
+}
+
+/**
+ * The face copier for a live costume, or null. Only with its spine pair: the face is exported under the
+ * body head, so copying the neck and head without placing the spine would turn the face twice.
+ */
+function liveFaceCopier(model: THREE.Object3D, av: AvatarJson): (() => void) | null {
+  const pairs = liveFaceBonePairs(av);
+  const spine = pairs.spine03;
+  if (!spine || !model.getObjectByName(spine[0]) || !model.getObjectByName(spine[1])) return null;
+  return createFaceBonesCopier(model, pairs);
 }
 
 interface Member {
@@ -951,7 +963,7 @@ export class LiveStage {
           const byName = (n: string) => model.getObjectByName(THREE.PropertyBinding.sanitizeNodeName(n)) ?? null;
           const sub = { move: (av.subBones?.move ?? []).map(byName), rotate: (av.subBones?.rotate ?? []).map(byName) };
           rig.nodes = av.nodes.map((n) => byName(n.name));
-          rig.copyFaceBones = createFaceBonesCopier(model, liveFaceBonePairs(av));
+          rig.copyFaceBones = liveFaceCopier(model, av);
           rig.face = fj ? new FaceRig(fj, model) : null;
           rig.sub = sub;
           rig.subRest = {
