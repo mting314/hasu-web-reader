@@ -38,6 +38,7 @@ import collections
 import io
 import json
 import math
+import struct
 import sys
 from pathlib import Path
 
@@ -56,24 +57,40 @@ LIGHTBAKE_SLOTS = ("_Default_LightMap", "_A_Lightmap", "_Mask", "_NormalMap", "_
 ADDITIVE_SHADERS = ("Inspix/InGame/Light/", "Densyoku", "rs_penlight", "RS_Fixture2504")
 
 
-def forward_state(form: dict) -> dict | None:
-    """m_State of the shader's colour pass (first pass that isn't a depth/shadow/meta pass)."""
+def forward_pass(form: dict) -> dict | None:
+    """The shader's colour pass (first pass that isn't a depth/shadow/meta pass)."""
     for sub in form.get("m_SubShaders", [])[:1]:
         for p in sub.get("m_Passes", []):
-            st = p.get("m_State", {})
-            if not any(k in st.get("m_Name", "") for k in ("Depth", "Shadow", "Meta", "Motion")):
-                return st
+            if not any(k in p.get("m_State", {}).get("m_Name", "") for k in ("Depth", "Shadow", "Meta", "Motion")):
+                return p
     return None
 
 
-def shader_discards(tt: dict) -> bool:
-    """Does any of the shader's compiled fragment programs discard? (Metal source in its LZ4 blobs.)"""
-    blob = bytes(tt.get("compressedBlob", b""))
-    for offs, clens, dlens in zip(tt.get("offsets", []), tt.get("compressedLengths", []), tt.get("decompressedLengths", [])):
-        for off, cl, dl in zip(offs, clens, dlens):
-            if b"discard_fragment" in lz4.block.decompress(blob[off:off + cl], uncompressed_size=dl):
-                return True
-    return False
+def forward_state(form: dict) -> dict | None:
+    """m_State of the shader's colour pass."""
+    p = forward_pass(form)
+    return p.get("m_State", {}) if p else None
+
+
+def forward_discards(tt: dict) -> bool:
+    """
+    Does every compiled fragment variant of the shader's colour pass discard? The (only) platform's
+    LZ4 chunks hold an index (count, then offset / length / chunk per program) in chunk 0 and the
+    programs' Metal source; the pass's subprograms point into it by m_BlobIndex. Keyword-gated
+    discards (e.g. LOD cross-fade) and other passes' don't make the material a cutout.
+    """
+    blob = bytes(tt["compressedBlob"])
+    chunks = [lz4.block.decompress(blob[off:off + cl], uncompressed_size=dl)
+              for off, cl, dl in zip(tt["offsets"][0], tt["compressedLengths"][0], tt["decompressedLengths"][0])]
+    prog = forward_pass(tt["m_ParsedForm"])["progFragment"]
+    subs = [*prog.get("m_SubPrograms", []), *(s for lst in prog.get("m_PlayerSubPrograms", []) for s in lst)]
+    if not subs:
+        return False
+    for s in subs:
+        off, length, chunk = struct.unpack_from("<iii", chunks[0], 4 + 12 * s["m_BlobIndex"])
+        if b"discard_fragment" not in chunks[chunk][off:off + length]:
+            return False
+    return True
 
 
 class StageExporter:
@@ -83,7 +100,7 @@ class StageExporter:
         self.out.g.asset.generator = "hasu-web-reader export_live_stage.py (UnityPy)"
         self.images: dict[tuple, int | None] = {}
         self.materials: dict[tuple, int] = {}
-        self.discards: dict[str, bool] = {}  # shader name -> its fragment programs discard
+        self.discards: dict[tuple, bool] = {}  # shader -> its colour pass always discards (forward_discards)
         self.handlers: dict[tuple, tuple] = {}
         self.stats = collections.Counter()
         self.notes: list[str] = []
@@ -150,9 +167,18 @@ class StageExporter:
         # (RS_LightBake_Add_BothCutout on the flower and leaf cards, the other RS_LightBake_Add_*,
         # RS_LightMap_UnlitCutOut). RS_LightBake_Ref (floors) and RS_CrossFade are AlphaToMask On too
         # but never discard, and their alpha is opaque.
-        if a2m and sh_tt is not None and shader not in self.discards:
-            self.discards[shader] = shader_discards(sh_tt)
-        clip = floats.get("_AlphaClip") == 1 or (a2m and self.discards.get(shader, False))
+        lit_clip = floats.get("_AlphaClip") == 1
+        graph_clip = False
+        if a2m and not lit_clip and sh_tt is not None:
+            sk = ref_key(sh)
+            if sk not in self.discards:
+                try:
+                    self.discards[sk] = forward_discards(sh_tt)
+                except Exception as e:  # noqa: BLE001
+                    self.discards[sk] = False
+                    self.notes.append(f"{shader}: couldn't read its programs ({e}); exported without alpha clip")
+            graph_clip = self.discards[sk]
+        clip = lit_clip or graph_clip
         base = colors.get("_BaseColor") or colors.get("_Color") or [1, 1, 1, 1]
         cull = floats.get("_Cull", floats.get("_CullMode", 2.0))
         gm = G.Material(name=m.m_Name, doubleSided=bool(cull == 0),
@@ -164,7 +190,9 @@ class StageExporter:
             gm.alphaMode = "BLEND"
         elif clip:
             gm.alphaMode = "MASK"
-            gm.alphaCutoff = float(next((floats[k] for k in ("_Threshold", "_AlphaClipThreshold", "_Cutoff") if k in floats), 0.5))
+            # URP Lit compares against _Cutoff, the Shader Graphs against _Threshold
+            order = ("_Cutoff", "_AlphaClipThreshold") if lit_clip else ("_Threshold", "_AlphaClipThreshold", "_Cutoff")
+            gm.alphaCutoff = float(next((floats[k] for k in order if k in floats), 0.5))
         gm.extras = {"unityShader": shader, "additive": bool(additive),
                      "unity": {"floats": floats, "colors": colors,
                                "textures": {s: i for s, i in tex.items() if i is not None},
@@ -416,6 +444,9 @@ def compare(new: Path, old: Path):
             for n in set(ma) & set(mb)
             if ma[n].alphaMode != mb[n].alphaMode or (ma[n].extras or {}).get("additive") != (mb[n].extras or {}).get("additive")]
     print(f"materials with a different alpha mode / additive flag: {len(diff)} {diff[:8]}")
+    cut = [(n, ma[n].alphaCutoff, mb[n].alphaCutoff) for n in set(ma) & set(mb)
+           if ma[n].alphaMode == mb[n].alphaMode == "MASK" and ma[n].alphaCutoff != mb[n].alphaCutoff]
+    print(f"MASK materials with a different alpha cutoff: {len(cut)} {cut[:8]}")
 
     def tris(g):
         out = collections.Counter()

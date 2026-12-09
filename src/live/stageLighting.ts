@@ -181,7 +181,6 @@ export async function createLightbakeMaterial(
   const baseSlot = ["_Base_color", "_BaseMap", "_MainTex", "_Base"].find((s) => u.textures[s] !== undefined);
   const f = u.floats, c = u.colors;
   const repeat = shader.includes("RS_LightBake_Ref") && c._Repeat ? c._Repeat : [1, 1, 0, 0];
-  const threshold = f._Threshold ?? f._AlphaClipThreshold ?? f._Cutoff ?? 0.5;
   // URP Lit variants: metallic/smoothness from _MetallicMap (uv2, × _Metallic/_Glossiness) on the
   // floor, from _Mask (uv1, × _Metallic/_Smoothness) on the seal; the seal reflects its own probe
   const seal = shader.includes("RS_FlowerSeal");
@@ -210,7 +209,7 @@ export async function createLightbakeMaterial(
       uRepeat: { value: new THREE.Vector4(...(repeat as [number, number, number, number])) },
       uAColor: { value: CHANNELS.map((ch) => vec3Of(c[`_A_Lightmap_${ch}`], 0)) },
       uAIntensity: { value: CHANNELS.map((ch) => f[`_A_Lightmap_${ch}_Intensity`] ?? 1) },
-      uAlphaTest: { value: src.alphaTest > 0 ? threshold : 0 },
+      uAlphaTest: { value: src.alphaTest }, // the export's alphaCutoff (export_live_stage.py picks the shader's threshold)
       uBlend: { value: src.transparent ? 1 : 0 },
     },
     transparent: src.transparent,
