@@ -382,7 +382,7 @@ class CostumeExporter:
         g = self.out.g
         if webp:
             if any(h in tex.m_Name.lower() for h in DATA_TEXTURE_HINTS):
-                img.save(buf, "WEBP", lossless=True, method=4)
+                img.save(buf, "WEBP", lossless=True, exact=True, method=4)  # exact: keep RGB under alpha 0 (control maps)
             else:
                 img.save(buf, "WEBP", quality=92, method=4)
             g.images.append(G.Image(name=tex.m_Name, mimeType="image/webp", bufferView=self.out.view(buf.getvalue())))

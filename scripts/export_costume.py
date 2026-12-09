@@ -189,7 +189,7 @@ class CostumeExporter:
         name = tex.m_Name
         buf = io.BytesIO()
         if any(h in name.lower() for h in DATA_TEXTURE_HINTS):
-            img.save(buf, "WEBP", lossless=True, method=4)
+            img.save(buf, "WEBP", lossless=True, exact=True, method=4)  # exact: keep RGB under alpha 0 (control maps)
         else:
             img.save(buf, "WEBP", quality=92, method=4)
         g = self.glb.gltf
