@@ -13,6 +13,17 @@ export default {
         // touch screens: bigger targets, touch gestures instead of keyboard shortcuts
         touch: { raw: "(pointer: coarse)" },
       },
+      keyframes: {
+        // the choreo viewer's "‹ −5" skip flash popping in (it fades out with a transition, so no
+        // fill mode: the animation mustn't hold the opacity)
+        "seek-pop": {
+          "0%": { opacity: "0", transform: "scale(0.85)" },
+          "100%": { opacity: "1", transform: "scale(1)" },
+        },
+      },
+      animation: {
+        "seek-pop": "seek-pop 0.15s ease-out",
+      },
       fontFamily: {
         sans: ["Inter", "Noto Sans JP", "system-ui", "sans-serif"],
         jp: ["Noto Sans JP", "Hiragino Sans", "Meiryo", "sans-serif"],

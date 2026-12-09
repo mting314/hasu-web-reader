@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
-  Bone, BookmarkPlus, Circle, Crosshair, Eye, EyeOff, FlipHorizontal2, Info, LayoutGrid, Maximize2, Minimize2, Pause, Play, Repeat,
+  Bone, BookmarkPlus, ChevronLeft, ChevronRight, Circle, Crosshair, Eye, EyeOff, FlipHorizontal2, Info, LayoutGrid, Maximize2, Minimize2, Pause, Play, Repeat,
   RotateCcw, RotateCw, Square, StepBack, StepForward, Video, Volume2, VolumeX, X,
 } from "lucide-react";
 import { ChunkStore, type LiveIndex } from "./motion";
@@ -143,9 +143,36 @@ const DEFAULTS: Settings = {
   rate: 1, mirror: false, offsetMs: 0, hidden: [], skeleton: false, volume: 1, muted: false,
   othersOpacity: 1, fanFacing: false, loopGap: 0, segments: [],
   split: false, minimap: true,
-  moves: true, stage: false,
+  moves: false, stage: false,
   ...QUALITY.game.detail,
 };
+/**
+ * Defaults that changed after settings were first saved: the keys each version drops once from every
+ * live's saved settings, so they take the new default (anything set again afterwards sticks). The
+ * version reached is kept device-wide, so a tab still on an older build can't make it run again.
+ */
+const SETTINGS_RESETS: Record<number, (keyof Settings)[]> = {
+  2: ["moves", "fanFacing"], // the spin & walk cues and the fan cam staying in front start off
+};
+const SETTINGS_VERSION_KEY = "live-viewer:settings-version";
+function migrateSavedSettings() {
+  const from = Number(localStorage.getItem(SETTINGS_VERSION_KEY) ?? 1);
+  const drop = Object.entries(SETTINGS_RESETS).flatMap(([v, keys]) => (Number(v) > from ? keys : []));
+  if (drop.length === 0) return;
+  for (let i = 0; i < localStorage.length; i++) {
+    const key = localStorage.key(i);
+    if (!key?.startsWith("live-viewer:")) continue;
+    try {
+      const saved = JSON.parse(localStorage.getItem(key) ?? "");
+      if (!saved || typeof saved !== "object" || !("rate" in saved)) continue; // not a live's settings
+      for (const k of drop) delete saved[k];
+      localStorage.setItem(key, JSON.stringify(saved));
+    } catch {
+      // not JSON: not ours to fix
+    }
+  }
+  localStorage.setItem(SETTINGS_VERSION_KEY, String(Math.max(...Object.keys(SETTINGS_RESETS).map(Number))));
+}
 
 export default function LiveViewer({ liveId }: { liveId: string }) {
   const params = useMemo(() => new URLSearchParams(window.location.search), []);
@@ -178,7 +205,9 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
   const [camera, setCameraState] = useState<CameraPreset>("front");
   const [settings, setSettings] = useState<Settings>(() => {
     try {
-      const live = JSON.parse(localStorage.getItem(storageKey) ?? "{}");
+      migrateSavedSettings();
+      const saved = JSON.parse(localStorage.getItem(storageKey) ?? "{}");
+      const live = saved && typeof saved === "object" ? saved : {};
       const device = JSON.parse(localStorage.getItem(DETAIL_STORAGE_KEY) ?? "null");
       // a first visit on a phone or tablet starts on Light rather than everything the game draws
       const first = device === null && isTouch() ? QUALITY.light.detail : {};
@@ -532,6 +561,36 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
     [duration],
   );
 
+  /**
+   * Skip by delta seconds with a YouTube-style "‹ −5" flash on that side of the stage; skips the same
+   * way while it's still showing add up (−5, −10, …).
+   */
+  const [seekFlash, setSeekFlash] = useState<{ amount: number; n: number; fading: boolean } | null>(null);
+  /** repeat: a held key's auto-repeat, which adds to the total without popping the flash in again */
+  const seekBy = (delta: number, repeat = false) => {
+    const clock = clockRef.current;
+    if (!clock) return;
+    const from = clock.time;
+    seek(from + delta);
+    const moved = clock.time - from; // less than delta at either end of the live
+    if (Math.abs(moved) < 0.05) return;
+    setSeekFlash((f) => ({
+      amount: f && Math.sign(f.amount) === Math.sign(moved) ? f.amount + moved : moved,
+      n: (f?.n ?? 0) + (repeat && f ? 0 : 1),
+      fading: false,
+    }));
+  };
+  // shown 0.6 s after the last skip, then faded out
+  useEffect(() => {
+    if (!seekFlash) return;
+    const fade = window.setTimeout(() => setSeekFlash((f) => f && { ...f, fading: true }), 600);
+    const clear = window.setTimeout(() => setSeekFlash(null), 850);
+    return () => {
+      window.clearTimeout(fade);
+      window.clearTimeout(clear);
+    };
+  }, [seekFlash?.n, seekFlash?.amount]);
+
   const togglePlay = useCallback(() => {
     const clock = clockRef.current;
     if (!clock) return;
@@ -753,14 +812,14 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
       const el = e.target as HTMLElement | null;
       if (el && (el.tagName === "INPUT" || el.tagName === "TEXTAREA" || el.tagName === "SELECT")) return;
       if (e.metaKey || e.ctrlKey || e.altKey) return;
-      const now = clockRef.current?.time ?? 0;
       const k = e.key.toLowerCase();
       let handled = true;
       if (k === " ") togglePlay();
       else if (k === ",") step(-1);
       else if (k === ".") step(1);
-      else if (k === "arrowleft") seek(now - (e.shiftKey ? 5 : 1));
-      else if (k === "arrowright") seek(now + (e.shiftKey ? 5 : 1));
+      // ±5 s like a video player (and the touch screens' buttons); Shift for 1 s
+      else if (k === "arrowleft") seekBy(-(e.shiftKey ? 1 : 5), e.repeat);
+      else if (k === "arrowright") seekBy(e.shiftKey ? 1 : 5, e.repeat);
       else if (k === "[" || k === "]") {
         const i = RATES.findIndex((r) => r >= rate - 1e-6);
         const j = Math.min(Math.max((i < 0 ? RATES.length - 1 : i) + (k === "]" ? 1 : -1), 0), RATES.length - 1);
@@ -917,6 +976,20 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
               </span>
             )}
           </div>
+          {seekFlash && (
+            <div
+              className={`pointer-events-none absolute top-1/2 z-10 -translate-y-1/2 ${seekFlash.amount < 0 ? "left-[4%]" : "right-[4%]"}`}
+            >
+              <div
+                key={seekFlash.n} // pops in again on every tap
+                className={`flex animate-seek-pop items-center gap-1 rounded-full bg-black/40 px-3 py-1 text-2xl font-semibold text-white drop-shadow-[0_1px_3px_rgba(0,0,0,0.9)] transition-opacity duration-200 ${seekFlash.fading ? "opacity-0" : ""}`}
+              >
+                {seekFlash.amount < 0 && <ChevronLeft size={30} strokeWidth={2.5} />}
+                {seekFlash.amount < 0 ? `−${Math.round(-seekFlash.amount)}` : `+${Math.round(seekFlash.amount)}`}
+                {seekFlash.amount > 0 && <ChevronRight size={30} strokeWidth={2.5} />}
+              </div>
+            </div>
+          )}
           {cueMember !== null && (
             <MoveCue
               events={cueEvents}
@@ -1049,7 +1122,7 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
           </div>
           <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-sm wide:gap-x-3 wide:gap-y-2">
             {/* touch screens have no arrow keys: ±5 s like a video app */}
-            <button onClick={() => seek((clockRef.current?.time ?? time) - 5)} className="hidden p-2.5 text-slate-300 touch:block" aria-label="Back 5 seconds">
+            <button onClick={() => seekBy(-5)} className="hidden p-2.5 text-slate-300 touch:block" aria-label="Back 5 seconds">
               <RotateCcw size={18} />
             </button>
             <button onClick={() => step(-1)} className="text-slate-300 hover:text-white touch:p-2.5" aria-label="Previous frame">
@@ -1061,7 +1134,7 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
             <button onClick={() => step(1)} className="text-slate-300 hover:text-white touch:p-2.5" aria-label="Next frame">
               <StepForward size={18} />
             </button>
-            <button onClick={() => seek((clockRef.current?.time ?? time) + 5)} className="hidden p-2.5 text-slate-300 touch:block" aria-label="Forward 5 seconds">
+            <button onClick={() => seekBy(5)} className="hidden p-2.5 text-slate-300 touch:block" aria-label="Forward 5 seconds">
               <RotateCw size={18} />
             </button>
             <span className="font-mono text-xs text-slate-400">
@@ -1403,7 +1476,7 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
         </section>
         <section className="px-3 py-2 text-xs leading-5 text-slate-500">
           <div className="touch:hidden">
-            <div><kbd>Space</kbd> play · <kbd>,</kbd>/<kbd>.</kbd> frame · <kbd>←</kbd>/<kbd>→</kbd> ±1s</div>
+            <div><kbd>Space</kbd> play · <kbd>,</kbd>/<kbd>.</kbd> frame · <kbd>←</kbd>/<kbd>→</kbd> ±5s (<kbd>Shift</kbd> ±1s)</div>
           <div><kbd>[</kbd>/<kbd>]</kbd> speed · <kbd>A</kbd>/<kbd>B</kbd>/<kbd>L</kbd>/<kbd>C</kbd> loop · <kbd>S</kbd> save loop</div>
           <div><kbd>M</kbd> mirror · <kbd>K</kbd> skeleton · <kbd>P</kbd> plain · <kbd>N</kbd> minimap · <kbd>1</kbd>–<kbd>5</kbd> cameras · <kbd>F</kbd> unfollow · <kbd>V</kbd> fan cam · <kbd>D</kbd> split</div>
           <div><kbd>W</kbd> spin &amp; walk cues · <kbd>T</kbd> 3D stage · <kbd>R</kbd> record</div>
