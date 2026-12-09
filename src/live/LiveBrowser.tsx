@@ -13,7 +13,8 @@ import { MEMBER_COLORS } from "./memberColors";
  *    the server's thumbnail (the date is part of the image: `SetRecordDay` blanks the day text), the
  *    name, which scrolls when too long (`TextAutoScroll`), and the playing time as hh:mm:ss / mm:ss
  *    (`SchoolText.ToTimeSpanString`). Tapping a cell enters the live.
- *  - the filter popup (`ArchiveFilterPopup`): live type (here always Fes×LIVE) and, per member,
+ *  - the filter popup (`ArchiveFilterPopup`): live type, the With×MEETS AFTER (only selectable with
+ *    With×MEETS chosen, as `UpdateAfterFilterInteractables` does) and, per member,
  *    unspecified / appearing / not appearing, with OK / reset / cancel, kept (`SaveDataStorage`).
  *    The game's sort popup (`ArchiveSortPopup`) isn't reproduced: of the server's two fields only
  *    the date applies here (the other is the player's own With Stars), so the button just shows it.
@@ -22,6 +23,8 @@ import { MEMBER_COLORS } from "./memberColors";
  */
 
 type Casting = 0 | 1 | 2; // FilterCharacterCasting: None, Casting, NotCasting
+type LiveType = 0 | 1 | 2; // FilterLiveType: None, FesLive, WithMeets
+type AfterExist = 0 | 1 | 2; // FilterAfterExist: None, AfterExist, AfterNothing
 
 export interface LiveIndexEntry {
   archiveId: string | null;
@@ -32,6 +35,10 @@ export interface LiveIndexEntry {
   thumbnail: string | null;
   characters: number[];
   recording: "alst" | "mrs" | null;
+  /** 1 Fes×LIVE, 2 With×MEETS (indexes built before With×MEETS were listed have Fes×LIVE only) */
+  liveType?: 1 | 2;
+  /** a With×MEETS with an AFTER (has_extra) */
+  hasAfter?: boolean;
   /** the stream video is in our bucket's archive/hls/ (absent when the build couldn't list it) */
   video?: boolean;
   stage?: number;
@@ -46,6 +53,9 @@ interface LiveIndexFile {
 }
 
 interface FilterState {
+  liveType: LiveType;
+  /** With×MEETS only (the game's other AFTER row, admission, is per player) */
+  after: AfterExist;
   characters: Record<number, Casting>;
   /** reader-only: hide archives the viewer doesn't have */
   viewerOnly: boolean;
@@ -84,7 +94,11 @@ const STRINGS = {
     liveType: "ライブ種別",
     type: "種別",
     any: "指定なし",
-    fesOnly: "3DビューアはFes×LIVEのみ対応",
+    afterRow: "AFTER",
+    afterYes: "あり",
+    afterNo: "なし",
+    afterTip: "With×MEETSを選ぶと絞り込めます",
+    afterBadgeTip: "With×MEETS AFTERあり（3Dビューアでは録画に含まれています）",
     members: "出演メンバー",
     appears: "出演",
     absent: "非出演",
@@ -92,13 +106,14 @@ const STRINGS = {
     viewerOnly: "3Dビューア対応のみ",
     stage: (venue: string) => `ステージ: ${venue}`,
     badge: { viewer: "3D", motion: "モーションあり", video: "映像のみ", none: "視聴不可", unknown: "状況不明" },
-    tipViewer: (songs: number, members: number) => `3Dビューア対応（${songs}曲・${members}人）`,
+    tipViewer: (songs: number, members: number) =>
+      members === 0 ? "3Dビューア対応（3Dの出演なし・部屋と音声のみ）" : songs ? `3Dビューア対応（${songs}曲・${members}人）` : `3Dビューア対応（${members}人）`,
     tipMotion: (kind: string, video?: boolean) =>
       `3Dビューア未対応（${kind}のモーション記録あり${video ? "・映像あり" : ""}）`,
     tipVideo: "映像のみ（モーション記録なし）",
     tipNone: "視聴不可（モーション記録・映像なし）",
     tipUnknown: "3Dビューア未対応（モーション記録なし・映像の有無は不明）",
-    dialog: "Fes×LIVE アーカイブ",
+    dialog: "アーカイブ",
     switchLang: "EN",
     switchLangTip: "Switch to English",
     memberName: (_id: number, label: string) => label,
@@ -124,7 +139,11 @@ const STRINGS = {
     liveType: "Live type",
     type: "Type",
     any: "Any",
-    fesOnly: "The viewer has Fes×LIVE only",
+    afterRow: "AFTER",
+    afterYes: "Has one",
+    afterNo: "None",
+    afterTip: "Choose With×MEETS to filter by its AFTER",
+    afterBadgeTip: "Has a With×MEETS AFTER (in the 3D viewer it's part of the recording)",
     members: "Members",
     appears: "Appears",
     absent: "Doesn't",
@@ -132,13 +151,15 @@ const STRINGS = {
     viewerOnly: "Only lives in the 3D viewer",
     stage: (venue: string) => `Stage: ${venue}`,
     badge: { viewer: "3D", motion: "Motion", video: "Video only", none: "Not available", unknown: "Status unknown" },
-    tipViewer: (songs: number, members: number) => `${songs} songs · ${members} members in the 3D viewer`,
+    tipViewer: (songs: number, members: number) =>
+      members === 0 ? "In the 3D viewer: nobody on screen in 3D, the room and sound only"
+        : songs ? `${songs} songs · ${members} members in the 3D viewer` : `${members} members in the 3D viewer`,
     tipMotion: (kind: string, video?: boolean) =>
       `Not in the viewer yet (there's an ${kind} motion recording to export${video ? "; the stream video survives too" : ""})`,
     tipVideo: "Video only: the stream video survives, but no motion recording",
     tipNone: "Not available: no motion recording or video",
     tipUnknown: "Not in the viewer (no motion recording; whether the video survives isn't known)",
-    dialog: "Fes×LIVE archive",
+    dialog: "Live archive",
     switchLang: "日本語",
     switchLangTip: "日本語に切り替え",
     memberName: (id: number, label: string) => MEMBER_NAMES_EN[id] ?? label,
@@ -153,7 +174,7 @@ function loadLang(): Lang {
     return "ja";
   }
 }
-const EMPTY_FILTER: FilterState = { characters: {}, viewerOnly: false };
+const EMPTY_FILTER: FilterState = { liveType: 0, after: 0, characters: {}, viewerOnly: false };
 
 type Stored = { filter: FilterState; descending: boolean };
 /** The saved choice, field by field over the defaults, so an older or hand-edited value can't break the page. */
@@ -163,7 +184,12 @@ function loadStored(): Stored {
     const f = typeof s.filter === "object" && s.filter ? s.filter : {};
     const characters = typeof f.characters === "object" && f.characters ? f.characters : {};
     return {
-      filter: { characters, viewerOnly: f.viewerOnly === true },
+      filter: {
+        liveType: [0, 1, 2].includes(f.liveType) ? f.liveType : 0,
+        after: [0, 1, 2].includes(f.after) ? f.after : 0,
+        characters,
+        viewerOnly: f.viewerOnly === true,
+      },
       descending: s.descending !== false,
     };
   } catch {
@@ -201,11 +227,13 @@ function jstDate(iso: string | null): string {
 }
 
 function isFiltering(f: FilterState): boolean {
-  return f.viewerOnly || Object.values(f.characters).some((c) => c !== 0);
+  return f.viewerOnly || f.liveType !== 0 || Object.values(f.characters).some((c) => c !== 0);
 }
 
 function matches(live: LiveIndexEntry, f: FilterState): boolean {
   if (f.viewerOnly && !live.viewer) return false;
+  if (f.liveType !== 0 && (live.liveType ?? 1) !== f.liveType) return false;
+  if (f.liveType === 2 && f.after !== 0 && !!live.hasAfter !== (f.after === 1)) return false;
   for (const [cid, casting] of Object.entries(f.characters)) {
     const appears = live.characters.includes(Number(cid));
     if ((casting === 1 && !appears) || (casting === 2 && appears)) return false;
@@ -336,6 +364,7 @@ function ArchiveCell({ live, current, onReturn, t }: { live: LiveIndexEntry; cur
     live.name,
     jstDate(live.liveStart),
     live.venue && t.stage(live.venue),
+    live.hasAfter && t.afterBadgeTip,
     statusTip(live, status, t),
   ]
     .filter(Boolean)
@@ -372,6 +401,18 @@ function ArchiveCell({ live, current, onReturn, t }: { live: LiveIndexEntry; cur
       <div className={`mt-0.5 flex items-center gap-1 font-mono text-[11px] ${available ? "text-slate-400" : "text-slate-600"}`}>
         <Clock className="h-3 w-3" />
         {timeSpan(live.playingTime)}
+        {live.hasAfter && (
+          // the cell's アフター icon (LiveArchiveItemModel.GetAfterType; the game's watch/no-watch split is
+          // the player's own admission, so only "has one" is shown)
+          <span
+            title={t.afterBadgeTip}
+            className={`ml-auto rounded-sm border px-1 font-sans text-[9px] font-bold leading-[14px] tracking-wide ${
+              available ? "border-pink-400/70 text-pink-300" : "border-slate-700 text-slate-600"
+            }`}
+          >
+            AFTER
+          </span>
+        )}
       </div>
     </>
   );
@@ -629,7 +670,7 @@ export default function LiveBrowser({ open, currentLiveId, onClose }: LiveBrowse
         <header className="flex shrink-0 items-center gap-3 border-b border-slate-800 px-4 py-2.5">
           <div className="flex items-baseline gap-2">
             <span className="font-jp text-sm font-bold text-white">{t.archive}</span>
-            <span className="text-[10px] uppercase tracking-wider text-slate-400">Fes×LIVE</span>
+            <span className="text-[10px] uppercase tracking-wider text-slate-400">Fes×LIVE · With×MEETS</span>
           </div>
           <span className="hidden font-jp text-[11px] text-slate-500 sm:inline">
             {index && t.viewerCount(viewerCount, index.lives.length)}
@@ -663,7 +704,8 @@ export default function LiveBrowser({ open, currentLiveId, onClose }: LiveBrowse
           {/* archiveHeaderNode: the list's first row */}
           <div className="flex items-center gap-2 py-2.5">
             <span className="font-jp text-xs text-slate-400">
-              Fes×LIVE <span className="text-slate-600">·</span> {index ? t.count(shown.length) : ""}
+              {["", "Fes×LIVE · ", "With×MEETS · "][filter.liveType]}
+              {index ? t.count(shown.length) : ""}
             </span>
             <div className="ml-auto flex items-center gap-1.5">
               <button
@@ -724,13 +766,21 @@ export default function LiveBrowser({ open, currentLiveId, onClose }: LiveBrowse
             <div className="mb-1 mt-1 font-jp text-[11px] font-semibold text-slate-400">{t.liveType}</div>
             <RadioRow
               label={t.type}
-              value={1}
-              onChange={() => {}}
+              value={draftFilter.liveType}
+              onChange={(v) => setDraftFilter((f) => ({ ...f, liveType: v, after: v === 2 ? f.after : 0 }))}
               options={[
-                { value: 0, label: t.any, disabled: true, title: t.fesOnly },
-                { value: 1, label: "Fes×LIVE" },
-                { value: 2, label: "With×MEETS", disabled: true, title: t.fesOnly },
+                { value: 0 as LiveType, label: t.any },
+                { value: 1 as LiveType, label: "Fes×LIVE" },
+                { value: 2 as LiveType, label: "With×MEETS" },
               ]}
+            />
+            <RadioRow
+              label={t.afterRow}
+              value={draftFilter.after}
+              onChange={(v) => setDraftFilter((f) => ({ ...f, after: v }))}
+              options={([[0, t.any], [1, t.afterYes], [2, t.afterNo]] as [AfterExist, string][]).map(([value, label]) => ({
+                value, label, disabled: draftFilter.liveType !== 2, title: draftFilter.liveType !== 2 ? t.afterTip : undefined,
+              }))}
             />
             <div className="mb-1 mt-3 font-jp text-[11px] font-semibold text-slate-400">{t.members}</div>
             {index.filterableCharacters.map((c) => (

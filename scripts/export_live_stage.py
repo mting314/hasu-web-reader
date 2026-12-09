@@ -15,6 +15,7 @@ writes <out>/<stage>.glb and <out>/<stage>_report.json:
   LODGroup are skipped; disabled renderers get extras.rendererEnabled = false.
 - Reflection probes with custom cubemaps: scenes[0].extras.reflectionProbes (position, box,
   intensity, the six cubemap faces as glTF images), reflected by the PBR lightbake variants.
+- Bloom: scenes[0].extras.bloom = the scene volume's InspixBloomVolume values, or false (rooms).
 - Materials: base colour factor/texture, alpha mode and culling from the Unity material; extras
   unityShader, additive (One/One blending), lightMap (glTF texture index of _Default_LightMap,
   kept for older viewers) and unity = {floats, colors, textures: {slot: glTF texture index}} with
@@ -52,8 +53,9 @@ import pygltflib as G
 from UnityPy.helpers.MeshHelper import MeshHandler
 
 BASE_SLOTS = ("_Base_color", "_BaseMap", "_MainTex", "_Base", "_BaseColorMap", "_Texture2D")
-# Texture slots embedded besides the base texture: what the lightbake shaders sample.
-LIGHTBAKE_SLOTS = ("_Default_LightMap", "_A_Lightmap", "_Mask", "_NormalMap", "_MetallicMap")
+# Texture slots embedded besides the base texture: what the lightbake shaders sample, and the
+# With×MEETS rooms' Ip0013/BG/unlit_lightmap_uv2_cull (its own lightmap on uv2, not Unity's).
+LIGHTBAKE_SLOTS = ("_Default_LightMap", "_A_Lightmap", "_Mask", "_NormalMap", "_MetallicMap", "_LightMap")
 ADDITIVE_SHADERS = ("Inspix/InGame/Light/", "Densyoku", "rs_penlight", "RS_Fixture2504")
 
 
@@ -145,6 +147,11 @@ class StageExporter:
                 state = forward_state(form)
             except Exception:  # noqa: BLE001
                 shader = getattr(sh.read(), "m_Name", "") or ""
+        elif m.m_Shader.m_FileID:
+            # a shader outside the bundles: Unity's built-in resources (room props use
+            # unity_builtin_extra 10752 = Unlit/Texture); named as export_costume.py does
+            ext = mat_reader.assets_file.externals[m.m_Shader.m_FileID - 1].path.split("/")[-1]
+            shader = f"{ext}:{m.m_Shader.m_PathID}"
         slots = {}
         for name, env in m.m_SavedProperties.m_TexEnvs:
             tr = try_deref(env.m_Texture)
@@ -320,7 +327,8 @@ class StageExporter:
             nodes.append(b)
             nodes[0].children.append(len(nodes) - 1)
         g.nodes = nodes
-        g.scenes = [G.Scene(name=self.stage, nodes=[0], extras={"reflectionProbes": self.probes(by_type)})]
+        g.scenes = [G.Scene(name=self.stage, nodes=[0], extras={"reflectionProbes": self.probes(by_type),
+                                                                "bloom": self.bloom()})]
         g.scene = 0
         out_dir.mkdir(parents=True, exist_ok=True)
         glb = out_dir / f"{self.stage}.glb"
@@ -330,6 +338,22 @@ class StageExporter:
         rep = out_dir / f"{self.stage}_report.json"
         rep.write_text(json.dumps(report, indent=1, ensure_ascii=False))
         return glb, rep
+
+    def bloom(self) -> dict | bool:
+        """The scene volume's Inspix.PostProcessing.InspixBloomVolume (iteration, threshold, intensity,
+        tempTexRes; overridden values), or False: the concert stages have one (stage 39: 4 / 1 / 1.5 /
+        0.75), the With×MEETS rooms none, so they render without bloom. (False, not None: pygltflib
+        drops None and empty extras when it writes the GLB.)"""
+        # the profile (a VolumeProfile asset) sits in the scene's dependency closure, not the scene file
+        for o in (o for o in self.env.objects if o.type.name == "MonoBehaviour"):
+            try:
+                t = o.read_typetree()
+            except Exception:  # noqa: BLE001  (scripts without type trees)
+                continue
+            if not all(isinstance(t.get(k), dict) and "m_Value" in t[k] for k in ("iteration", "threshold", "intensity", "tempTexRes")):
+                continue
+            return {k: t[k]["m_Value"] for k in ("iteration", "threshold", "intensity", "tempTexRes")}
+        return False
 
     def probes(self, by_type) -> list[dict]:
         """Reflection probes with custom cubemaps: position (glTF space), box, intensity and the six faces

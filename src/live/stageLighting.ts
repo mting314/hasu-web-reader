@@ -141,7 +141,7 @@ function solid(r: number, g: number, b: number, a: number): THREE.DataTexture {
 const WHITE = solid(255, 255, 255, 255);
 const BLACK = solid(0, 0, 0, 0);
 
-interface UnityMaterial {
+export interface UnityMaterial {
   floats: Record<string, number>;
   colors: Record<string, number[]>;
   textures: Record<string, number>;
@@ -217,6 +217,83 @@ export async function createLightbakeMaterial(
     depthWrite: src.depthWrite,
   });
   m.userData = { ...src.userData, lightbake: true };
+  return m;
+}
+
+/** Is this exported venue material the With×MEETS rooms' Ip0013/BG/unlit_lightmap_uv2_cull? */
+export function isRoomBg(src: THREE.Material): boolean {
+  return (src.userData.unityShader ?? "") === ROOM_BG_SHADER;
+}
+export const ROOM_BG_SHADER = "Ip0013/BG/unlit_lightmap_uv2_cull";
+
+/**
+ * The With×MEETS rooms' background shader, from its Metal program. Every room material enables
+ * _IGNOREDIRECTIONALLIGHT_ON, whose forward fragment is
+ *   c = base(uv0 × _BaseMap_ST) × _TintBaseColor × clamp(_LightMap(uv1) × _TintLightMapColor + 1 - _LightMapBlend)
+ * then an RGB → HSV → RGB round trip that only multiplies V by _EmissiveIntensity (= c × it),
+ * discarding where base.a < _AlphaClipThreshold. The lightmap is the material's own texture on the
+ * mesh's second UV set, not Unity's baked lightmaps (the room scenes have none). Gamma space, like
+ * the lightbake material.
+ */
+const ROOM_FRAG = /* glsl */ `
+uniform sampler2D uBase;
+uniform sampler2D uLightMap;
+uniform vec4 uBaseST;
+uniform vec3 uTintBase;
+uniform vec3 uTintLightMap;
+uniform float uLightMapBlend;
+uniform float uEmissive;
+uniform float uAlphaClip;
+varying vec2 vUv0;
+varying vec2 vUv1;
+void main() {
+  // _BaseMap_ST applies in Unity's v-up UVs; the export flips v (v' = 1 - v)
+  vec2 uv = vec2(vUv0.x, 1.0 - vUv0.y) * uBaseST.xy + uBaseST.zw;
+  vec4 base = texture2D(uBase, vec2(uv.x, 1.0 - uv.y));
+  if (base.a - uAlphaClip < 0.0) discard;
+  vec3 lm = clamp(texture2D(uLightMap, vUv1).rgb * uTintLightMap + (1.0 - uLightMapBlend), 0.0, 1.0);
+  gl_FragColor = vec4(base.rgb * uTintBase * lm * uEmissive, base.a);
+}`;
+
+/**
+ * A room background material. u: the Unity material (texture slots as glTF texture indices); st:
+ * _BaseMap's scale and offset (export_costume.py keeps them per slot, export_live_stage.py doesn't:
+ * every room scene material has (1, 1, 0, 0)). Unity's _Cull (default 0 = Off) picks the side.
+ */
+export async function createRoomBgMaterial(
+  name: string,
+  u: UnityMaterial,
+  texture: (index: number) => Promise<THREE.Texture>,
+  st: [number, number, number, number] = [1, 1, 0, 0],
+): Promise<THREE.ShaderMaterial> {
+  const raw = async (slot: string) => {
+    const i = u.textures[slot];
+    if (i === undefined) return WHITE; // the shader's default for both maps
+    const t = (await texture(i)).clone(); // the loader caches textures; another material may use it differently
+    t.colorSpace = THREE.NoColorSpace; // gamma-space project: sample as stored
+    t.needsUpdate = true;
+    return t;
+  };
+  const f = u.floats, c = u.colors;
+  const m = new THREE.ShaderMaterial({
+    name,
+    vertexShader: VERT,
+    fragmentShader: ROOM_FRAG,
+    uniforms: {
+      uBase: { value: await raw("_BaseMap") },
+      uLightMap: { value: await raw("_LightMap") },
+      uBaseST: { value: new THREE.Vector4(...st) },
+      uTintBase: { value: vec3Of(c._TintBaseColor, 1) },
+      uTintLightMap: { value: vec3Of(c._TintLightMapColor, 1) },
+      uLightMapBlend: { value: f._LightMapBlend ?? 0 },
+      uEmissive: { value: f._EmissiveIntensity ?? 1 },
+      uAlphaClip: { value: f._AlphaClipThreshold ?? 0 },
+    },
+    // Cull Off / Front / Back; the exports keep Unity's winding facing front
+    side: (f._Cull ?? 0) === 0 ? THREE.DoubleSide : (f._Cull === 1 ? THREE.BackSide : THREE.FrontSide),
+  });
+  // not `lightbake`: the timeline tracks and DMX decals bind lightbake uniforms (rooms have neither)
+  m.userData = { roomBg: true };
   return m;
 }
 
