@@ -173,6 +173,66 @@ export interface ReflectionProbe {
   name: string;
   intensity: number;
   cube: THREE.CubeTexture;
+  /** The probe's box (glTF space): centre and size. */
+  position?: number[];
+  boxSize?: number[];
+}
+
+/** The probe Unity would give a renderer at this point: the first whose box contains it, else the first. */
+export function probeAt(probes: ReflectionProbe[], p: THREE.Vector3 | undefined): ReflectionProbe | undefined {
+  const inside = (r: ReflectionProbe) =>
+    !!p && !!r.position && !!r.boxSize && [p.x, p.y, p.z].every((v, i) => Math.abs(v - r.position![i]) <= r.boxSize![i] / 2);
+  return probes.find(inside) ?? probes[0];
+}
+
+export const GLASS_SHADER = "Shader Graphs/RS_Glass";
+/** Is this exported venue material RS_Glass (3d_stage_02's dome)? */
+export function isGlass(src: THREE.Material): boolean {
+  return (src.userData.unityShader ?? "") === GLASS_SHADER;
+}
+
+const GLASS_FRAG = /* glsl */ `
+uniform samplerCube uEnv;
+uniform float uEnvIntensity;
+uniform float uReflection;
+uniform float uAlpha;
+varying vec3 vWorldPos;
+varying vec3 vWorldNormal;
+void main() {
+  vec3 n = normalize(vWorldNormal);
+  if (!gl_FrontFacing) n = -n;
+  vec3 v = normalize(cameraPosition - vWorldPos);
+  vec3 refl = reflect(-v, n);
+  vec3 env = textureLod(uEnv, vec3(-refl.x, refl.y, refl.z), 0.0).rgb * uEnvIntensity;
+  gl_FragColor = vec4(env * uReflection, uAlpha);
+}`;
+
+/**
+ * RS_Glass, from its forward programs: a URP Lit-style surface (albedo = Overlay(sRGB(_BaseColor) ×
+ * vertex colour, texture × sRGB(_GlassColor)), _Metalic, _Smoothness) lit by the main and additional
+ * lights and ambient, plus its reflection probe sampled at mip 0 × _ReflectionStrength, with alpha
+ * _GlassColor.a (Blend SrcAlpha OneMinusSrcAlpha, ZWrite off). In the venue none of the lights reach it
+ * (see the header: ambient 0, ChLight only on the members), so what's left is the probe reflection
+ * at about 35% opacity: the dome is a faint mirror you see the station and the Shinkansen through.
+ */
+export function createGlassMaterial(src: THREE.Material, probe: ReflectionProbe | undefined): THREE.ShaderMaterial {
+  const u = src.userData.unity as UnityMaterial;
+  const m = new THREE.ShaderMaterial({
+    name: src.name,
+    vertexShader: VERT,
+    fragmentShader: GLASS_FRAG,
+    uniforms: {
+      uEnv: { value: probe?.cube ?? null },
+      uEnvIntensity: { value: probe ? probe.intensity : 0 },
+      uReflection: { value: u.floats._ReflectionStrength ?? 1 },
+      uAlpha: { value: Math.min(1, Math.max(0, u.colors._GlassColor?.[3] ?? 1)) },
+    },
+    transparent: true,
+    depthWrite: false,
+    side: src.side,
+  });
+  m.userData = { ...src.userData, glass: true };
+  return m;
 }
 
 export async function createLightbakeMaterial(
