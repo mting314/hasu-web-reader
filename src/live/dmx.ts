@@ -25,6 +25,7 @@
  * - Flushing calls the setter (FixturePropertyLayer.InitPropertySetters, 0x4FBEBE4), whose state is
  *   what is drawn: FixturePropertySetter caches it and applies it in LateUpdate (0x4FC3C30).
  */
+import { resolveSegments } from "./segments";
 
 export type Ranged = [number, number, number]; // [normalized value, min, length]
 
@@ -66,6 +67,10 @@ export interface DmxJson {
   /** Renderers on layer 25 (CoreLayerDefine.IgnoreBeamDecal), which the floor pools don't light. */
   ignoreDecal?: { pids: number[]; paths: string[] };
   timelines: Record<string, string | null>;
+  /** Timelines read from another hall stage (export_live_dmx.py --stand-in-stages): name -> source. */
+  standIns?: Record<string, string>;
+  /** The timeline whose cues segments without their own play (export_live_dmx.py --fallback). */
+  fallback?: string;
 }
 
 /** [fixtureId, property, seconds] */
@@ -816,7 +821,8 @@ export class DmxEngine {
 
   constructor(data: DmxJson, segments: DmxSegment[], load: (path: string) => Promise<DmxTimelineJson | null>) {
     this.data = data;
-    this.segments = segments;
+    // a timeline absent from dmx.json (not in the dump) plays the fallback; null = exported, no sequences
+    this.segments = resolveSegments(segments, (tl) => tl in data.timelines, data.fallback);
     this.load = load;
     for (const f of data.fixtures) if (f.kind !== "other") this.fixtures.set(f.id, new Fixture(f));
   }
