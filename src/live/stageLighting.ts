@@ -78,6 +78,12 @@ void main() {
   gl_Position = projectionMatrix * viewMatrix * wp;
 }`;
 
+/** A reflection probe's cube along a world-space direction (the export's faces are in Unity's axes: x flips). */
+const PROBE_GLSL = /* glsl */ `
+vec3 sampleProbe(samplerCube env, vec3 dir, float lod) {
+  return textureLod(env, vec3(-dir.x, dir.y, dir.z), lod).rgb;
+}`;
+
 const FRAG = /* glsl */ `
 uniform sampler2D uBase;
 uniform sampler2D uDlm;
@@ -105,6 +111,7 @@ varying vec2 vUv2;
 varying vec3 vColor;
 varying vec3 vWorldPos;
 varying vec3 vWorldNormal;
+${PROBE_GLSL}
 void main() {
   vec4 base = texture2D(uBase, vUv0 * uRepeat.xy + uRepeat.zw);
   if (uAlphaTest > 0.0 && base.a < uAlphaTest) discard;
@@ -132,7 +139,7 @@ void main() {
   if (!gl_FrontFacing) n = -n;
   vec3 v = normalize(cameraPosition - vWorldPos);
   vec3 refl = reflect(-v, n);
-  vec3 env = textureLod(uEnv, vec3(-refl.x, refl.y, refl.z), pr * (1.7 - 0.7 * pr) * 6.0).rgb * uEnvIntensity;
+  vec3 env = sampleProbe(uEnv, refl, pr * (1.7 - 0.7 * pr) * 6.0) * uEnvIntensity;
   float fresnel = pow(1.0 - clamp(dot(n, v), 0.0, 1.0), 4.0);
   float grazing = clamp(smoothness + 1.0 - oneMinusReflectivity, 0.0, 1.0);
   core = env * (1.0 / (r * r + 1.0)) * mix(f0, vec3(grazing), fresnel);
@@ -178,17 +185,33 @@ export interface ReflectionProbe {
   boxSize?: number[];
 }
 
-/** The probe Unity would give a renderer at this point: the first whose box contains it, else the first. */
-export function probeAt(probes: ReflectionProbe[], p: THREE.Vector3 | undefined): ReflectionProbe | undefined {
-  const inside = (r: ReflectionProbe) =>
-    !!p && !!r.position && !!r.boxSize && [p.x, p.y, p.z].every((v, i) => Math.abs(v - r.position![i]) <= r.boxSize![i] / 2);
-  return probes.find(inside) ?? probes[0];
+/**
+ * The probe Unity gives a renderer with these world bounds: of the probes whose boxes its bounds
+ * touch, the one with the most overlap (the exports don't keep importance, so ties go by order).
+ * Unity falls back to the skybox reflection when none touch, which isn't exported: the nearest
+ * probe stands in.
+ */
+export function probeFor(probes: ReflectionProbe[], bounds: THREE.Box3): ReflectionProbe | undefined {
+  const box = (r: ReflectionProbe) =>
+    new THREE.Box3().setFromCenterAndSize(new THREE.Vector3().fromArray(r.position ?? [0, 0, 0]), new THREE.Vector3().fromArray(r.boxSize ?? [0, 0, 0]));
+  let best: ReflectionProbe | undefined, bestVolume = 0;
+  for (const r of probes) {
+    const overlap = box(r).intersect(bounds);
+    if (overlap.isEmpty()) continue;
+    const s = overlap.getSize(new THREE.Vector3());
+    const volume = s.x * s.y * s.z;
+    if (!best || volume > bestVolume) [best, bestVolume] = [r, volume];
+  }
+  if (best) return best;
+  const centre = bounds.getCenter(new THREE.Vector3());
+  return probes.reduce<ReflectionProbe | undefined>((a, r) =>
+    !a || box(r).distanceToPoint(centre) < box(a).distanceToPoint(centre) ? r : a, undefined);
 }
 
 export const GLASS_SHADER = "Shader Graphs/RS_Glass";
-/** Is this exported venue material RS_Glass (3d_stage_02's dome)? */
+/** Is this exported venue material RS_Glass (3d_stage_02's dome), with its Unity values? */
 export function isGlass(src: THREE.Material): boolean {
-  return (src.userData.unityShader ?? "") === GLASS_SHADER;
+  return (src.userData.unityShader ?? "") === GLASS_SHADER && !!(src.userData.unity as UnityMaterial | undefined)?.floats;
 }
 
 const GLASS_FRAG = /* glsl */ `
@@ -198,13 +221,12 @@ uniform float uReflection;
 uniform float uAlpha;
 varying vec3 vWorldPos;
 varying vec3 vWorldNormal;
+${PROBE_GLSL}
 void main() {
   vec3 n = normalize(vWorldNormal);
   if (!gl_FrontFacing) n = -n;
   vec3 v = normalize(cameraPosition - vWorldPos);
-  vec3 refl = reflect(-v, n);
-  vec3 env = textureLod(uEnv, vec3(-refl.x, refl.y, refl.z), 0.0).rgb * uEnvIntensity;
-  gl_FragColor = vec4(env * uReflection, uAlpha);
+  gl_FragColor = vec4(sampleProbe(uEnv, reflect(-v, n), 0.0) * uEnvIntensity * uReflection, uAlpha);
 }`;
 
 /**
@@ -215,17 +237,17 @@ void main() {
  * (see the header: ambient 0, ChLight only on the members), so what's left is the probe reflection
  * at about 35% opacity: the dome is a faint mirror you see the station and the Shinkansen through.
  */
-export function createGlassMaterial(src: THREE.Material, probe: ReflectionProbe | undefined): THREE.ShaderMaterial {
+export function createGlassMaterial(src: THREE.Material): THREE.ShaderMaterial {
   const u = src.userData.unity as UnityMaterial;
   const m = new THREE.ShaderMaterial({
     name: src.name,
     vertexShader: VERT,
     fragmentShader: GLASS_FRAG,
     uniforms: {
-      uEnv: { value: probe?.cube ?? null },
-      uEnvIntensity: { value: probe ? probe.intensity : 0 },
+      uEnv: { value: null },
+      uEnvIntensity: { value: 0 },
       uReflection: { value: u.floats._ReflectionStrength ?? 1 },
-      uAlpha: { value: Math.min(1, Math.max(0, u.colors._GlassColor?.[3] ?? 1)) },
+      uAlpha: { value: Math.min(1, Math.max(0, u.colors?._GlassColor?.[3] ?? 1)) },
     },
     transparent: true,
     depthWrite: false,
@@ -233,6 +255,22 @@ export function createGlassMaterial(src: THREE.Material, probe: ReflectionProbe 
   });
   m.userData = { ...src.userData, glass: true };
   return m;
+}
+
+/** One renderer's glass, with its reflection probe (Unity picks probes per renderer); shares the probe's cube. */
+export function copyGlassMaterial(m: THREE.ShaderMaterial, probe: ReflectionProbe | undefined): THREE.ShaderMaterial {
+  const c = new THREE.ShaderMaterial({
+    name: m.name, vertexShader: m.vertexShader, fragmentShader: m.fragmentShader,
+    transparent: true, depthWrite: false, side: m.side,
+    uniforms: {
+      uEnv: { value: probe?.cube ?? null },
+      uEnvIntensity: { value: probe?.intensity ?? 0 },
+      uReflection: { value: m.uniforms.uReflection.value },
+      uAlpha: { value: m.uniforms.uAlpha.value },
+    },
+  });
+  c.userData = m.userData;
+  return c;
 }
 
 export async function createLightbakeMaterial(
