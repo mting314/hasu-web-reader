@@ -64,12 +64,14 @@ export function propStateAt(e: PropEntry, t: number): { visible: boolean; positi
  * its own material.
  */
 export class TvScreens {
-  private readonly screens: { mesh: THREE.Mesh; own: THREE.Material }[] = [];
+  private readonly screens: { mesh: THREE.Mesh; own: THREE.Material; name: string }[] = [];
   private shown = "";
-  private static cache = new Map<string, Promise<THREE.Texture | null>>();
+  /** One material per picture, shared by every screen showing it (textures load once). */
+  private static cache = new Map<string, Promise<THREE.MeshBasicMaterial | null>>();
 
   constructor(root: THREE.Object3D, private readonly assetBase: string, private readonly invalidate: () => void) {
     const found: { mesh: THREE.Mesh; x: number }[] = [];
+    root.updateMatrixWorld(true); // just loaded: node transforms aren't in the world matrices yet
     root.traverse((o) => {
       const m = o as THREE.Mesh;
       if (m.isMesh && /screen/i.test(m.name)) {
@@ -79,35 +81,39 @@ export class TvScreens {
       }
     });
     found.sort((a, b) => b.x - a.x);
-    for (const f of found) this.screens.push({ mesh: f.mesh, own: f.mesh.material as THREE.Material });
+    for (const f of found) this.screens.push({ mesh: f.mesh, own: f.mesh.material as THREE.Material, name: "" });
   }
 
   get count() {
     return this.screens.length;
   }
 
-  /** Show the pictures named at t ("" = none). */
+  /** Show the pictures named at t ("" = none); screens whose picture didn't change are left alone. */
   show(joined: string) {
     if (joined === this.shown) return;
     this.shown = joined;
     const names = joined ? joined.split(",") : [];
     this.screens.forEach((s, i) => {
-      const name = names[i];
-      s.mesh.material = s.own;
-      if (!name) return;
+      const name = names[i] ?? "";
+      if (name === s.name) return;
+      s.name = name;
+      if (!name) {
+        s.mesh.material = s.own;
+        return;
+      }
       const stem = name.replace(/\.[^.]+$/, "");
-      let tex = TvScreens.cache.get(stem);
-      if (!tex) {
-        tex = new THREE.TextureLoader().loadAsync(`${this.assetBase}/tv/${stem}.webp`).then((t) => {
+      let mat = TvScreens.cache.get(stem);
+      if (!mat) {
+        mat = new THREE.TextureLoader().loadAsync(`${this.assetBase}/tv/${stem}.webp`).then((t) => {
           t.colorSpace = THREE.SRGBColorSpace;
           t.flipY = false; // the export flips v (v' = 1 - v): the picture's top row is v' = 0
-          return t;
+          return new THREE.MeshBasicMaterial({ map: t, side: (s.own as THREE.MeshBasicMaterial).side });
         }).catch(() => null);
-        TvScreens.cache.set(stem, tex);
+        TvScreens.cache.set(stem, mat);
       }
-      tex.then((t) => {
-        if (!t || this.shown !== joined) return;
-        s.mesh.material = new THREE.MeshBasicMaterial({ map: t, side: (s.own as THREE.MeshBasicMaterial).side });
+      mat.then((m) => {
+        if (s.name !== name) return; // changed again meanwhile
+        s.mesh.material = m ?? s.own; // a picture that wasn't recovered: the screen's own material
         this.invalidate();
       });
     });

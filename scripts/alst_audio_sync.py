@@ -4,9 +4,10 @@
 A recording starts when the archive's room opens (the archive list's live_start_time), but the
 archive video of a With×MEETS starts when the stream went on air, about 540 s later (the archive
 details' unixtime_live_rec_started, whole seconds); the concerts' videos start with the recording.
-The recording carries the program audio (Prefabs/VoiceObject/MusicBroadcaster updates, 50 per
-second: 07 00 11, u16 sequence, 01 00, u32 48000, u16 2 channels, 4 bytes, f64 send time on the
-sender's clock, u32 length, a 20 ms Opus frame). This places it on the record clock (seconds since
+The recording carries the program audio: Prefabs/VoiceObject/MusicBroadcaster's SyncMusicReceive
+.ReceiverVoiceData (RpcId 0, 50 updates a second), a MemoryPack VoicePacket (5.1.0 dump.cs): member
+count 7, ushort CmpVersion, uint IndexOfSequence, int SamplingRate (48000), byte Channels (2), int
+SyncCounter, double SendTimeSec (the sender's clock), byte[] VoiceData (i32 length + a 20 ms Opus frame). This places it on the record clock (seconds since
 --live-start, the send-time offset calibrated like alst_export.py's motion clock), cross-correlates
 its 10 ms loudness envelope with the video's audio around each probe, and prints the offset per
 probe and the --video-offset argument (record time - video time). Probes whose correlation peak is
@@ -34,6 +35,7 @@ from alst_export import playlist_segments  # noqa: E402
 from mrs_audio_sync import HOP, RATE, envelope, video_audio  # noqa: E402
 
 SAMPLE_RATE = 48000
+VOICE_PACKET = struct.Struct("<BHIiBid")  # MemoryPack VoicePacket: member count, then the unmanaged fields
 
 
 def broadcaster_packets(segments: list[Path], live_start_us: int) -> tuple[dict[float, bytes], float]:
@@ -48,12 +50,13 @@ def broadcaster_packets(segments: list[Path], live_start_us: int) -> tuple[dict[
                     if kind != 129 or iwt != 2:
                         continue
                     for f, _, b in A.try_message(inner) or []:
-                        if (f != 10 or not isinstance(b, bytes) or len(b) < 29 or b[:3] != b"\x07\x00\x11"
-                                or struct.unpack_from("<I", b, 7)[0] != SAMPLE_RATE):
+                        if f != 10 or not isinstance(b, bytes) or len(b) < VOICE_PACKET.size + 4:
                             continue
-                        sent = struct.unpack_from("<d", b, 16)[0]
-                        n = struct.unpack_from("<I", b, 24)[0]
-                        packets.setdefault(round(sent, 4), b[28:28 + n])
+                        members, _ver, _seq, rate, channels, _sync, sent = VOICE_PACKET.unpack_from(b)
+                        if members != 7 or rate != SAMPLE_RATE or channels != 2:
+                            continue  # another component's update, not a VoicePacket
+                        (n,) = struct.unpack_from("<i", b, VOICE_PACKET.size)
+                        packets.setdefault(round(sent, 4), b[VOICE_PACKET.size + 4:VOICE_PACKET.size + 4 + n])
                         offsets.append(sent - (rec_ts - live_start_us) / 1e6)
     if not packets:
         raise SystemExit("no MusicBroadcaster audio in the recording")

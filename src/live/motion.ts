@@ -46,6 +46,8 @@ export interface LiveIndex {
    * vertical fov): a With×MEETS room's broadcast framing, used as its front view.
    */
   cameras?: { name: string; position: Vec3; euler: Vec3; fov: number; index: number }[];
+  /** The stream's full-screen stills (CoverImageReceiver): [[t, image name, "" = none]] (alst_export.py). */
+  covers?: [number, string][];
   /** camera.json is written: the broadcast's switcher and camera tracks (alst_export.py). */
   camera?: boolean;
   /** Number of room props in props.json (alst_export.py; With×MEETS only), absent when there is none. */

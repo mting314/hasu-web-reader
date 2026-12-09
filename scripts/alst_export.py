@@ -53,6 +53,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import alst_decode as A  # noqa: E402
 
 CHUNK_VERSION = 1
+# index.json keys this script writes only when they apply (a re-export without them drops them)
+CONDITIONAL_KEYS = {"gaps", "camera", "props", "cameras", "videoOffset", "covers"}
 
 
 def playlist_segments(folder: Path) -> list[Path]:
@@ -305,6 +307,32 @@ def track_foot_shadow(items: dict, kind: int, tid, fields: dict, t: float) -> No
                     ch.append([round(t, 3), blob[0]])
 
 
+def track_covers(items: dict, kind: int, tid, fields: dict, t: float) -> None:
+    """CoverImageReceiver (5.1.0 dump.cs CoverImageCommand: string CoverImageName, double SyncTime): the full-screen
+    still a stream shows instead of the 3D view (the waiting screen, a reading's title card, the ending). Updates
+    are the MemoryPack command (member count 2, then the string: i32 ~chars, i32 bytes, UTF-8) or the bare string.
+    The images are hashed names like the TV pictures' (gone from every mirror; withmeets_tv_images.py --covers
+    takes them from the video). items["covers"]: {"ids": {object ids}, "changes": [[t, name]]}."""
+    cv = items.setdefault("covers", {"ids": set(), "changes": []})
+    if kind == 128 and A.spawn_name(fields.get(10, [b""])[0]) == "CoverImageReceiver":
+        cv["ids"].add(tid)
+    elif kind == 129 and tid in cv["ids"]:
+        for blob in fields.get(10, []):
+            o = 1 if blob[:1] == b"\x02" else 0
+            if len(blob) < o + 8:
+                continue
+            (n,) = struct.unpack_from("<i", blob, o + 4)
+            name = blob[o + 8:o + 8 + n].decode("utf-8", "replace") if 0 <= n <= len(blob) - o - 8 else ""
+            if not cv["changes"] or cv["changes"][-1][1] != name:
+                cv["changes"].append([round(t, 3), name])
+
+
+def cover_changes(items: dict | None) -> list:
+    rows = (items or {}).get("covers", {}).get("changes", [])
+    before = [r for r in rows if r[0] <= 0]
+    return ([[0.0, before[-1][1]]] if before else []) + [r for r in rows if r[0] > 0]
+
+
 def write_props(items: dict, out_dir: Path) -> None:
     """<out>/props.json: {"format", "props": [{"prop" (liveprops id, prefab 3d_prop_<id:03>), "from",
     "until" (null = to the end), "visible", "position" (Unity world metres), "rotation" (Unity x, y, z, w),
@@ -363,6 +391,7 @@ def scan_segment(path: Path, live_start_us: int, owners: dict, costumes: dict, o
                     track_prop(items, kind, tid, fields, (rec_ts - live_start_us) / 1e6)
                     track_cameras(items, kind, tid, fields, (rec_ts - live_start_us) / 1e6)
                     track_foot_shadow(items, kind, tid, fields, (rec_ts - live_start_us) / 1e6)
+                    track_covers(items, kind, tid, fields, (rec_ts - live_start_us) / 1e6)
                 if kind == 128:
                     name = A.spawn_name(fields.get(10, [b""])[0])
                     extra = fields.get(11, [b""])[0]
@@ -574,7 +603,14 @@ def main() -> None:
             scan_segment(seg, live_start_us, {}, {}, [], items=items)
         write_items(items, a.out_dir)
         write_props(items, a.out_dir)
-        write_cameras(items, a.out_dir)
+        camera = write_cameras(items, a.out_dir)
+        ix_path = a.out_dir / "index.json"
+        if ix_path.exists():  # the viewer reads props.json / camera.json only when the index says they exist
+            ix = json.loads(ix_path.read_text())
+            n_props = len(items.get("props", {}).get("all", []))
+            ix.pop("props", None), ix.pop("camera", None)
+            ix.update({**({"props": n_props} if n_props else {}), **({"camera": True} if camera else {})})
+            ix_path.write_text(json.dumps(ix, indent=1, ensure_ascii=False))
         return
     (a.out_dir / "motion").mkdir(parents=True, exist_ok=True)
 
@@ -709,6 +745,8 @@ def main() -> None:
         **({"videoOffset": a.video_offset} if a.video_offset else {}),
         # the director's fixed cameras the stream created (a With×MEETS room's broadcast framing)
         **({"cameras": items["cameras"]} if items and items.get("cameras") else {}),
+        # the full-screen stills (CoverImageReceiver): [[t, image name or ""]], from the video's start
+        **({"covers": covers} if (covers := cover_changes(items)) else {}),
         # camera.json is written (the broadcast's camera switching)
         **({"camera": True} if items and items.get("cam", {}).get("switch") else {}),
         # props.json is written (room props; the viewer fetches it only then)
@@ -735,7 +773,8 @@ def main() -> None:
     if prev_path.exists():
         prev = json.loads(prev_path.read_text())
         for k, v in prev.items():
-            if k not in index and k != "stageCentre":
+            # keys this script writes only when they hold must not outlive the run that dropped them
+            if k not in index and k != "stageCentre" and k not in CONDITIONAL_KEYS:
                 index[k] = v
         notes = {(t["timeline"], round(t["start"], 1)): t for t in prev.get("timelines", [])}
         for t in index["timelines"]:

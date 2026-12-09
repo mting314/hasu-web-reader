@@ -13,8 +13,10 @@
  * - the fragment program (GLES3): f = Σ _Scale / |uv - _UVs_i|², alpha = max(min(f, _Clamp) - _Cutoff, 0) ×
  *   _Darkness, rgb = _MainColor; Blend SrcAlpha OneMinusSrcAlpha, ZWrite Off, ZTest LEqual, queue
  *   Transparent+90.
- * In uv units |Δuv|² = |Δxz|² / quadScale², so f = Σ _Scale × quadScale² / |Δxz|² in world metres, which
- * doesn't depend on how the quad is turned. Gamma space, like the other converted shaders.
+ * In uv units |Δuv|² = |Δxz|² / quadScale², so f = Σ _Scale × quadScale² / |Δxz|² in metres, which doesn't
+ * depend on how the quad is turned. It's evaluated in the quad's own space (offsets from the hips), so the
+ * viewer's mirror (a scene scale of -1 at render time) moves the whole shadow with her. Gamma space, like
+ * the other converted shaders.
  */
 import * as THREE from "three";
 
@@ -25,9 +27,8 @@ const SHADOW = { color: [0.21568628, 0.21568628, 0.35294119], scale: 0.015, cuto
 const VERT = /* glsl */ `
 varying vec2 vXZ;
 void main() {
-  vec4 world = modelMatrix * vec4(position, 1.0);
-  vXZ = world.xz;
-  gl_Position = projectionMatrix * viewMatrix * world;
+  vXZ = position.xz; // the flat quad's own space: metres from the hips, unaffected by the mirror
+  gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
 }`;
 
 const FRAG = /* glsl */ `
@@ -80,10 +81,11 @@ export class FootShadow {
    */
   place(hips: THREE.Vector3, leftFoot: THREE.Vector3, leftToes: THREE.Vector3, rightFoot: THREE.Vector3, rightToes: THREE.Vector3, rootY: number) {
     this.mesh.position.set(hips.x, rootY + HEIGHT, hips.z);
+    // the metaball centres relative to the quad (the hips)
     const [h, l, r] = this.uniforms.uPoints.value;
-    h.set(hips.x, hips.z);
-    l.set((leftFoot.x + leftToes.x) / 2, (leftFoot.z + leftToes.z) / 2);
-    r.set((rightFoot.x + rightToes.x) / 2, (rightFoot.z + rightToes.z) / 2);
+    h.set(0, 0);
+    l.set((leftFoot.x + leftToes.x) / 2 - hips.x, (leftFoot.z + leftToes.z) / 2 - hips.z);
+    r.set((rightFoot.x + rightToes.x) / 2 - hips.x, (rightFoot.z + rightToes.z) / 2 - hips.z);
   }
 
   dispose() {

@@ -968,7 +968,7 @@ export class LiveStage {
           const size = box.getSize(new THREE.Vector3());
           if (size.x < 20 && size.z < 20) {
             this.roomBox = box;
-            this.setCamera(this.lastPreset);
+            if (!this.onAir) this.setCamera(this.lastPreset); // the stream's camera stays on if it's chosen
           }
           void this.loadStageLighting();
           void this.loadDmx(gltf.scene);

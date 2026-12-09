@@ -86,6 +86,8 @@ type Settings = {
   moves: boolean;
   /** The venue model (index.stage) instead of the placeholder floor; off by default (~26 MB). */
   stage: boolean;
+  /** The stream's full-screen stills over the stage while it showed them (index.covers; With×MEETS). */
+  covers: boolean;
 } & Detail;
 
 /**
@@ -155,7 +157,7 @@ const DEFAULTS: Settings = {
   rate: 1, mirror: false, offsetMs: 0, hidden: [], skeleton: false, volume: 1, muted: false,
   othersOpacity: 1, fanFacing: false, loopGap: 0, segments: [],
   split: false, minimap: true,
-  moves: false, stage: false,
+  moves: false, stage: false, covers: true,
   ...QUALITY.game.detail,
 };
 /**
@@ -233,7 +235,7 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
     }
   });
   const { rate, mirror, offsetMs, hidden, skeleton, volume, muted, othersOpacity, plain, fanFacing, loopGap, segments } = settings;
-  const { split, minimap, stage: showStage } = settings;
+  const { split, minimap, stage: showStage, covers: showCovers } = settings;
   const { lights, bloom, faces, secondary, resolution, fpsCap } = settings;
   const quality = qualityOf(settings);
   /** Wall-clock time (performance.now) when a paused loop repeat resumes, during a loop gap. */
@@ -765,7 +767,15 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
 
   const setOnAir = useCallback((on: boolean) => {
     setOnAirState(on);
-    stageRef.current?.setOnAir(on);
+    const stage = stageRef.current;
+    if (on) {
+      // the stream's camera replaces following a member (follow easing and fan-cam occluder hiding
+      // would work against it)
+      setFollow(null);
+      setFanCam(false);
+      stage?.fanCam(null);
+    }
+    stage?.setOnAir(on);
   }, []);
 
   const setFollowMember = useCallback((cid: number | null) => {
@@ -1018,6 +1028,14 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
     seek(((x - r.left) / r.width) * duration);
   };
   const currentSong = songs.find((s) => time >= s.start && time < s.end);
+  const currentCover = useMemo(() => {
+    let name = "";
+    for (const [at, n] of index?.covers ?? []) {
+      if (at > time) break;
+      name = n;
+    }
+    return name;
+  }, [index, time]);
 
   if (error) {
     return (
@@ -1079,6 +1097,17 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
           }
         >
           <div ref={containerRef} className="absolute inset-0" />
+          {showCovers && currentCover && (
+            // the stream showed this still instead of the 3D view (CoverImageReceiver; recovered from the
+            // archive video by withmeets_tv_images.py --covers)
+            <img
+              src={`${ASSET_BASE}/cover/${currentCover.replace(/\.[^.]+$/, "")}.webp`}
+              alt=""
+              className="pointer-events-none absolute inset-0 h-full w-full bg-black object-contain"
+              onError={(e) => ((e.currentTarget as HTMLImageElement).style.display = "none")}
+              onLoad={(e) => ((e.currentTarget as HTMLImageElement).style.display = "")}
+            />
+          )}
           {(!index || buffering) && (
             <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
               <div className="flex items-center gap-2.5 rounded-full border border-slate-700/80 bg-slate-950/85 px-4 py-2 text-xs text-slate-200 shadow-lg backdrop-blur-sm">
@@ -1514,6 +1543,14 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
           </div>
           {othersOpacity < 1 && follow === null && (
             <div className="text-[11px] text-slate-500">Follow a member to fade the others.</div>
+          )}
+          {!!index?.covers?.length && (
+            <LabeledCheckbox
+              label="The stream's still images"
+              title="Show the full-screen images the stream put up instead of the 3D view (waiting screens, title cards, slides)"
+              checked={showCovers}
+              onChange={(v) => update({ covers: v })}
+            />
           )}
           <LabeledCheckbox
             label="Plain colours (no costume detail)"

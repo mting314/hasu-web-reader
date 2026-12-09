@@ -13,6 +13,10 @@ median of those frames drops the members walking in front and the edited stretch
 
 Writes public/assets/live/tv/<name>.webp (names are unique hashes) and prints a report.
 
+The covers (CoverImageReceiver, index.json covers: the full-screen stills a stream shows instead of the 3D
+view, from the same server) are the whole video frame while shown: --covers writes the median of a few such
+frames to public/assets/live/cover/<name>.webp (1280×720).
+
 Usage (from a worktree; frames come from the bucket's archive/hls/ via gcloud and ffmpeg):
   uv run --with pygltflib --with numpy --with pillow python -I scripts/withmeets_tv_images.py wm-20250911 [...]
       [--frames 31] [--out public/assets/live/tv] [--force]
@@ -134,6 +138,7 @@ class Video:
     def __init__(self, hls_dir: str, tmp: Path):
         self.base = f"{BUCKET}/archive/hls/{hls_dir}"
         self.tmp = tmp
+        self.cache: dict[float, Image.Image | None] = {}
         index = self.cat("index.m3u8")
         playlist = self.cat(next(l.strip() for l in index.splitlines() if l.startswith("mux-v")))
         lines = playlist.splitlines()
@@ -159,6 +164,12 @@ class Video:
                               capture_output=True, check=True).stdout
 
     def frame(self, t: float) -> Image.Image | None:
+        """The frame at t (cached: every screen of a prop warps the same frames)."""
+        if t not in self.cache:
+            self.cache[t] = self._frame(t)
+        return self.cache[t]
+
+    def _frame(self, t: float) -> Image.Image | None:
         seg = next((s for s in self.segs if s[0] <= t < s[0] + s[1]), None)
         if seg is None:
             return None
@@ -211,9 +222,10 @@ class Members:
             k = int(np.clip(np.searchsorted(tr[0], t), 0, len(tr[0]) - 1))
             if abs(tr[0][k] - t) > 0.5:
                 continue
-            c = [c for c in m["costumes"] if c["from"] <= t + 1e-6][-1] if m["costumes"] else None
-            if c is None:
-                continue
+            started = [c for c in m["costumes"] if c["from"] <= t + 1e-6]
+            if not started:
+                continue  # motion just before her first costume spawns: nothing to mask yet
+            c = started[-1]
             hs = self.scale.get(c["costume"], 1.0)
             out.append(np.array(c.get("root", [0, 0, 0])) + qrot(c.get("rootRotation", [0, 0, 0, 1]), tr[1][k] * hs))
         return out
@@ -253,8 +265,11 @@ def main() -> None:
     ap.add_argument("--frames", type=int, default=31)
     ap.add_argument("--out", type=Path, default=LIVE / "tv")
     ap.add_argument("--force", action="store_true", help="redo pictures that exist")
+    ap.add_argument("--covers", action="store_true", help="the covers instead of the screen pictures")
     a = ap.parse_args()
     a.out.mkdir(parents=True, exist_ok=True)
+    if a.covers:
+        return covers(a)
     for live in a.lives:
         d = LIVE / live
         index = json.loads((d / "index.json").read_text())
@@ -273,6 +288,7 @@ def main() -> None:
             members = Members(d, index)
             end = video.segs[-1][0] + video.segs[-1][1]
             for prop, joined in wanted:
+                video.cache.clear()  # frames are shared by one prop's screens, not across props
                 glb = LIVE / "prop" / f"3d_prop_{prop['prop']:03d}" / f"3d_prop_{prop['prop']:03d}.glb"
                 quads, rest_pos, rest_q = screen_quads(glb)
                 names = joined.split(",")
@@ -334,6 +350,32 @@ def main() -> None:
                     spread = float(np.median(np.abs(arr - med)))
                     Image.fromarray(med.clip(0, 255).astype(np.uint8)).save(a.out / f"{Path(name).stem}.webp", quality=90)
                     print(f"{live}: prop {prop['prop']} {name}: {len(arr)} of {len(stack)} frames, median deviation {spread:.1f} -> tv/{Path(name).stem}.webp")
+
+
+def covers(a) -> None:
+    out = LIVE / "cover"
+    out.mkdir(parents=True, exist_ok=True)
+    for live in a.lives:
+        index = json.loads((LIVE / live / "index.json").read_text())
+        rows = index.get("covers") or []
+        todo = {name for _, name in rows if name and (a.force or not (out / f"{Path(name).stem}.webp").exists())}
+        if not todo:
+            continue
+        hls = index["video"].split("/archive/hls/")[1].rsplit("/", 1)[0]
+        with tempfile.TemporaryDirectory() as tmp:
+            video = Video(hls, Path(tmp))
+            end = video.segs[-1][0] + video.segs[-1][1]
+            for name in sorted(todo):
+                spans = [(t + 1, (rows[i + 1][0] if i + 1 < len(rows) else end) - 1) for i, (t, n) in enumerate(rows) if n == name]
+                times = [t for lo, hi in spans if hi > lo for t in np.linspace(lo, hi, 5)]
+                frames = [f for t in times[:9] if (f := video.frame(t)) is not None]
+                if len(frames) < 3:
+                    print(f"{live}: cover {name}: only {len(frames)} frames, skipped")
+                    continue
+                med = np.median(np.stack([np.asarray(f.resize((1280, 720)), np.float32) for f in frames]), axis=0)
+                Image.fromarray(med.clip(0, 255).astype(np.uint8)).save(out / f"{Path(name).stem}.webp", quality=88)
+                print(f"{live}: cover {name}: {len(frames)} frames -> cover/{Path(name).stem}.webp")
+                video.cache.clear()
 
 
 if __name__ == "__main__":

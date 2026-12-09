@@ -751,11 +751,37 @@ and costumes they use.
   `props.json` (and `index.json` `props` = their count); props are exported with
   `export_costume.py 3d_prop_NNN --out public/assets/live/prop` (`src/live/props.ts`). RpcId 10 on the
   whiteboard carries an image name (`<hash>.jpg`, what was drawn on it); not available.
-- **Cameras**: `Prefabs/Camera/FixedCamera` InitData is a MemoryPack `CreatedFixedCameraInitialParam`
-  after a 20-byte SyncProperty header (name, position, euler, viewSize = vertical fov, bool, Index);
-  `index.json` `cameras`. かほとるりでおしゃべり配信！ at 600 s from it matches the archive frame.
-  `Cameraman` (30 Hz) and `SwitchReceiver` (the cuts) aren't used yet. Dance-practice streams show
-  the video mirrored.
+- **Cameras** (`camera.json`, the viewer's "On air" view, key 6; `src/live/broadcastCamera.ts`):
+  `Prefabs/Camera/FixedCamera` InitData is a MemoryPack `CreatedFixedCameraInitialParam` after a 20-byte
+  SyncProperty header (name, position, euler, viewSize = vertical fov, bool, Index; `index.json` `cameras`).
+  `SwitchReceiver` sends a 36-byte `SwitcherPacket` (program camera type and id first; `CameraType` 1
+  Fixed, 2 Target, 3 Virtual, 4 CameraMan, 10 Timeline, 11 LookAt), `Prefabs/Camera/Cameraman` a 36-byte
+  `MoveHandyCameraPacket` at 30 Hz, `VirtualCameraContainer` RpcId 0 a `VirtualCameraSyncParameter`
+  (position and rotation longs in the motion packets' packing, SyncTime) and RpcId 1 the fov byte. In the
+  With×MEETS the switcher stays on the room's fixed camera (Index 9, or 8 and 3 and 0 in a few rooms) except
+  for a few cuts to the virtual camera (百生吟子生誕祭 at 1465.9 s: matches the video); the Cameraman moves
+  only before the video starts. Where the archive video shows other framings (zooms, the mirrored dance
+  practice) they were edited outside the game and aren't in the recording. Protobuf drops a field equal to
+  its default, so an update to RpcId 0 has no Method field: pair payloads with `fields.get(9) or [0] * n`.
+- **Foot shadows** (`src/live/footShadow.ts`): `FootShadowManipulator` (RpcId 1 a `FootShadowActivateCommand`,
+  bool + double; `index.json` `members[].footShadow`) creates a `MetaballShadow`. Its values (colour, quadScale
+  3, scale 0.015, cutoff 0.25, clamp 1.6, darkness 0.5, height 0.001) and the `Inspix/InGame/Character/
+  MetaBallShadow` program are in the 5.1.0 APK's `resources.assets` (MonoBehaviour path id 109931, no type
+  tree: dump.cs field order; the shader's GLES3 text, the APK being Android): metaballs at the hips and each
+  foot/toes midpoint, `alpha = max(min(Σ scale / |Δuv|², clamp) - cutoff, 0) × darkness`, alpha-blended. The
+  5.1.0 APK is `.inspect-tmp/llll-alfa/dl/L4-5.1.0-localify-patched.apk` (`assets/bin/Data/data.unity3d`).
+- **Whiteboard / TV pictures and covers**: `AlstTvScreenReceiver.JoinedImageFileName` (RpcId 10 on a prop's
+  object; `props.json` `images`) and `CoverImageReceiver`'s `CoverImageCommand` (`index.json` `covers`: the
+  full-screen stills that replace the 3D view: waiting screens, title cards, slides, the AFTER card) name
+  hashed files on the asset server's `wiht_fes_images/` (`TextureDownloader.GetWithFesImageDownloadUrl`, the
+  client's spelling), which no mirror kept. `scripts/withmeets_tv_images.py` recovers them from the archive
+  video: the screen's corners projected through the fixed camera land on the board within a few pixels, so
+  frames are warped back and median-combined with the members masked out (`live/tv/<name>.webp`); covers are
+  the whole frame (`--covers`, `live/cover/<name>.webp`). The viewer shows both ("The stream's still images").
+- **Hand items**: With×MEETS use their own `3d_item_*` (三角帽, 黒猫カチューシャ, うさ耳, スマホ, ...);
+  `export_live_items.py` merges into `live/item/items.json`, so seed it with the bucket's copy first.
+- `withmeets_batch.py --reindex` reruns `alst_export.py --index-only` on finished lives (index.json,
+  props.json, items.json, camera.json in ~5 s each), keeping the measured video offset and the chunks.
 - **Some streams have no 3D member**: 朗読するよ！ (2025-10-16) shows a still image the whole time
   (`CoverImageReceiver`; no costume, no MotionCommunicator). They export with `members: []` (room,
   props, audio, chapters) and the viewer says so.
