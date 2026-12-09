@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
-import { ArrowDownWideNarrow, ArrowUpNarrowWide, Clock, Filter, Lock, Play, X } from "lucide-react";
+import { Activity, ArrowDownWideNarrow, ArrowUpNarrowWide, Clock, Film, Filter, Lock, Play, X } from "lucide-react";
 import { assetUrl, dataUrl } from "../remoteAssets";
 import { MEMBER_COLORS } from "./memberColors";
 
@@ -32,6 +32,8 @@ export interface LiveIndexEntry {
   thumbnail: string | null;
   characters: number[];
   recording: "alst" | "mrs" | null;
+  /** the stream video is in our bucket's archive/hls/ (absent when the build couldn't list it) */
+  video?: boolean;
   stage?: number;
   venue?: string;
   viewer?: { id: string; songs: number; members: number };
@@ -50,6 +52,101 @@ interface FilterState {
 }
 
 const STORAGE_KEY = "live-browser:list";
+
+/** UI language, flipped with the header's EN / 日本語 button (archive names stay as the game wrote them). */
+type Lang = "ja" | "en";
+const LANG_KEY = "live-browser:lang";
+
+const MEMBER_NAMES_EN: Record<number, string> = {
+  1021: "Kozue", 1022: "Tsuzuri", 1023: "Megumi", 1031: "Kaho", 1032: "Sayaka", 1033: "Rurino",
+  1041: "Ginko", 1042: "Kosuzu", 1043: "Hime", 1051: "Izumi", 1052: "Ceras",
+};
+
+const STRINGS = {
+  ja: {
+    archive: "アーカイブ",
+    viewerCount: (n: number, total: number) => `${total}件中${n}件が3Dビューア対応`,
+    count: (n: number) => `${n}件`,
+    filter: "絞り込み",
+    byDate: "日付順",
+    sortTip: "日付順（もう一つの並び替え「With Star」はプレイヤーごとの値です）",
+    newestFirst: "降順（新しい順）",
+    oldestFirst: "昇順（古い順）",
+    empty: "該当するアーカイブはありません。",
+    loading: "読み込み中…",
+    loadError: (e: string) => `アーカイブ一覧を読み込めませんでした: ${e}`,
+    close: "閉じる",
+    closeTip: "閉じる (Esc)",
+    nowViewing: "視聴中",
+    reset: "リセット",
+    cancel: "キャンセル",
+    ok: "OK",
+    liveType: "ライブ種別",
+    type: "種別",
+    any: "指定なし",
+    fesOnly: "3DビューアはFes×LIVEのみ対応",
+    members: "出演メンバー",
+    appears: "出演",
+    absent: "非出演",
+    viewerSection: "3Dビューア",
+    viewerOnly: "3Dビューア対応のみ",
+    stage: (venue: string) => `ステージ: ${venue}`,
+    badge: { viewer: "3D", motion: "モーションのみ", video: "映像のみ", none: "視聴不可" },
+    tipViewer: (songs: number, members: number) => `3Dビューア対応（${songs}曲・${members}人）`,
+    tipMotion: (kind: string) => `3Dビューア未対応（${kind}のモーション記録あり）`,
+    tipVideo: "映像のみ（モーション記録なし）",
+    tipNone: "視聴不可（モーション記録・映像なし）",
+    switchLang: "EN",
+    switchLangTip: "Switch to English",
+    memberName: (_id: number, label: string) => label,
+  },
+  en: {
+    archive: "Archive",
+    viewerCount: (n: number, total: number) => `${n} of ${total} in the 3D choreo viewer`,
+    count: (n: number) => `${n} ${n === 1 ? "live" : "lives"}`,
+    filter: "Filter",
+    byDate: "By date",
+    sortTip: "By date (the game's other sort, With Stars, is each player's own)",
+    newestFirst: "Newest first",
+    oldestFirst: "Oldest first",
+    empty: "No archives match.",
+    loading: "Loading…",
+    loadError: (e: string) => `Couldn't load the live list: ${e}`,
+    close: "Close",
+    closeTip: "Close (Esc)",
+    nowViewing: "Now viewing",
+    reset: "Reset",
+    cancel: "Cancel",
+    ok: "OK",
+    liveType: "Live type",
+    type: "Type",
+    any: "Any",
+    fesOnly: "The viewer has Fes×LIVE only",
+    members: "Members",
+    appears: "Appears",
+    absent: "Doesn't",
+    viewerSection: "3D viewer",
+    viewerOnly: "Only lives in the 3D viewer",
+    stage: (venue: string) => `Stage: ${venue}`,
+    badge: { viewer: "3D", motion: "Motion only", video: "Video only", none: "Not available" },
+    tipViewer: (songs: number, members: number) => `${songs} songs · ${members} members in the 3D viewer`,
+    tipMotion: (kind: string) => `Not in the viewer yet (there's an ${kind} motion recording to export)`,
+    tipVideo: "Video only: the stream video survives, but no motion recording",
+    tipNone: "Not available: no motion recording or video",
+    switchLang: "日本語",
+    switchLangTip: "日本語に切り替え",
+    memberName: (id: number, label: string) => MEMBER_NAMES_EN[id] ?? label,
+  },
+};
+type Strings = (typeof STRINGS)["ja"];
+
+function loadLang(): Lang {
+  try {
+    return localStorage.getItem(LANG_KEY) === "en" ? "en" : "ja";
+  } catch {
+    return "ja";
+  }
+}
 const EMPTY_FILTER: FilterState = { characters: {}, viewerOnly: false };
 
 type Stored = { filter: FilterState; descending: boolean };
@@ -176,18 +273,60 @@ function MarqueeText({ text, className }: { text: string; className?: string }) 
   );
 }
 
+/**
+ * What we have of an archive, best first: exported to the 3D viewer; a motion recording (ALST/MRS)
+ * not exported yet; only the stream video; nothing.
+ */
+type LiveStatus = "viewer" | "motion" | "video" | "none";
+
+function liveStatus(live: LiveIndexEntry): LiveStatus {
+  if (live.viewer) return "viewer";
+  if (live.recording) return "motion";
+  if (live.video) return "video";
+  return "none";
+}
+
+const STATUS_BADGE: Record<LiveStatus, { className: string; Icon: typeof Play }> = {
+  viewer: { className: "bg-amber-500/90 text-black", Icon: Play },
+  motion: { className: "bg-sky-500/85 text-black", Icon: Activity },
+  video: { className: "bg-black/70 text-slate-200", Icon: Film },
+  none: { className: "bg-black/70 text-slate-400", Icon: Lock },
+};
+
+function StatusBadge({ status, t }: { status: LiveStatus; t: Strings }) {
+  const { className, Icon } = STATUS_BADGE[status];
+  return (
+    <span
+      className={`absolute right-1.5 top-1.5 inline-flex items-center gap-1 rounded-full px-1.5 py-0.5 font-jp text-[10px] font-bold leading-none ${className}`}
+    >
+      <Icon className="h-2.5 w-2.5" />
+      {t.badge[status]}
+    </span>
+  );
+}
+
+function statusTip(live: LiveIndexEntry, status: LiveStatus, t: Strings): string {
+  switch (status) {
+    case "viewer":
+      return t.tipViewer(live.viewer!.songs, live.viewer!.members);
+    case "motion":
+      return t.tipMotion(live.recording === "alst" ? "ALST" : "MRS");
+    case "video":
+      return t.tipVideo;
+    default:
+      return t.tipNone;
+  }
+}
+
 /** onReturn: clicking the live already on screen just closes the browser instead of reloading it. */
-function ArchiveCell({ live, current, onReturn }: { live: LiveIndexEntry; current: boolean; onReturn?: () => void }) {
-  const available = Boolean(live.viewer);
+function ArchiveCell({ live, current, onReturn, t }: { live: LiveIndexEntry; current: boolean; onReturn?: () => void; t: Strings }) {
+  const status = liveStatus(live);
+  const available = status === "viewer";
   const tip = [
     live.name,
     jstDate(live.liveStart),
-    live.venue && `Stage: ${live.venue}`,
-    available
-      ? `${live.viewer!.songs} songs · ${live.viewer!.members} members in the 3D viewer`
-      : live.recording
-        ? `Not in the viewer yet (the game kept its ${live.recording === "alst" ? "ALST" : "MRS"} motion recording)`
-        : "Not in the viewer (no motion recording)",
+    live.venue && t.stage(live.venue),
+    statusTip(live, status, t),
   ]
     .filter(Boolean)
     .join("\n");
@@ -210,16 +349,11 @@ function ArchiveCell({ live, current, onReturn }: { live: LiveIndexEntry; curren
           <div className="absolute inset-0 flex items-center justify-center text-xs text-slate-500">{jstDate(live.liveStart)}</div>
         )}
         {current && (
-          <span className="absolute left-1.5 top-1.5 rounded bg-amber-400 px-1.5 py-0.5 text-[10px] font-bold text-black">視聴中</span>
+          <span className="absolute left-1.5 top-1.5 rounded bg-amber-400 px-1.5 py-0.5 font-jp text-[10px] font-bold text-black">
+            {t.nowViewing}
+          </span>
         )}
-        <span
-          className={`absolute right-1.5 top-1.5 inline-flex items-center gap-1 rounded-full px-1.5 py-0.5 text-[10px] font-bold leading-none ${
-            available ? "bg-amber-500/90 text-black" : "bg-black/65 text-slate-300"
-          }`}
-        >
-          {available ? <Play className="h-2.5 w-2.5" /> : <Lock className="h-2.5 w-2.5" />}
-          {available ? "3D" : ""}
-        </span>
+        <StatusBadge status={status} t={t} />
       </div>
       <MarqueeText
         text={live.name}
@@ -304,18 +438,18 @@ function RadioRow<T extends string | number>({
 
 function Popup({
   title,
-  sub,
   children,
   onOk,
   onReset,
   onCancel,
+  t,
 }: {
   title: string;
-  sub: string;
   children: ReactNode;
   onOk: () => void;
   onReset: () => void;
   onCancel: () => void;
+  t: Strings;
 }) {
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => ref.current?.focus({ preventScroll: true }), []);
@@ -332,18 +466,17 @@ function Popup({
       >
         <div className="flex items-baseline gap-2 border-b border-slate-800 px-4 py-2.5">
           <span className="font-jp text-sm font-bold text-white">{title}</span>
-          <span className="text-[10px] uppercase tracking-wider text-slate-500">{sub}</span>
         </div>
         <div className="flex-1 overflow-y-auto px-4 py-2">{children}</div>
         <div className="grid grid-cols-3 gap-2 border-t border-slate-800 px-4 py-2.5 font-jp text-xs">
           <button type="button" onClick={onReset} className="rounded-full border border-slate-600 py-1.5 text-slate-200 hover:bg-slate-800">
-            リセット
+            {t.reset}
           </button>
           <button type="button" onClick={onCancel} className="rounded-full border border-slate-600 py-1.5 text-slate-200 hover:bg-slate-800">
-            キャンセル
+            {t.cancel}
           </button>
           <button type="button" onClick={onOk} className="rounded-full bg-amber-500 py-1.5 font-bold text-black hover:bg-amber-400">
-            OK
+            {t.ok}
           </button>
         </div>
       </div>
@@ -366,8 +499,11 @@ export default function LiveBrowser({ open, currentLiveId, onClose }: LiveBrowse
   const [popup, setPopup] = useState<"filter" | null>(null);
   const [draftFilter, setDraftFilter] = useState<FilterState>(EMPTY_FILTER);
   const { filter, descending } = stored;
+  const [lang, setLang] = useState<Lang>(loadLang);
+  const t = STRINGS[lang];
 
   useEffect(() => localStorage.setItem(STORAGE_KEY, JSON.stringify(stored)), [stored]);
+  useEffect(() => localStorage.setItem(LANG_KEY, lang), [lang]);
 
   useEffect(() => {
     if (!open || index) return;
@@ -375,7 +511,9 @@ export default function LiveBrowser({ open, currentLiveId, onClose }: LiveBrowse
     loadLiveIndex().then(setIndex, (e) => setError(String(e)));
   }, [open, index]);
 
-  const sortLabel = index?.sortableFields.find((f) => f.key === "live_start_time")?.label ?? "日付順";
+  // Japanese: the server's own label for the field; English: ours
+  const sortLabel =
+    lang === "ja" ? (index?.sortableFields.find((f) => f.key === "live_start_time")?.label ?? t.byDate) : t.byDate;
   const shown = useMemo(() => {
     if (!index) return [];
     const list = index.lives.filter((l) => matches(l, filter));
@@ -465,30 +603,42 @@ export default function LiveBrowser({ open, currentLiveId, onClose }: LiveBrowse
       >
         <header className="flex shrink-0 items-center gap-3 border-b border-slate-800 px-4 py-2.5">
           <div className="flex items-baseline gap-2">
-            <span className="font-jp text-sm font-bold text-white">アーカイブ</span>
-            <span className="text-[10px] uppercase tracking-wider text-slate-400">Fes×LIVE archive</span>
+            <span className="font-jp text-sm font-bold text-white">{t.archive}</span>
+            <span className="text-[10px] uppercase tracking-wider text-slate-400">Fes×LIVE</span>
           </div>
-          <span className="hidden text-[11px] text-slate-500 sm:inline">
-            {index && `${viewerCount} of ${index.lives.length} in the 3D choreo viewer`}
+          <span className="hidden font-jp text-[11px] text-slate-500 sm:inline">
+            {index && t.viewerCount(viewerCount, index.lives.length)}
           </span>
-          {onClose && (
+          <div className="ml-auto flex items-center gap-1">
             <button
               type="button"
-              onClick={onClose}
-              className="ml-auto rounded p-1 text-slate-400 hover:bg-slate-800 hover:text-white"
-              aria-label="Close"
-              title="Close (Esc)"
+              onClick={() => setLang((l) => (l === "ja" ? "en" : "ja"))}
+              className="rounded-full border border-slate-700 px-2.5 py-0.5 font-jp text-[11px] text-slate-300 transition hover:border-slate-500 hover:text-white"
+              lang={lang === "ja" ? "en" : "ja"}
+              title={t.switchLangTip}
+              aria-label={t.switchLangTip}
             >
-              <X size={18} />
+              {t.switchLang}
             </button>
-          )}
+            {onClose && (
+              <button
+                type="button"
+                onClick={onClose}
+                className="rounded p-1 text-slate-400 hover:bg-slate-800 hover:text-white"
+                aria-label={t.close}
+                title={t.closeTip}
+              >
+                <X size={18} />
+              </button>
+            )}
+          </div>
         </header>
 
         <div ref={listRef} className="flex-1 overflow-y-auto overscroll-contain px-3 pb-6 sm:px-4">
           {/* archiveHeaderNode: the list's first row */}
           <div className="flex items-center gap-2 py-2.5">
             <span className="font-jp text-xs text-slate-400">
-              Fes×LIVE <span className="text-slate-600">·</span> {index ? `${shown.length}件` : ""}
+              Fes×LIVE <span className="text-slate-600">·</span> {index ? t.count(shown.length) : ""}
             </span>
             <div className="ml-auto flex items-center gap-1.5">
               <button
@@ -498,15 +648,12 @@ export default function LiveBrowser({ open, currentLiveId, onClose }: LiveBrowse
                 className={`flex items-center gap-1 rounded-full border px-2.5 py-1 font-jp text-xs transition ${
                   filtering ? "border-amber-400 bg-amber-500/15 text-amber-200" : "border-slate-700 text-slate-300 hover:border-slate-500 hover:text-white"
                 }`}
-                title="絞り込み (filter)"
+                title={t.filter}
               >
                 <Filter size={13} fill={filtering ? "currentColor" : "none"} />
-                絞り込み
+                {t.filter}
               </button>
-              <span
-                className="rounded-full border border-slate-700 px-2.5 py-1 font-jp text-xs text-slate-400"
-                title="並び替え: by date (the game's other sort, With Stars, is each player's own)"
-              >
+              <span className="rounded-full border border-slate-700 px-2.5 py-1 font-jp text-xs text-slate-400" title={t.sortTip}>
                 {sortLabel}
               </span>
               <button
@@ -514,18 +661,17 @@ export default function LiveBrowser({ open, currentLiveId, onClose }: LiveBrowse
                 onClick={() => setStored((s) => ({ ...s, descending: !s.descending }))}
                 aria-pressed={descending}
                 className="rounded-full border border-slate-700 p-1.5 text-slate-300 transition hover:border-slate-500 hover:text-white"
-                title={descending ? "降順 (newest first)" : "昇順 (oldest first)"}
+                title={descending ? t.newestFirst : t.oldestFirst}
+                aria-label={descending ? t.newestFirst : t.oldestFirst}
               >
                 {descending ? <ArrowDownWideNarrow size={14} /> : <ArrowUpNarrowWide size={14} />}
               </button>
             </div>
           </div>
 
-          {error && <div className="py-6 text-sm text-rose-300">Couldn't load the live list: {error}</div>}
-          {!index && !error && <div className="py-6 text-sm text-slate-400">Loading…</div>}
-          {index && shown.length === 0 && (
-            <div className="py-10 text-center font-jp text-sm text-slate-400">該当するアーカイブはありません。</div>
-          )}
+          {error && <div className="py-6 font-jp text-sm text-rose-300">{t.loadError(error)}</div>}
+          {!index && !error && <div className="py-6 font-jp text-sm text-slate-400">{t.loading}</div>}
+          {index && shown.length === 0 && <div className="py-10 text-center font-jp text-sm text-slate-400">{t.empty}</div>}
           <div className="grid grid-cols-2 gap-x-2 gap-y-3 sm:gap-x-3">
             {shown.map((l) => (
               <ArchiveCell
@@ -533,6 +679,7 @@ export default function LiveBrowser({ open, currentLiveId, onClose }: LiveBrowse
                 live={l}
                 current={!!currentLiveId && l.viewer?.id === currentLiveId}
                 onReturn={onClose}
+                t={t}
               />
             ))}
           </div>
@@ -540,8 +687,8 @@ export default function LiveBrowser({ open, currentLiveId, onClose }: LiveBrowse
 
         {popup === "filter" && index && (
           <Popup
-            title="絞り込み"
-            sub="Filter"
+            title={t.filter}
+            t={t}
             onCancel={() => setPopup(null)}
             onReset={() => setDraftFilter(EMPTY_FILTER)}
             onOk={() => {
@@ -549,45 +696,45 @@ export default function LiveBrowser({ open, currentLiveId, onClose }: LiveBrowse
               setPopup(null);
             }}
           >
-            <div className="mb-1 mt-1 text-[11px] font-semibold text-slate-400">ライブ種別 · Live type</div>
+            <div className="mb-1 mt-1 font-jp text-[11px] font-semibold text-slate-400">{t.liveType}</div>
             <RadioRow
-              label="種別"
+              label={t.type}
               value={1}
               onChange={() => {}}
               options={[
-                { value: 0, label: "指定なし", disabled: true, title: "The viewer has Fes×LIVE only" },
+                { value: 0, label: t.any, disabled: true, title: t.fesOnly },
                 { value: 1, label: "Fes×LIVE" },
-                { value: 2, label: "With×MEETS", disabled: true, title: "The viewer has Fes×LIVE only" },
+                { value: 2, label: "With×MEETS", disabled: true, title: t.fesOnly },
               ]}
             />
-            <div className="mb-1 mt-3 text-[11px] font-semibold text-slate-400">出演メンバー · Members</div>
+            <div className="mb-1 mt-3 font-jp text-[11px] font-semibold text-slate-400">{t.members}</div>
             {index.filterableCharacters.map((c) => (
               <RadioRow
                 key={c.characterId}
                 label={
                   <span className="flex items-center gap-1.5">
                     <span className="h-2 w-2 rounded-full" style={{ background: MEMBER_COLORS[c.characterId] ?? "#94a3b8" }} />
-                    {c.label}
+                    {t.memberName(c.characterId, c.label)}
                   </span>
                 }
                 value={draftFilter.characters[c.characterId] ?? 0}
                 onChange={(v) => setDraftFilter((f) => ({ ...f, characters: { ...f.characters, [c.characterId]: v } }))}
                 options={[
-                  { value: 0 as Casting, label: "指定なし" },
-                  { value: 1 as Casting, label: "出演" },
-                  { value: 2 as Casting, label: "非出演" },
+                  { value: 0 as Casting, label: t.any },
+                  { value: 1 as Casting, label: t.appears },
+                  { value: 2 as Casting, label: t.absent },
                 ]}
               />
             ))}
-            <div className="mb-1 mt-3 text-[11px] font-semibold text-slate-400">3Dビューア · Choreo viewer</div>
-            <label className="flex items-center gap-2 py-1 text-xs text-slate-300">
+            <div className="mb-1 mt-3 font-jp text-[11px] font-semibold text-slate-400">{t.viewerSection}</div>
+            <label className="flex items-center gap-2 py-1 font-jp text-xs text-slate-300">
               <input
                 type="checkbox"
                 checked={draftFilter.viewerOnly}
                 onChange={(e) => setDraftFilter((f) => ({ ...f, viewerOnly: e.target.checked }))}
                 className="accent-amber-500"
               />
-              Only lives in the 3D viewer
+              {t.viewerOnly}
             </label>
           </Popup>
         )}

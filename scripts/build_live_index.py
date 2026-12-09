@@ -141,6 +141,21 @@ def recording_kind(external_link: str | None) -> str | None:
     return m[1] if m else None
 
 
+def bucket_videos() -> set[str] | None:
+    """Folder names under archive/hls/ in the bucket (the stream videos copied from the MEGA dump);
+    None when the bucket can't be listed, so `video` is left out rather than written as false."""
+    r = subprocess.run(["gcloud", "storage", "ls", f"{BUCKET}/archive/hls/"], capture_output=True, text=True)
+    if r.returncode != 0:
+        return None
+    return {u.rstrip("/").rsplit("/", 1)[-1] for u in r.stdout.split()}
+
+
+def video_key(video_url: str | None) -> str | None:
+    """`/archive/hls/<key>/index.m3u8` -> `<key>`."""
+    m = re.search(r"/archive/hls/([^/]+)/", video_url or "")
+    return m[1] if m else None
+
+
 def bucket_thumbnails() -> set[str]:
     """File names already uploaded to live/thumbnails/ (the local folder is git-ignored, so a fresh
     worktree has none; without this a re-run would write every thumbnail as null)."""
@@ -201,6 +216,9 @@ def main() -> None:
 
     read_thumb = thumbnail_reader(args.thumbs) if args.thumbs.exists() else None
     uploaded = set() if args.local else bucket_thumbnails()
+    videos = bucket_videos()
+    if videos is None:
+        print(f"warning: can't list {BUCKET}/archive/hls/; entries get no `video` field", file=sys.stderr)
     if read_thumb is None:
         print(f"warning: {args.thumbs} not found; only thumbnails already exported or uploaded are listed", file=sys.stderr)
     from PIL import Image
@@ -233,6 +251,9 @@ def main() -> None:
             "characters": [c["character_id"] for c in details.get("characters", [])],
             "recording": recording_kind(a.get("external_link")),
         }
+        if videos is not None:
+            # the stream video is in our bucket's archive/hls/ (the browser's "Video only" status)
+            entry["video"] = video_key(a.get("video_url")) in videos
         if loc:
             entry["stage"] = loc
             if loc in venues:
