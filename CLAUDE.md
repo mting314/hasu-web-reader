@@ -775,6 +775,9 @@ and costumes they use.
 - **Cameras** (`camera.json`, the viewer's "On air" view, key 6; `src/live/broadcastCamera.ts`):
   `Prefabs/Camera/FixedCamera` InitData is a MemoryPack `CreatedFixedCameraInitialParam` after a 20-byte
   SyncProperty header (name, position, euler, viewSize = vertical fov, bool, Index; `index.json` `cameras`).
+  The name is a MemoryPack UTF-8 string: `~byteCount`, then the UTF-16 char count, then the bytes. Read the
+  length from the first field: the second only equals it for ASCII names, and Bloom Garden Party's Japanese
+  ones (`八重咲_MC_…`) decoded 902 garbage cameras until that was fixed (24 real ones, Index 10–33).
   `SwitchReceiver` sends a 36-byte `SwitcherPacket` (program camera type and id first; `CameraType` 1
   Fixed, 2 Target, 3 Virtual, 4 CameraMan, 10 Timeline, 11 LookAt), `Prefabs/Camera/Cameraman` a 36-byte
   `MoveHandyCameraPacket` at 30 Hz, `VirtualCameraContainer` RpcId 0 a `VirtualCameraSyncParameter`
@@ -809,6 +812,38 @@ and costumes they use.
 - Chapters: `alst_export.py --details` writes the archive details' `chapters` (本編開始, With×MEETS AFTER
   開場 / 開演; `extra` = the AFTER), which the viewer lists in place of the setlist. The AFTER is in
   the recordings.
+
+### Timeline cameras (`export_live_timeline_camera.py`, `src/live/timelineCamera.ts`)
+
+While a song plays the switcher is usually on CameraType 10 (Timeline): the song's own camera work, the
+`<Song>Cam` sub-timeline its Root timeline starts. The viewer's On air view plays it
+(`LiveStage.timelinePose`; a live with `timelineCameras` but no `camera.json` follows the song cameras too).
+Matches the Bloom Garden Party archive video shot for shot (close-ups, look-at and wide shots of Dream
+Believers). From the 5.1.0 code (`Inspix.Timeline.ActiveCameraTrack` / `ActiveCameraClip` /
+`ActiveCameraMixerBehaviour` / `LiveCameraTrackCore`):
+- **Rigs**: one per AnimationTrack, `Cam_X / Cam_Move / Cam_RotY / Cam_RotX / Cam_PosZ / Cam_Offset (180°) /
+  Cam_Rot / Cam`, plus `Aim_Cam_X / Aim_Cam_Move`. Clips animate local positions, local euler angles
+  (generic binding attribute 4) and the Camera's `field of view` (not a physical camera:
+  `m_projectionMatrixMode` 1). Binding paths are CRC32s of the path relative to `Cam_X`.
+- **ActiveCameraTrack** clips name the rig on air (`activeCameraBindableField`) and set its root
+  (AnimationRoot = `Cam_X`) to a base point in world space every LateUpdate, position only: the
+  weighted mean of `trackingPoints` (character id, HumanBodyBones, weight; normalized over the members
+  found; none = the world origin; `useComplexBasePoint` false = always the origin), `ignoreHeight` → y = 0.
+  `Vector3.SmoothDamp(smoothTimeSec)` per clip with `Time.deltaTime`, snapped at clip start and on every
+  frame a tracked member is missing; `shouldUpdateTracePoint` 0 freezes it at clip start.
+- **Look-at** (`trackingMode` 1): the aim root follows the base point, the camera keeps its offset from
+  its root as if the root were at the origin and turns to `Aim_Cam_Move` (LookRotation, world up).
+- **Overlaps**: same rig, both base-point → the root lerps between the two base points by clip1's
+  weight; same rig, both look-at with the same aims → the aim lerps; anything else the game
+  cross-dissolves two render cameras (`AlphaBlendCamera`), which the viewer cuts at the halfway point.
+  Gaps hold the last clip. Base points are stateful (SmoothDamp); a seek snaps them, so a damped shot
+  (`smoothTimeSec` up to 10 s) only matches the broadcast when played in from its clip start.
+- Exported per song to `<live>/camera/<timeline>.json` (constant channels as one frame; 0.5–1.7 MB each),
+  listed in `index.json` `timelineCameras`. Bloom Garden Party has them (and `camera.json`, from
+  `alst_export.py --items`; its index only gained `camera` / `cameras` / `timelineCameras`, the original
+  is in `.inspect-tmp/live-backups/`). 竜胆祭 and The Buds still have timeline bundles too.
+- Not yet: the player-selectable idol camera (`IdolTargetingCamera : IFesLiveCamera`, `TargetCamera`,
+  `FocusCameraAreaLimit`; switcher CameraType 2), which should replace the viewer's own fan cam.
 
 ### Live venue and its lighting (`export_live_stage.py`, `export_live_lighting.py`, `export_live_dmx.py`)
 
