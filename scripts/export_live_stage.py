@@ -41,6 +41,7 @@ import math
 import sys
 from pathlib import Path
 
+import lz4.block
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))  # python -I leaves the script dir off sys.path
@@ -65,6 +66,16 @@ def forward_state(form: dict) -> dict | None:
     return None
 
 
+def shader_discards(tt: dict) -> bool:
+    """Does any of the shader's compiled fragment programs discard? (Metal source in its LZ4 blobs.)"""
+    blob = bytes(tt.get("compressedBlob", b""))
+    for offs, clens, dlens in zip(tt.get("offsets", []), tt.get("compressedLengths", []), tt.get("decompressedLengths", [])):
+        for off, cl, dl in zip(offs, clens, dlens):
+            if b"discard_fragment" in lz4.block.decompress(blob[off:off + cl], uncompressed_size=dl):
+                return True
+    return False
+
+
 class StageExporter:
     def __init__(self, stage: str, env, scene):
         self.stage, self.env, self.scene = stage, env, scene
@@ -72,6 +83,7 @@ class StageExporter:
         self.out.g.asset.generator = "hasu-web-reader export_live_stage.py (UnityPy)"
         self.images: dict[tuple, int | None] = {}
         self.materials: dict[tuple, int] = {}
+        self.discards: dict[str, bool] = {}  # shader name -> its fragment programs discard
         self.handlers: dict[tuple, tuple] = {}
         self.stats = collections.Counter()
         self.notes: list[str] = []
@@ -107,10 +119,11 @@ class StageExporter:
         colors = {k: [round(float(c[ch]), 6) for ch in "rgba"] for k, c in props.get("m_Colors", [])
                   if all(math.isfinite(c[ch]) for ch in "rgba")}
         sh = try_deref(m.m_Shader)
-        shader, state = "", None
+        shader, state, sh_tt = "", None, None
         if sh is not None:
             try:
-                form = sh.read_typetree()["m_ParsedForm"]
+                sh_tt = sh.read_typetree()
+                form = sh_tt["m_ParsedForm"]
                 shader = form["m_Name"]
                 state = forward_state(form)
             except Exception:  # noqa: BLE001
@@ -123,14 +136,23 @@ class StageExporter:
         base_slot = next((s for s in BASE_SLOTS if s in slots), None)
         tex = {s: self.texture(slots[s]) for s in (base_slot, *LIGHTBAKE_SLOTS) if s in slots}
         # Blending from the shader's forward pass (a property name when the pass binds one).
+        a2m = False
         if state is not None:
             bound = lambda x: floats.get(x["name"], x["val"]) if x["name"] != "<noninit>" else x["val"]  # noqa: E731
             src, dst = bound(state["rtBlend0"]["srcBlend"]), bound(state["rtBlend0"]["destBlend"])
+            a2m = bool(bound(state["alphaToMask"])) if "alphaToMask" in state else False
         else:
             src, dst = floats.get("_SrcBlend", 1), floats.get("_DstBlend", 0)
         additive = dst == 1 or any(a in shader for a in ADDITIVE_SHADERS)  # Blend One One / SrcAlpha One
         blend = additive or (src, dst) == (5, 10)  # SrcAlpha OneMinusSrcAlpha
-        clip = floats.get("_AlphaClip") == 1
+        # URP Lit's alpha clip is the _AlphaClip toggle. A Shader Graph with Alpha Clipping has none:
+        # its colour pass is AlphaToMask On and its programs discard at _Base_color.a < _Threshold
+        # (RS_LightBake_Add_BothCutout on the flower and leaf cards, the other RS_LightBake_Add_*,
+        # RS_LightMap_UnlitCutOut). RS_LightBake_Ref (floors) and RS_CrossFade are AlphaToMask On too
+        # but never discard, and their alpha is opaque.
+        if a2m and sh_tt is not None and shader not in self.discards:
+            self.discards[shader] = shader_discards(sh_tt)
+        clip = floats.get("_AlphaClip") == 1 or (a2m and self.discards.get(shader, False))
         base = colors.get("_BaseColor") or colors.get("_Color") or [1, 1, 1, 1]
         cull = floats.get("_Cull", floats.get("_CullMode", 2.0))
         gm = G.Material(name=m.m_Name, doubleSided=bool(cull == 0),
@@ -142,7 +164,7 @@ class StageExporter:
             gm.alphaMode = "BLEND"
         elif clip:
             gm.alphaMode = "MASK"
-            gm.alphaCutoff = float(floats.get("_Cutoff", floats.get("_AlphaClipThreshold", 0.5)))
+            gm.alphaCutoff = float(next((floats[k] for k in ("_Threshold", "_AlphaClipThreshold", "_Cutoff") if k in floats), 0.5))
         gm.extras = {"unityShader": shader, "additive": bool(additive),
                      "unity": {"floats": floats, "colors": colors,
                                "textures": {s: i for s, i in tex.items() if i is not None},
