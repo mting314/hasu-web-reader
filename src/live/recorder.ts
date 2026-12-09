@@ -12,9 +12,12 @@
  */
 
 /**
- * MP4 first (plays on phones and in QuickTime), then WebM. avc3 before avc1: avc3 carries the codec
- * description in the stream, so the clip survives a canvas resize (window resized while recording),
- * which breaks an avc1 recording in Chrome.
+ * MP4 first, then WebM. avc3 before avc1: avc3 repeats the codec description in the stream, so the
+ * clip survives a canvas resize mid-recording (window resized, DevTools docked, moved to another
+ * screen). An avc1 recording in Chrome keeps the first size in its header and the frames after a
+ * resize decode as garbage (measured: 262 decode errors in a 6 s test clip; avc3 and VP9 had none).
+ * But QuickTime / AVFoundation won't play avc3 in an MP4 (audio only), so a clip whose canvas never
+ * changed size is relabelled avc1 on save (see quickTimeTag); its stream is valid avc1 as it is.
  */
 const MIME_TYPES = [
   "video/mp4;codecs=avc3.640028,mp4a.40.2",
@@ -43,9 +46,17 @@ export class ClipRecorder {
   /** Seconds actually recorded (excludes time spent paused). */
   private recorded = 0;
   private resumedAt: number | null = null;
+  /** The canvas changed size while recording (its width/height attributes), so the clip stays avc3. */
+  resized = false;
+  private sizeWatch: MutationObserver;
 
   constructor(canvas: HTMLCanvasElement, audio: HTMLAudioElement | null, fps = 60) {
     const stream = canvas.captureStream(fps);
+    const size = `${canvas.width}x${canvas.height}`;
+    this.sizeWatch = new MutationObserver(() => {
+      if (`${canvas.width}x${canvas.height}` !== size) this.resized = true;
+    });
+    this.sizeWatch.observe(canvas, { attributes: true, attributeFilter: ["width", "height"] });
     const audioTracks = (audio as CapturableAudio | null)?.captureStream?.().getAudioTracks() ?? [];
     for (const t of audioTracks) stream.addTrack(t);
     this.hasAudio = audioTracks.length > 0;
@@ -63,9 +74,16 @@ export class ClipRecorder {
     this.done = new Promise((resolve) => {
       this.recorder.onstop = () => {
         for (const t of stream.getTracks()) t.stop();
-        resolve(new Blob(this.chunks, { type: this.mimeType }));
+        this.sizeWatch.disconnect();
+        const blob = new Blob(this.chunks, { type: this.mimeType });
+        resolve(this.resized ? blob : quickTimeTag(blob));
       };
     });
+  }
+
+  /** Whether the saved MP4 plays in QuickTime (avc1); false for WebM and for a clip left avc3. */
+  get quickTimePlayable(): boolean {
+    return this.extension === "mp4" && (!this.resized || !/avc3/.test(this.mimeType));
   }
 
   get extension(): string {
@@ -101,6 +119,28 @@ export class ClipRecorder {
     if (this.recorder.state !== "inactive") this.recorder.stop();
     return this.done;
   }
+}
+
+/**
+ * Relabel an MP4's H.264 sample entry from avc3 to avc1 (4 bytes in the header: the entry right after
+ * the stsd box's header, which Chrome writes at about byte 534). Chrome fills the avcC box in either
+ * case, so with no resize the stream is valid avc1. Other files are returned unchanged.
+ */
+async function quickTimeTag(blob: Blob): Promise<Blob> {
+  if (!blob.type.startsWith("video/mp4")) return blob;
+  const HEAD = 64 * 1024;
+  const head = new Uint8Array(await blob.slice(0, HEAD).arrayBuffer());
+  const find = (tag: string, from = 0) => {
+    const t = [...tag].map((c) => c.charCodeAt(0));
+    for (let i = from; i + 4 <= head.length; i++) if (t.every((c, k) => head[i + k] === c)) return i;
+    return -1;
+  };
+  const stsd = find("stsd");
+  // box: size, "stsd", version/flags, entry count, then the first entry's size and type
+  const entry = stsd < 0 ? -1 : stsd + 16;
+  if (entry < 0 || find("avc3", entry) !== entry) return blob;
+  head.set([..."avc1"].map((c) => c.charCodeAt(0)), entry);
+  return new Blob([head, blob.slice(HEAD)], { type: blob.type.replace("avc3", "avc1") });
 }
 
 export function downloadBlob(blob: Blob, name: string) {
