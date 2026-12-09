@@ -217,7 +217,7 @@ states) back each frame, double-buffered, so input and rendering never wait on t
   only ~0.07 ms (reset + apply, 竜胆祭 and BGP), and three already skips GL uploads of unchanged values.
   The cost was the members' avatar tracks (CharacterLighting): `AvatarTrackWriter` looked each
   property up by name per track, member slot and material every frame and cloned every saved
-  original. **Done (#PRNUM):** a track's uniforms on a rig are bound once (`bindAvatarTrack`) and the
+  original. **Done (#76):** a track's uniforms on a rig are bound once (`bindAvatarTrack`) and the
   originals reuse one copy per uniform: BGP 47:32, 11 members, `lighting.update` 0.525 → 0.357 ms per
   frame, pixel-identical.
 - Share programs: give equal material configurations the same `customProgramCacheKey` so three
@@ -290,7 +290,7 @@ autoload small; Cache API layer medium. Depends on the Quality presets (PR #30).
 | 7 | ~~F. Skip unseen members, tiny members' outlines~~ **done in Light/Minimal (#67)** | high in close-ups | low–medium | outlines only |
 | 8 | ~~Redraw the pools' depth when the moving lights move~~ measured: invisible (0 px in 17 samples) for +0.3 ms per frame, left as is (D) | | | |
 | 9 | ~~G. Skip bloom when nothing is bright~~ measured: ~0.15 ms on half the frames, not pixel-identical, skipped (G) | | | |
-| 10 | ~~Lighting tracks (J)~~ **done for the avatar tracks (#PRNUM)**: 0.525 → 0.357 ms; the venue's renderer tracks are ~0.07 ms | low | low | none |
+| 10 | ~~Lighting tracks (J)~~ **done for the avatar tracks (#76)**: 0.525 → 0.357 ms; the venue's renderer tracks are ~0.07 ms | low | low | none |
 | — | ~~E. Baked bone rotations~~ measured, not worth it; ~~D. Instanced beams/pools~~ measured, ~0.4 ms, set aside | | | |
 | 11 | H, I, rest of J | varies | varies | none |
 
