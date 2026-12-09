@@ -664,6 +664,23 @@ export class LiveStage {
     };
     this.renderer.setScissorTest(this.split);
     this.culled = { members: 0, outlines: 0 };
+    // Every renderer.render() works out all the world matrices again (~7,400 nodes with the venue, ~0.8 ms),
+    // and a frame has several: the pools' depth pass (one per cull side), split view's back view. Posing
+    // is done by now, so work them out once here and let every pass reuse them.
+    this.updateWorld();
+    try {
+      this.drawViews(views, draw, bloom);
+    } finally {
+      this.scene.matrixWorldAutoUpdate = true;
+      this.renderer.setScissorTest(false);
+    }
+  }
+
+  private drawViews(
+    views: ReturnType<LiveStage["layout"]>,
+    draw: (cam: THREE.Camera, i: number, v: ReturnType<LiveStage["layout"]>[number]) => void,
+    bloom: boolean,
+  ) {
     for (const [i, v] of views.entries()) {
       this.renderer.setViewport(v.x, 0, v.w, v.h);
       this.renderer.setScissor(v.x, 0, v.w, v.h);
@@ -688,16 +705,23 @@ export class LiveStage {
       const light = toonGlobals._MainLightPosition.value as THREE.Vector4;
       light.x = -light.x;
       this.scene.scale.x = -1;
-      if (this.venue?.visible && this.dmxRender) {
-        this.scene.updateMatrixWorld(); // the decals' object space comes from the mirrored matrices
-        this.dmxRender.beforeRender(this.renderer, this.scene, mc, this.dmxViewport, i);
-      }
+      this.updateWorld(); // the mirrored draw (and the decals' object space) needs the mirrored matrices
+      if (this.venue?.visible && this.dmxRender) this.dmxRender.beforeRender(this.renderer, this.scene, mc, this.dmxViewport, i);
       draw(mc, i, v);
       this.scene.scale.x = 1;
       light.x = -light.x;
-      this.scene.updateMatrixWorld(); // posing next frame reads world matrices
+      this.updateWorld(); // the next view, and posing next frame, read world matrices
     }
-    this.renderer.setScissorTest(false);
+  }
+
+  /**
+   * Work out the world matrices while render() has turned the renderer's own update off. The flag also
+   * keeps updateMatrixWorld() from recomputing the scene's own matrix (the mirror's scale), so lift it.
+   */
+  private updateWorld() {
+    this.scene.matrixWorldAutoUpdate = true;
+    this.scene.updateMatrixWorld();
+    this.scene.matrixWorldAutoUpdate = false;
   }
 
   /**
