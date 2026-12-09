@@ -69,7 +69,8 @@
     1021,
     1022
    ],
-   "recording": null
+   "recording": null,
+   "video": true
   },
   {
    "archiveId": "9608b5c0-56b4-4528-b3c2-e4a5816da2d5",
@@ -83,7 +84,8 @@
     1021,
     1022
    ],
-   "recording": null
+   "recording": null,
+   "video": true
   },
   {
    "archiveId": "7965ff51-fa4f-44a0-aa2f-2fd9e8bad686",
@@ -97,7 +99,8 @@
     1021,
     1022
    ],
-   "recording": null
+   "recording": null,
+   "video": true
   },
   {
    "archiveId": "6d939839-ebc1-4e7c-aeb6-647905dac6dd",
@@ -112,7 +115,8 @@
     1021,
     1022
    ],
-   "recording": null
+   "recording": null,
+   "video": true
   },
   {
    "archiveId": "4e22673d-8e1e-4711-89b1-d9c940abb0f4",
@@ -128,7 +132,8 @@
     1022,
     1023
    ],
-   "recording": null
+   "recording": null,
+   "video": true
   },
   {
    "archiveId": "1ccf4476-7c99-42da-bf77-a8b296b8e657",
@@ -144,7 +149,8 @@
     1022,
     1023
    ],
-   "recording": null
+   "recording": null,
+   "video": true
   },
   {
    "archiveId": "025816e3-0c7b-4fa3-b552-423a770730a7",
@@ -161,6 +167,7 @@
     1023
    ],
    "recording": "mrs",
+   "video": true,
    "viewer": {
     "id": "fes-20231030",
     "songs": 5,
@@ -181,7 +188,13 @@
     1022,
     1023
    ],
-   "recording": "mrs"
+   "recording": "mrs",
+   "video": true,
+   "viewer": {
+    "id": "fes-20231030-2",
+    "songs": 3,
+    "members": 6
+   }
   },
   {
    "archiveId": "a50f4a67-0222-46ab-8ac9-10d1ae47353f",
@@ -198,6 +211,7 @@
     1023
    ],
    "recording": "mrs",
+   "video": true,
    "viewer": {
     "id": "fes-20231129",
     "songs": 5,
@@ -218,7 +232,13 @@
     1022,
     1023
    ],
-   "recording": "mrs"
+   "recording": "mrs",
+   "video": true,
+   "viewer": {
+    "id": "fes-20231228",
+    "songs": 4,
+    "members": 6
+   }
   },
   {
    "archiveId": "3f361d68-2491-4596-91bc-4d5e45c89b2a",
@@ -234,7 +254,13 @@
     1022,
     1023
    ],
-   "recording": "mrs"
+   "recording": "mrs",
+   "video": true,
+   "viewer": {
+    "id": "fes-20240131",
+    "songs": 6,
+    "members": 6
+   }
   },
   {
    "archiveId": "e75a05f8-0feb-4a47-a6b7-b76cc42f52a8",
@@ -251,6 +277,7 @@
     1023
    ],
    "recording": "mrs",
+   "video": true,
    "viewer": {
     "id": "fes-20240229",
     "songs": 5,
@@ -272,6 +299,7 @@
     1023
    ],
    "recording": "mrs",
+   "video": true,
    "viewer": {
     "id": "fes-20240328",
     "songs": 4,
@@ -296,6 +324,7 @@
     1023
    ],
    "recording": "mrs",
+   "video": true,
    "viewer": {
     "id": "fes-20240429",
     "songs": 6,
@@ -320,6 +349,7 @@
     1023
    ],
    "recording": "mrs",
+   "video": true,
    "stage": 2,
    "venue": "金沢駅東広場(鼓門)",
    "viewer": {
@@ -346,6 +376,7 @@
     1023
    ],
    "recording": "mrs",
+   "video": true,
    "stage": 26,
    "venue": "八重咲ステージ",
    "viewer": {
@@ -372,6 +403,7 @@
     1023
    ],
    "recording": "mrs",
+   "video": true,
    "stage": 26,
    "venue": "八重咲ステージ",
    "viewer": {
@@ -398,6 +430,7 @@
     1023
    ],
    "recording": "mrs",
+   "video": true,
    "stage": 30,
    "venue": "ドーム",
    "viewer": {
@@ -424,6 +457,7 @@
     1023
    ],
    "recording": "mrs",
+   "video": true,
    "stage": 30,
    "venue": "ドーム",
    "viewer": {
@@ -450,6 +484,7 @@
     1023
    ],
    "recording": "mrs",
+   "video": true,
    "stage": 26,
    "venue": "八重咲ステージ",
    "viewer": {
@@ -475,6 +510,7 @@
     1033
    ],
    "recording": "mrs",
+   "video": true,
    "stage": 33,
    "venue": "八重咲ステージ2504",
    "viewer": {
@@ -500,6 +536,7 @@
     1033
    ],
    "recording": "alst",
+   "video": true,
    "stage": 35,
    "venue": "八重咲ステージ2506",
    "viewer": {
@@ -525,6 +562,7 @@
     1033
    ],
    "recording": "alst",
+   "video": true,
    "stage": 36,
    "venue": "徳光海岸2508",
    "viewer": {
@@ -549,7 +587,8 @@
     1032,
     1033
    ],
-   "recording": null
+   "recording": null,
+   "video": true
   },
   {
    "archiveId": "f75e3f6a-950f-46b5-ac62-d246d3263406",
@@ -567,7 +606,8 @@
     1032,
     1033
    ],
-   "recording": null
+   "recording": null,
+   "video": true
   },
   {
    "archiveId": "d225bb09-99fb-4100-ab55-c979b7e7b1df",
@@ -586,6 +626,7 @@
     1033
    ],
    "recording": "alst",
+   "video": true,
    "stage": 37,
    "venue": "八重咲ステージ2510",
    "viewer": {
@@ -611,6 +652,7 @@
     1033
    ],
    "recording": "alst",
+   "video": true,
    "stage": 38,
    "venue": "学校前2512",
    "viewer": {
@@ -638,7 +680,8 @@
     1022,
     1023
    ],
-   "recording": null
+   "recording": null,
+   "video": true
   },
   {
    "archiveId": "8ccceeea-2c46-4ecd-a57d-703376ac5c81",
@@ -660,6 +703,7 @@
     1023
    ],
    "recording": "alst",
+   "video": true,
    "stage": 39,
    "venue": "八重咲ステージ2603",
    "viewer": {

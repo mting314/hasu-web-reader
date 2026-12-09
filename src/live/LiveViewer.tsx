@@ -645,7 +645,8 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
           ? ""
           : audioRef.current?.error
             ? " without sound: this browser can't play the live's audio"
-            : " without sound: this browser can't capture the audio"),
+            : " without sound: this browser can't capture the audio") +
+        (r.rec.problem ? `. ${r.rec.problem}` : ""),
     );
   }, []);
   const stopRecordingRef = useRef(stopRecording);
@@ -709,8 +710,12 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
           await new Promise((r) => setTimeout(r, 100));
         }
         toA(loop.a); // in case the playhead moved while it waited
-        await frame(); // A drawn before the first recorded frame
       }
+      // A drawn, and the layout settled, before the first recorded frame: clearing the last "Saved"
+      // note shortens the bar below the stage, and a canvas resize mid-clip would keep the clip avc3
+      // (not playable in QuickTime, recorder.ts). Paused meanwhile, so the clip starts where its name says.
+      clock.pause();
+      await frame();
       if (entry.cancelled || stageRef.current !== stage) {
         if (recRef.current === entry) recRef.current = null;
         if (!entry.cancelled) setRec(null);
@@ -1012,6 +1017,14 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
                 title={s.label}
                 className="absolute top-1/2 h-2 -translate-y-1/2 rounded bg-amber-500/35"
                 style={{ left: pct(s.start), width: `calc(${pct(s.end)} - ${pct(s.start)})` }}
+              />
+            ))}
+            {index?.gaps?.map(([a, b]) => (
+              <div
+                key={a}
+                title={`No motion recording ${fmt(a)}–${fmt(b)} (missing from the archive)`}
+                className="absolute top-1/2 h-4 -translate-y-1/2 rounded-sm bg-red-500/60 ring-1 ring-red-400"
+                style={{ left: pct(a), width: `calc(${pct(b)} - ${pct(a)})` }}
               />
             ))}
             {loopA !== null && loopB !== null && (

@@ -81,6 +81,46 @@ fMP4 HLS, `archive/alst/<live>/` the live-motion recording). Only the best video
 rendition per stream is kept. Docs media lives in the separate public bucket
 `gs://hasu-web-reader-docs`.
 
+**Fes×LIVE coverage (2026-12-08).** The archive list (`get_archive_list`, live_type 1; gam0454's
+`serverdata.db`, chocoie's `archive.json`) has 29 Fes×LIVEs, 26 of them concerts (the 3 Fes×ReC
+screenings aren't). Members' motion was live mocap, so choreography exists only in the stream
+recordings: the show timelines (`3d_timeline_*`) hold stage and camera clips, no humanoid clips.
+- **Motion.** ALST (2025-05-29 on) and the older Monobit MRS (`.iarc` index + `.ias` segments, 2023-10
+  to 2025-05, mostly community captures credited to `yyflll` / `case`); `assets.chocoie.com/archive`
+  (Localify's replay source) serves 89 ALST and 76 MRS recordings. `archive/alst/` in the bucket has
+  the five ALST concerts: Bloom Garden Party (from the MEGA copy) and 撫子祭, A Day in Summer Light,
+  竜胆祭 and The Buds after Snowmelt (mirrored from chocoie with `.inspect-tmp/tools/fetch_alst.py`,
+  every playlist segment checked). 20 concerts are in the viewer (`live/fes-<yyyymmdd>[-2]/`,
+  `public/data/live_index.json`): those 5 with `alst_export.py` (motion, `--faces`, `--subbones`,
+  `--items`) and all 15 MRS-era ones with `mrs_export.py` (see "MRS recordings" below; the 2023 ones
+  use another motion packet). chocoie's copies of 2023-10-30 第1部 and 第2部 miss segments, shown as red
+  gaps on the timeline. The six 2023-05 to 09 concerts have no recording anywhere we know of.
+- **Run the live exporters from an up-to-date `origin/main`** (a worktree if the main checkout has
+  others' uncommitted work): a pass from a stale checkout wrote costumes without `extras.unity` /
+  `meshCategory` / tangents (flat shading, no member lighting; #26) and motion in world metres instead
+  of avatar-root-relative / humanScale (#23), and had to be redone. `live_moves.py` reads each
+  costume's `<id>_avatar.json` from `costume/` beside the live folder.
+- **Venue.** The archive details' `live_location_id` is the stage number (`3d_stage_<n>`, names in
+  masterdata `livelocations`), exported with `export_live_stage.py` and set as `index.json` `stage`:
+  BGP 39, The Buds 38, 竜胆祭 37, A Day in Summer Light 36, 撫子祭 35, 105期OPENING 33, the 2025-01
+  play-offs 30, AUTUMN LINKED CARNIVAL and 蓮華祭 26. TWINKLE STAR's stage 2 isn't in the iOS dump and
+  the 2023 to early-2024 concerts have no location id, so those show the placeholder floor. Stages
+  35, 37, 38 and 39 have identical character lighting and bloom (ChLight white ×1 at euler
+  (45, 180, 0), the same `m_AmbientProbe`, InspixBloomVolume 4 / 1 / 1.5 / 0.75, the values
+  `memberToon.ts` `LIVE_LIGHTING` and `bloom.ts` `VENUE_BLOOM` use; `.inspect-tmp/tools/venue_lighting.py`
+  reads them); only 36 (beach) differs, ChLight at 42.3° and an ambient about 1% brighter.
+- **Show lighting.** Each concert's record lists its timelines (`timeline_ids` / gam0454's
+  `archive_fes_live_timelines`: one per song, MC and other segment, e.g. BGP 21 for 7 songs). The
+  final catalog kept them only for the last three concerts, so only 竜胆祭 (14/14), The Buds (13/13)
+  and BGP (21/21) have `renderers.json` / `dmx.json` (`export_live_lighting.py` / `export_live_dmx.py`);
+  every earlier 3D concert has 0 of its timelines and plays with the venue unlit per song. Setlist
+  labels: from the timelines (`live_setlist.py`) where they exist, else from the archive details'
+  `chapters` (song timelines are the `0050…`, `0031098…` (Overture) and `2031…` ids, a few seconds
+  after each chapter starts).
+- **BGP extras.** The viewer doesn't read `lighting/` (the older per-timeline format), `live/cloth/`,
+  `beats.json` / `keyposes.json` (no committed producer; rhythm-game chart beats, then key poses) or
+  `videoDelay`, but keep them: about 20 MB, and older branches read `lighting/`.
+
 The app reads assets as `/assets/<path>`. With `VITE_ASSET_BASE_URL` set (see `.env.local`),
 `src/remoteAssets.ts` rewrites those URLs to the bucket: scenario data on load, plus Three.js
 loads and `fetch()` as a backstop. `VITE_REMOTE_ASSET_PREFIXES` limits which paths go remote
@@ -562,6 +602,37 @@ Unity's own humanoid look-at, ported in `src/engine/storyLookAt.ts`:
   (not scale) onto the manipulator (`LiveStage.placeItems`). `CharacterPoseReceiver` also sends a
   grip pose id (e.g. 10011042 "L_Mic持ち"), but the `3d_pose_*` AvatarPoseSettings aren't in either
   final catalog, and the captured finger muscles already close round the mic.
+
+### MRS recordings (Fes×LIVE before 2025-05-29, `mrs_export.py`)
+
+Lives before ALST were recorded with Monobit MRS (`archive/mrs/<rec>/<name>.iarc` + 10 s
+`segment_*.ias`, mirrored from `assets.chocoie.com` with `.inspect-tmp/tools/fetch_mrs.py`).
+The MRS-era communicator code isn't in the 5.x dumps, so the payloads were read from the data;
+the formats are in `scripts/mrs_export.py`'s docstring. In short:
+- Timeline records `u32 ms | u8 type | u8 | u16 size`: 11 RPC (MrsFoundation object[] + a
+  `{0: send time}` option), 12 CommandPacket (the 102-byte one carries the stage timeline id that
+  starts: the setlist), 13 spawn, 14 destroy, 18 program audio (Opus).
+- The members' streams are ALST's in other wrappers: `ReceiveMotion(byte[542])` is the same
+  MotionPacket (no trailing time); `ReceiveLipSync` 6 bytes 0–100; `ReceiveExpression` 4 bytes
+  NextId, LastId, Weight×100, IsSwitchControl; visibility is `UpdateAvatarVisibility` on
+  VisibleCommunicator (`ReceiveVisible` belongs to FootShadowManipulator); costume spawn params
+  end with the avatar root as Quaternion (0x73) + Vector3 (0x71), like CharacterModelInitialData.
+- Time base: each RPC's send time maps to the timeline clock by a constant; the archive video
+  runs 0.7–0.8 s behind it (drifting) in 蓮華祭. `scripts/mrs_audio_sync.py` measures it by
+  cross-correlating the recording's MusicBroadcaster audio with the video's audio every 600 s and
+  prints `--sync` for the exporter.
+- **2023 recordings (103期 10月度 to 1月度) use another motion packet**: `SyncMotionData(byte[668])` on
+  each costume object, carrying Transform local rotations (packed quaternions in Unity's humanoid bone
+  order, plus the `subbone_gate4` rotation helpers) and the hips position rather than muscles.
+  `scripts/mrs_smd.py` inverts them through each costume's Avatar, so run the exporter with
+  `--avatars <costume dir>` after exporting those costumes; its docstring has the layout and checks.
+  Their lip-sync is a CommandPacket; no expressions were recorded.
+- Some archive videos start minutes into the recording (about 9 min for the 2023 lives); the exporter
+  drops what was recorded before the video, and `mrs_audio_sync.py` searches ±15 min when needed.
+  Segments missing from the mirror become index.json `gaps`, drawn red on the timeline.
+- These lives have no timeline bundles: `--details <archive details JSON>` labels the setlist from
+  the chapters (a song timeline starts a few seconds after its chapter) and sets `stage` from
+  `live_location_id`. No lighting.
 
 ### Live venue and its lighting (`export_live_stage.py`, `export_live_lighting.py`, `export_live_dmx.py`)
 
