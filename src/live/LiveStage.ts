@@ -35,7 +35,8 @@ import { batchVenue } from "./venueBatch";
 import { humanBoneName, itemAssetId, itemsAt, prepareItem, type ItemTable, type ItemsJson } from "./items";
 import { BUILTIN_UNLIT_TEXTURE, TvScreens, imagesAt, placeProp, prepareProp, propAssetId, type PropEntry, type PropsJson } from "./props";
 import { FootShadow, footShadowOn } from "./footShadow";
-import { broadcastPose, type CameraJson } from "./broadcastCamera";
+import { broadcastPose, programCameraType, type CameraJson, type CameraPose } from "./broadcastCamera";
+import { TimelineCameraPlayer } from "./timelineCamera";
 import { TimedAssets, wallSecondsAt, type TimedJson } from "./timedAssets";
 
 import { MEMBER_COLORS } from "./memberColors";
@@ -314,6 +315,8 @@ interface Member {
   present: boolean;
   /** Opacity the model was drawn at in the last update (0 = not drawn). */
   drawnAlpha: number;
+  /** Her solved pose at the last update (null while she isn't drawn), for the timeline camera's bone lookups. */
+  pose: Pose | null;
   /** Where she is this frame (world space; radius 0 until worked out), and how tall, for cullMembers. */
   bounds: THREE.Sphere;
   height: number;
@@ -455,6 +458,10 @@ export class LiveStage {
   /** Showing the stream's own camera (setOnAir) and its track (camera.json), once loaded. */
   private onAir = false;
   private cameraTrack: CameraJson | null = null;
+  /** The song timelines' cameras (index.json timelineCameras), shown on air while the switcher is on Timeline. */
+  private timelineCams: TimelineCameraPlayer | null = null;
+  /** Members' bone positions (Unity world) for this frame, worked out on demand for the timeline camera. */
+  private boneCache = new Map<number, Vec3[] | null>();
   /** The venue's bounds when it is a room (see setCamera), and the last camera preset chosen. */
   private roomBox: THREE.Box3 | null = null;
   private lastPreset: CameraPreset = "front";
@@ -505,6 +512,7 @@ export class LiveStage {
         this.invalidate();
       })
       .catch(() => undefined);
+    if (index.timelineCameras?.length) this.timelineCams = new TimelineCameraPlayer(liveBase, () => this.invalidate());
     if (index.camera) {
       fetch(`${liveBase}/camera.json`)
         .then((r) => (r.ok ? (r.json() as Promise<CameraJson>) : null))
@@ -577,7 +585,7 @@ export class LiveStage {
         costumes: m.costumes.map((c) => ({ ...c, root: c.root ?? LEGACY_ROOT, rootRotation: c.rootRotation ?? [0, 0, 0, 1] })),
         visibility: m.visibility ?? [], onStage: true, rigs: new Map(), ready: new Map(), failed: new Set(),
         active: null, skeleton, hips: new THREE.Vector3(), facing: new THREE.Vector3(0, 0, 1),
-        visible: true, present: false, drawnAlpha: 0, bounds: new THREE.Sphere(new THREE.Vector3(), 0), height: 0, heldItems: new Set(),
+        visible: true, present: false, drawnAlpha: 0, pose: null, bounds: new THREE.Sphere(new THREE.Vector3(), 0), height: 0, heldItems: new Set(),
         shadow, shadowChanges: m.footShadow,
       });
     }
@@ -1934,11 +1942,13 @@ export class LiveStage {
       if (!rig || !s) {
         if (rig?.model) rig.model.visible = false;
         m.skeleton.visible = false;
+        m.pose = null;
         continue;
       }
       const rootT = this.stageRoot(entry, s.pos, m.scales.get(costume) ?? 1, [0, 0, 0]);
       const rootQ = this.stageRotation(entry, s.rot);
       const pose = rig.solver.solve(s.muscles, rootT, rootQ);
+      m.pose = pose;
       m.bounds.radius = 0; // worked out below if she's drawn and culling is on (no stale spheres)
       const hipsWorld = toGltfT(rootT);
       m.hips.set(hipsWorld[0], hipsWorld[1], hipsWorld[2]);
@@ -2026,7 +2036,7 @@ export class LiveStage {
         if (swinging || delta.lengthSq() > 1e-8) this.dirty = true;
       }
     }
-    if (this.onAir && this.cameraTrack) this.applyBroadcastCamera(t);
+    if (this.onAir && (this.cameraTrack || this.timelineCams)) this.applyBroadcastCamera(t);
     else this.controls.update();
     this.render();
   }
@@ -2048,8 +2058,44 @@ export class LiveStage {
     this.invalidate();
   }
 
+  /**
+   * The song timeline's camera at t (timelineCamera.ts), or null outside a song with an exported camera. Its
+   * clips follow members' bones: their world positions come from this frame's solved poses (members are
+   * posed before this runs, as in the game, where LiveCameraTrackCore works in LateUpdate).
+   */
+  private timelinePose(t: number): CameraPose | null {
+    const cams = this.timelineCams;
+    if (!cams) return null;
+    const list = this.index.timelineCameras ?? [];
+    const tls = this.index.timelines;
+    let i = -1;
+    for (let k = 0; k < tls.length; k++) if (tls[k].start <= t) i = k;
+    const seg = tls[i];
+    const next = tls[i + 1];
+    const current = seg && list.includes(seg.timeline) ? seg.timeline : null;
+    cams.keep(current, next && list.includes(next.timeline) && next.start - t < 30 ? next.timeline : null);
+    if (!current) return null;
+    this.boneCache.clear();
+    return cams.pose(current, t - seg.start, (cid, bone) => this.boneWorld(cid, bone));
+  }
+
+  /** A member's HumanBodyBones bone in Unity world space from her pose this frame, or null if she isn't there. */
+  private boneWorld(cid: number, bone: number): Vec3 | null {
+    const m = this.members.get(cid);
+    const rig = m?.active;
+    if (!m?.present || !m.pose || !rig) return null;
+    if (!this.boneCache.has(cid)) this.boneCache.set(cid, rig.solver.globalPositions(m.pose));
+    const name = humanBoneName(bone);
+    const node = name === null ? undefined : rig.solver.av.bones[name];
+    return node === undefined ? null : (this.boneCache.get(cid)?.[node] ?? null);
+  }
+
   private applyBroadcastCamera(t: number) {
-    const pose = broadcastPose(this.cameraTrack!, this.index.cameras ?? [], t);
+    // a live without the switcher's track (camera.json) but with song cameras follows the songs' cameras;
+    // one with it holds the view until the track has loaded
+    if (this.index.camera && !this.cameraTrack) return;
+    const type = this.cameraTrack ? programCameraType(this.cameraTrack, t) : 10;
+    const pose = type === 10 ? this.timelinePose(t) : broadcastPose(this.cameraTrack!, this.index.cameras ?? [], t);
     if (!pose) return; // a camera type camera.json doesn't have: hold the last view
     const pos = toGltfT(pose.position);
     const fwd = toGltfT(qrot(pose.rotation, [0, 0, 1]));

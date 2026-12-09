@@ -46,7 +46,7 @@ Counts and sizes as of 2026-12-09 (`live/` and `archive/alst/`; the rest 2026-12
 | `sound/effects/` | 172 | < 0.1 GB | yes |
 | `bgm/` | 58 | 0.2 GB | yes |
 | `assets/charaicon/` | 11 | < 0.1 GB | yes |
-| `live/` | 13,705 | 18.5 GB | yes |
+| `live/` | 13,713 | 18.5 GB | yes |
 | `pjsk/` | 27 | < 0.1 GB | dev key only |
 | `archive/hls/` | 2,417 | 503 GB | no |
 | `archive/alst/` | 24,257 | 17.2 GB | no |
@@ -100,8 +100,11 @@ live/
     lip/chunk_NNNN.bin       lip sync           ┘
     expressions.json, items.json, moves.json (live_moves.py)
     Fes×LIVE only, when the venue's timeline bundles exist:
-      renderers.json + renderers/ (lightmaps), dmx.json + dmx/ (per-timeline lighting)
-    With×MEETS only: props.json (room props, screen pictures), camera.json (the switcher's cameras)
+      renderers.json + renderers/ (lightmaps), dmx.json + dmx/ (per-timeline lighting),
+      camera/<timeline>.json (each song's own camera work, export_live_timeline_camera.py; listed in
+      index.json timelineCameras; so far fes-20260330)
+    camera.json (the switcher's cameras, alst_export.py): the With×MEETS, and fes-20260330
+    With×MEETS only: props.json (room props, screen pictures)
   costume/<costumeId>/     203 live costumes shared by every live:
     <costumeId>.glb, <costumeId>_avatar.json, <costumeId>_materials.json
     <costumeId>_astc.glb     the same model with the game's own ASTC 6x6 textures as KTX2
