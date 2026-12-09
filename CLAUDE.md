@@ -8,6 +8,11 @@ setup). This file records what we've learned about how the game's assets work.
 - **Never pull from or reference hamproductions' `llll-card` GCS bucket.** Our assets live in
   `public/assets/` locally and in `gs://hasu-web-reader-assets`. Missing assets get exported
   from the raw game data (below) and uploaded, not fetched from third parties.
+- **The asset server is documented in `docs/asset-server.md`:** the `gs://hasu-web-reader-assets`
+  bucket and how it's organized, access, downloading and uploading, the `hasu-asset-signer` Cloud
+  Run service, and how the app loads `/assets/` URLs. Keep it current: when you add or reorganize
+  bucket folders, change the signer's config or IAM, or change the upload scripts or
+  `src/remoteAssets.ts`, update the doc in the same change.
 - `public/assets/`, `data-inspect/`, `.inspect-tmp/`, `data_cache/jmdict/` and `docs/media/` are
   git-ignored (game data / tens of GB, renders of game models). Never commit them. Images and
   videos for the docs go to the public docs bucket: `scripts/upload_docs_media.sh` uploads
