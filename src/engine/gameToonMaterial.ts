@@ -542,7 +542,14 @@ export async function prepareGameCostume(
     meshes.map(async (mesh) => {
       const mat = mesh.material as THREE.MeshStandardMaterial;
       const unity = mat?.userData?.unity as UnityMaterial | undefined;
-      if (!unity) return;
+      if (!unity) {
+        // it keeps three's material, which samples through the uv transform: flip v for Unity's rows
+        if (unityRows && mat?.map) {
+          mat.map.repeat.set(1, -1);
+          mat.map.offset.set(0, 1);
+        }
+        return;
+      }
       // node extras sit on the mesh, or on its group when the node has several sub-meshes
       const rootBoneName = mesh.userData.rootBone ?? mesh.parent?.userData.rootBone;
       const rootBone = rootBoneName ? root.getObjectByName(rootBoneName) ?? null : null;

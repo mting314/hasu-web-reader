@@ -77,6 +77,7 @@ import UnityPy  # noqa: E402
 from UnityPy.helpers.MeshHelper import MeshHandler  # noqa: E402
 from export_toon_materials import COLORS, FLOATS, UBER  # noqa: E402
 from export_costume import is_data_texture  # noqa: E402
+import export_astc  # noqa: E402
 import pygltflib as G  # noqa: E402
 
 LIVE_COSTUMES = [
@@ -770,11 +771,7 @@ def main():
               f"{mats.name} ({len(ex.toon)} toon)")
         if missing:
             print(f"  missing dependency bundles: {missing}")
-        if not args.no_astc:
-            import export_astc  # noqa: PLC0415  (it imports this module)
-            r = export_astc.convert(cid, index, Path(args.out), Path(args.out), False, env)
-            print(f"  {Path(r['out']).name}: {len(r['textures'])} textures, GPU {r['gpu'] / 1e6:.1f} MB "
-                  f"(RGBA {r['rgba'] / 1e6:.0f} MB)")
+        export_astc.after_export(cid, index, Path(args.out), env, skip=args.no_astc)
         for n in ex.notes:
             print(f"  note: {n}")
         if args.check:

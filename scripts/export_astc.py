@@ -48,7 +48,6 @@ from PIL import Image
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
-import export_live_costume as E  # noqa: E402  (load_closure, MAIN, UA)
 import pygltflib as G  # noqa: E402
 
 ASTC_6x6 = 50  # Unity TextureFormat
@@ -89,6 +88,7 @@ def convert(cid: str, index, src: Path, out: Path, check: bool, env=None) -> dic
     blob = g.binary_blob()
     missing: set = set()
     if env is None:
+        import export_live_costume as E  # noqa: PLC0415  (only standalone: it needs the bundle index at import)
         env, _prefab, _n, missing = E.load_closure(index, cid)
     by_name: dict[str, list] = {}
     for o in env.objects:
@@ -186,19 +186,37 @@ def _convert(cid, g, blob, by_name, tmp: Path, out: Path, check: bool, glb_path:
             "gpu": sum(r["gpu"] for r in report), "rgba": rgba, "textures": report, "missing": sorted(missing)}
 
 
+def after_export(cid: str, index, out: Path, env, skip: bool = False) -> None:
+    """For the costume exporters, after they write <out>/<cid>/<cid>.glb: write its _astc.glb. If that's
+    skipped (--no-astc) or fails, remove an older _astc.glb instead: the readers prefer it, so it would
+    keep the previous model on ASTC devices."""
+    stale = out / cid / f"{cid}_astc.glb"
+    if not skip:
+        try:
+            r = convert(cid, index, out, out, False, env)
+            print(f"  {stale.name}: {len(r['textures'])} textures, GPU {r['gpu'] / 1e6:.1f} MB (RGBA {r['rgba'] / 1e6:.0f} MB)")
+            return
+        except Exception as ex:  # noqa: BLE001  (the .glb is written; report and go on)
+            print(f"  {stale.name} FAILED: {ex} (it needs node and this checkout's node_modules: npm install)")
+    if stale.exists():
+        stale.unlink()
+        print(f"  removed the old {stale.name}; delete it from the bucket too, or ASTC devices keep the old model")
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("costumes", nargs="*")
     ap.add_argument("--all", action="store_true", help="every <id>/<id>.glb under --src")
     ap.add_argument("--src", required=True, type=Path, help="directory with <id>/<id>.glb")
     ap.add_argument("--out", type=Path, help="where <id>/<id>_astc.glb goes (default: --src)")
-    ap.add_argument("--index", default=str(E.MAIN / ".inspect-tmp" / "ios_index.jsonl"))
+    ap.add_argument("--index", default=str(HERE.parent / ".inspect-tmp" / "ios_index.jsonl"))
     ap.add_argument("--check", action="store_true", help="compare each decoded texture with the image in <id>.glb")
     args = ap.parse_args()
     ids = args.costumes or sorted(p.name for p in args.src.iterdir() if (p / f"{p.name}.glb").exists()) if args.all else args.costumes
     if not ids:
         ap.error("give costume ids or --all")
-    index = E.UA.BundleIndex(args.index)
+    import unity_assets as UA  # noqa: PLC0415
+    index = UA.BundleIndex(args.index)
     failed = 0
     for cid in ids:
         try:

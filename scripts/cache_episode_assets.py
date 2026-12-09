@@ -186,6 +186,10 @@ def cache_scripts(script_ids: list[str]) -> None:
             mat_rel = f"{glb_rel[:-len('.glb')]}_materials.json"
             tasks.append((mat_rel, PUBLIC_ASSETS_DIR / mat_rel))
             optional.add(PUBLIC_ASSETS_DIR / mat_rel)
+            # the game's ASTC textures (export_astc.py), which the reader loads first where WebGL has ASTC
+            astc_rel = f"{glb_rel[:-len('.glb')]}_astc.glb"
+            tasks.append((astc_rel, PUBLIC_ASSETS_DIR / astc_rel))
+            optional.add(PUBLIC_ASSETS_DIR / astc_rel)
 
         for extra in info.get("extraGlbs") or []:
             extra_rel = f"3d/{extra}"

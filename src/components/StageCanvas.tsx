@@ -225,11 +225,17 @@ const sharedGltfLoader = new GLTFLoader();
  * where WebGL takes ASTC, else, or if that fails (not exported, a texture that won't load), the plain one.
  */
 function loadCostumeGltfCached(loader: GLTFLoader, glbUrl: string): Promise<any> {
-  if (!astcSupported()) return loadGltfCached(loader, glbUrl);
+  if (!astcSupported() || noAstcVersion.has(glbUrl)) return loadGltfCached(loader, glbUrl);
   loader.setKTX2Loader(costumeKtx2Loader());
   const astcUrl = glbUrl.replace(/\.glb(\?|$)/, "_astc.glb$1"); // same directory, so the same ?v=
-  return loadGltfCached(loader, astcUrl).catch(() => loadGltfCached(loader, glbUrl));
+  return loadGltfCached(loader, astcUrl).catch((e) => {
+    noAstcVersion.add(glbUrl); // don't ask again (loadGltfCached forgets failures so they can retry)
+    if (!String(e).includes("404")) console.warn(`[stage] ${astcUrl} failed, using the plain GLB`, e);
+    return loadGltfCached(loader, glbUrl);
+  });
 }
+/** Costume GLBs whose ASTC version is missing or failed. */
+const noAstcVersion = new Set<string>();
 const sharedTexLoader = new THREE.TextureLoader();
 
 /** Game material values for a costume GLB (`<name>_materials.json` beside it); empty if absent. */
