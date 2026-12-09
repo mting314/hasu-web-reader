@@ -232,7 +232,7 @@ def label_setlist(index: dict, details: dict) -> None:
                           if i == 0 or (t["label"], t["kind"]) != (index["timelines"][i - 1]["label"],
                                                                    index["timelines"][i - 1]["kind"])]
     if details.get("live_location_id"):
-        index["stage"] = f"3d_stage_{details['live_location_id']}"
+        index["stage"] = f"3d_stage_{details['live_location_id']:02d}"  # scenes are 3d_stage_02 .. 3d_stage_41
 
 
 def main() -> None:
@@ -247,6 +247,8 @@ def main() -> None:
     ap.add_argument("--video", default="", help="video playlist path, recorded in index.json")
     ap.add_argument("--details", type=Path,
                     help="the archive's get_fes_archive_data JSON: setlist labels from its chapters, stage")
+    ap.add_argument("--stage", help="venue (3d_stage_NN) when the archive details have no live_location_id "
+                    "(the 2023 to 2024-04 lives; matched by eye against the archive video, see CLAUDE.md)")
     ap.add_argument("--avatars", type=Path,
                     help="costume dir (<id>/<id>_avatar.json + .glb) for 2023 SyncMotionData recordings")
     a = ap.parse_args()
@@ -475,6 +477,8 @@ def main() -> None:
     }
     if a.details:
         label_setlist(index, json.loads(a.details.read_text()))
+    if a.stage:
+        index["stage"] = a.stage
     # keep what later steps added (stage, setlist labels), like alst_export.py
     prev_path = a.out_dir / "index.json"
     if prev_path.exists():
