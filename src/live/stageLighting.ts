@@ -67,14 +67,20 @@ varying vec2 vUv2;
 varying vec3 vColor;
 varying vec3 vWorldPos;
 varying vec3 vWorldNormal;
+#include <batching_pars_vertex>
 void main() {
   vUv0 = uv;
   vUv1 = uv1;
   vUv2 = uv2;
   vColor = color.rgb;
-  vec4 wp = modelMatrix * vec4(position, 1.0);
+  mat4 model = modelMatrix;
+#ifdef USE_BATCHING
+  #include <batching_vertex>
+  model = modelMatrix * batchingMatrix; // a venue batch (venueBatch.ts): the renderer's own matrix
+#endif
+  vec4 wp = model * vec4(position, 1.0);
   vWorldPos = wp.xyz;
-  vWorldNormal = normalize(mat3(modelMatrix) * normal);
+  vWorldNormal = normalize(mat3(model) * normal);
   gl_Position = projectionMatrix * viewMatrix * wp;
 }`;
 
@@ -555,6 +561,21 @@ export class StageLighting {
       t.colorSpace = THREE.NoColorSpace;
       this.textures.set(name, t);
     }
+  }
+
+  /** Every material some timeline's renderer track drives (venueBatch.ts leaves them unbatched). */
+  drivenMaterials(): Set<THREE.Material> {
+    const out = new Set<THREE.Material>();
+    for (const { tracks } of Object.values(this.data.timelines)) {
+      for (const track of tracks) {
+        if (track.kind !== "renderer" || !track.targets) continue;
+        for (const p of track.targets) {
+          const m = this.materialsAt(p)[track.materialIndex];
+          if (m) out.add(m);
+        }
+      }
+    }
+    return out;
   }
 
   private bind(timeline: string): BoundTrack[] {

@@ -1809,6 +1809,7 @@ function DiagnosticsPanel({ diag, history, onClose }: { diag: StageDiagnostics |
           </div>
           <div>
             GPU: {diag.geometries} geometries, {diag.textures} textures, {diag.drawCalls} draws, canvas {diag.canvas}
+            {diag.venueBatched.batches ? ` · venue: ${diag.venueBatched.batched} renderers in ${diag.venueBatched.batches} batches` : ""}
           </div>
           <div>
             JS heap: {heap ? `${mb(heap.usedJSHeapSize)} of ${mb(heap.jsHeapSizeLimit)}` : "not exposed by this browser"}
