@@ -632,6 +632,9 @@ the formats are in `scripts/mrs_export.py`'s docstring. In short:
   `scripts/mrs_smd.py` inverts them through each costume's Avatar, so run the exporter with
   `--avatars <costume dir>` after exporting those costumes; its docstring has the layout and checks.
   Their lip-sync is a CommandPacket; no expressions were recorded.
+- **103期2月度 packs muscles as (value + 1) × 10000** instead of value × 1000 (every other MRS
+  recording, even 3月度, uses ALST's packing). `mrs_export.py` spots it by the raw median (≈10000 at
+  rest instead of ≈0) and re-packs; decoded the plain way the members fold over with their legs up.
 - Some archive videos start minutes into the recording (about 9 min for the 2023 lives); the exporter
   drops what was recorded before the video, and `mrs_audio_sync.py` searches ±15 min when needed.
   Segments missing from the mirror become index.json `gaps`, drawn red on the timeline.

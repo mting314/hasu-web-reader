@@ -211,6 +211,31 @@ def missing_spans(mrs_dir: Path, clock: Clock, motion: dict) -> list[list[float]
     return spans
 
 
+def fix_offset_muscles(motion: dict) -> None:
+    """103期2月度's ReceiveMotion packs each muscle as (value + 1) * 10000, not value * 1000 (ALST's
+    MotionDataPacking, every other MRS recording, even 3月度). Spot it by the median raw value (about
+    10000 for a resting pose instead of about 0) and re-pack those members' muscles the usual way."""
+    import array
+    raw: dict[int, list[int]] = {}
+    for members in motion.values():
+        for cid, frames in members.items():
+            if len(raw.setdefault(cid, [])) < 200_000:
+                for f in frames[::10]:
+                    if isinstance(f[3], bytes):
+                        raw[cid].extend(array.array("h", f[3]))
+    offset = {cid for cid, v in raw.items() if v and statistics.median(v) > 5000}
+    if not offset:
+        return
+    print(f"muscles packed as (value + 1) * 10000 for {sorted(offset)}; re-packing")
+    for members in motion.values():
+        for cid in offset & members.keys():
+            fixed = []
+            for f in members[cid]:
+                a = array.array("h", f[3])
+                fixed.append(f[:3] + (array.array("h", (max(-32767, min(32767, round(x / 10 - 1000))) for x in a)).tobytes(),) + f[4:])
+            members[cid] = fixed
+
+
 TALK_TIMELINES = {31016, 31036, 31049}  # 3d_timeline_00<family><NNN>: openings, MCs, interludes
 NOT_SONGS = re.compile(r"^(MC\d*|幕間|OPENING|ENDING|本編開始|結果発表|Fes×LIVE AFTER.*|.*振り返り.*)$")
 
@@ -404,6 +429,7 @@ def main() -> None:
         if i % 50 == 0:
             print(f"  segment {i}/{len(segments)} (video t = {last_t:.0f}s)", flush=True)
 
+    fix_offset_muscles(motion)
     for cid, (_, vis) in pre_video.items():
         visibility.setdefault(cid, set()).add((0.0, vis))
     for cid, (_, e) in pre_expr.items():
