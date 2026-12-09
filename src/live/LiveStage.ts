@@ -7,6 +7,7 @@
  * isn't available is drawn as a skeleton; the skeleton overlay can also be shown on top of models.
  * Hand props (items.ts) follow their member's bone.
  */
+import type { ChunkCacheStats } from "./chunkCache";
 import * as THREE from "three";
 import { GLTFLoader, type GLTF } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
@@ -65,6 +66,22 @@ function venuePaths(gltf: GLTF): Map<string, THREE.Material[]> {
   };
   for (const root of gltf.scene.children) visit(root, ""); // the root node (the stage id) isn't in the paths
   return out;
+}
+
+export interface StageDiagnostics {
+  motion: ChunkCacheStats;
+  lip: ChunkCacheStats;
+  sub: ChunkCacheStats;
+  /** Costume models loaded (lowMemory frees idle ones). */
+  rigs: number;
+  rigsFreed: number;
+  lowMemory: boolean;
+  /** three.js resources uploaded to the GPU. */
+  geometries: number;
+  textures: number;
+  drawCalls: number;
+  canvas: string;
+  venue: boolean;
 }
 
 interface Rig {
@@ -1127,6 +1144,27 @@ export class LiveStage {
     const m = this.members.get(cid);
     if (m) m.visible = visible;
     this.invalidate();
+  }
+
+  /** Memory and load counters for the debug overlay and the crash detector (diagnostics.ts). */
+  diagnostics(): StageDiagnostics {
+    let rigs = 0;
+    for (const m of this.members.values()) for (const r of m.ready.values()) if (r.model) rigs++;
+    const mem = this.renderer.info.memory;
+    const canvas = this.renderer.domElement;
+    return {
+      motion: this.store.stats(),
+      lip: this.lips.stats(),
+      sub: this.subs.stats(),
+      rigs,
+      rigsFreed: this.freedRigs,
+      lowMemory: this.lowMemory,
+      geometries: mem.geometries,
+      textures: mem.textures,
+      drawCalls: this.renderer.info.render.calls,
+      canvas: `${canvas.width}×${canvas.height}`,
+      venue: this.showStage,
+    };
   }
 
   loadedModels(): { loaded: number; total: number; missing: number } {

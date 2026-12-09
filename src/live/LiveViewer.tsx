@@ -15,6 +15,8 @@ import { assetUrl } from "../remoteAssets";
 import { ReloadLatestFilesButton } from "../components/ReloadLatestFilesButton";
 import { ClipRecorder, downloadBlob, recordingSupported } from "./recorder";
 import LiveBrowser from "./LiveBrowser";
+import { CrashGuard, clearCrashReports, crashReports, type CrashReport } from "./diagnostics";
+import type { StageDiagnostics } from "./LiveStage";
 
 /**
  * Fes×LIVE 3D choreo viewer: the decoded live motion of every member on a free-camera stage,
@@ -256,6 +258,31 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
     update(p);
   }, [update]);
   const [autoNote, setAutoNote] = useState<{ from: Quality; to: Quality } | null>(null);
+
+  // On-device crash detection (diagnostics.ts): if the last visit died on screen (an iPhone out of
+  // memory), say so and drop to Light. `?debug=1` (or the notice's Details) shows the live counters.
+  const crashGuardRef = useRef<CrashGuard | null>(null);
+  const [crashNote, setCrashNote] = useState<{ report: CrashReport; lightened: boolean } | null>(null);
+  const [showDiag, setShowDiag] = useState(() => params.get("debug") === "1");
+  const showDiagRef = useRef(showDiag);
+  showDiagRef.current = showDiag;
+  const [diag, setDiag] = useState<StageDiagnostics | null>(null);
+  const qualityRef = useRef(quality);
+  qualityRef.current = quality;
+  useEffect(() => {
+    const guard = new CrashGuard(liveId, qualityRef.current ?? "custom");
+    crashGuardRef.current = guard;
+    const report = guard.previousCrash;
+    if (report) {
+      const heavy = qualityRef.current === "game" || qualityRef.current === "balanced";
+      if (heavy) update(QUALITY.light.detail);
+      setCrashNote({ report, lightened: heavy });
+    }
+    return () => {
+      guard.stop();
+      crashGuardRef.current = null;
+    };
+  }, [liveId, update]);
   const stepDownRef = useRef(() => {});
   stepDownRef.current = () => {
     const to = quality && AUTO_STEPS[quality];
@@ -421,6 +448,7 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
     let raf = 0;
     let lastUi = 0;
     let lastDraw = 0;
+    let lastDiag = 0;
     let lastTick = 0;
     let slowStart = 0;
     let slowFrames = 0;
@@ -499,9 +527,16 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
           );
           setLoadingVenue(stage.stageLoading);
           busyRef.current =
-            !storeRef.current?.isReady(t) || pending.length > 0 || stage.stageLoading || loaded.loaded + loaded.missing < loaded.total;
+            !storeRef.current?.isReady(t) || pending.length > 0 || stage.stageLoading ||
+            (!stage.lowMemory && loaded.loaded + loaded.missing < loaded.total); // phones load costumes as needed
           const staged = stage.onStageMembers();
           setOnStage((prev) => (prev.size === staged.size && [...staged].every((c) => prev.has(c)) ? prev : staged));
+          if (now - lastDiag > 500) {
+            lastDiag = now;
+            const d = stage.diagnostics();
+            crashGuardRef.current?.beat(d, qualityRef.current ?? "custom");
+            if (showDiagRef.current) setDiag(d);
+          }
         }
       }
       raf = requestAnimationFrame(tick);
@@ -556,6 +591,7 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
       resumeAtRef.current = null; // moving the playhead cancels a pending loop repeat
       clock.time = Math.min(Math.max(0, t), duration || t);
       setTime(clock.time);
+      crashGuardRef.current?.note(`seek ${fmt(clock.time)}`);
     },
     [duration],
   );
@@ -617,6 +653,7 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
   const togglePlay = useCallback(() => {
     const clock = clockRef.current;
     if (!clock) return;
+    crashGuardRef.current?.note(clock.paused ? "play" : "pause");
     if (resumeAtRef.current !== null) {
       // pausing during a loop gap: cancel the pending repeat
       resumeAtRef.current = null;
@@ -1096,8 +1133,26 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
               {fs ? <Minimize2 size={14} /> : <Maximize2 size={14} />}
             </button>
           </div>
-          {(autoNote || (homeTip && fs === "fake")) && (
+          {showDiag && <DiagnosticsPanel diag={diag} onClose={() => setShowDiag(false)} />}
+          {(autoNote || crashNote || (homeTip && fs === "fake")) && (
             <div className="absolute left-1/2 top-14 z-10 flex w-max max-w-[90%] -translate-x-1/2 flex-col items-center gap-2 text-xs">
+              {crashNote && (
+                <div className="flex items-center gap-2 rounded-lg bg-slate-900/95 py-1 pl-3 pr-1 text-slate-200 shadow-lg ring-1 ring-slate-700">
+                  <span>
+                    The viewer closed unexpectedly last time (probably out of memory)
+                    {crashNote.lightened ? ", so quality is now Light" : ""}.
+                  </span>
+                  <button
+                    onClick={() => setShowDiag(true)}
+                    className="rounded px-2 py-1 font-medium text-amber-300 hover:bg-slate-800 touch:py-2"
+                  >
+                    Details
+                  </button>
+                  <button onClick={() => setCrashNote(null)} className="p-1.5 text-slate-500 hover:text-slate-200" aria-label="Dismiss">
+                    <X size={13} />
+                  </button>
+                </div>
+              )}
               {autoNote && (
                 <div className="flex items-center gap-2 rounded-lg bg-slate-900/95 py-1 pl-3 pr-1 text-slate-200 shadow-lg ring-1 ring-slate-700">
                   <span>Switched to {QUALITY[autoNote.to].label} quality for smoother playback</span>
@@ -1604,6 +1659,72 @@ function SkipButton({ seconds, onClick }: { seconds: number; onClick: (e: React.
         <span className="absolute pt-px text-[9px] font-bold leading-none">{n}</span>
       </span>
     </button>
+  );
+}
+
+/**
+ * `?debug=1`: the viewer's memory and load counters (refreshed twice a second) and the crash reports
+ * kept on this device (diagnostics.ts). Safari has no memory API, so these are the app's own counts.
+ */
+function DiagnosticsPanel({ diag, onClose }: { diag: StageDiagnostics | null; onClose: () => void }) {
+  const [reports, setReports] = useState(crashReports);
+  const mb = (b: number) => `${(b / 1e6).toFixed(1)} MB`;
+  const store = (name: string, s: StageDiagnostics["motion"]) =>
+    `${name}: ${s.ready} ready (${mb(s.bytes)}), ${s.inflight} loading, ${s.aborted} cancelled`;
+  const heap = (performance as Performance & { memory?: { usedJSHeapSize: number; jsHeapSizeLimit: number } }).memory;
+  return (
+    <div className="absolute bottom-2 left-2 z-20 max-h-[70%] w-[min(22rem,calc(100%-1rem))] overflow-y-auto rounded-lg bg-black/85 p-2.5 font-mono text-[11px] leading-snug text-slate-200 ring-1 ring-slate-700">
+      <div className="mb-1 flex items-center justify-between font-sans text-xs font-medium text-slate-300">
+        Diagnostics
+        <button onClick={onClose} className="p-1 text-slate-500 hover:text-slate-200" aria-label="Close diagnostics">
+          <X size={13} />
+        </button>
+      </div>
+      {diag ? (
+        <>
+          <div>{store("motion", diag.motion)}</div>
+          <div>{store("lip", diag.lip)}</div>
+          <div>{store("sub-bone", diag.sub)}</div>
+          <div>
+            costumes: {diag.rigs} loaded, {diag.rigsFreed} freed{diag.lowMemory ? " (load as needed)" : ""}
+          </div>
+          <div>
+            GPU: {diag.geometries} geometries, {diag.textures} textures, {diag.drawCalls} draws, canvas {diag.canvas}
+          </div>
+          <div>
+            JS heap: {heap ? `${mb(heap.usedJSHeapSize)} of ${mb(heap.jsHeapSizeLimit)}` : "not exposed by this browser"}
+          </div>
+        </>
+      ) : (
+        <div className="text-slate-500">Waiting for the stage…</div>
+      )}
+      <div className="mt-2 font-sans text-xs font-medium text-slate-300">Crashes on this device ({reports.length})</div>
+      {reports.length === 0 && <div className="text-slate-500">None recorded.</div>}
+      {[...reports].reverse().map((r) => (
+        <div key={r.at} className="mt-1 border-t border-slate-800 pt-1">
+          <div>
+            {new Date(r.at).toLocaleString()} · {r.live} · up {r.uptime} s · {r.quality}
+          </div>
+          {r.stats && (
+            <div className="text-slate-400">
+              costumes {r.stats.rigs}, motion {mb(r.stats.motion.bytes)} + {r.stats.motion.inflight} loading, textures {r.stats.textures}
+            </div>
+          )}
+          {r.actions.length > 0 && <div className="text-slate-400">last: {r.actions.slice(-4).join(", ")}</div>}
+        </div>
+      ))}
+      {reports.length > 0 && (
+        <button
+          onClick={() => {
+            clearCrashReports();
+            setReports([]);
+          }}
+          className="mt-1.5 rounded bg-slate-800 px-2 py-0.5 font-sans text-slate-300 hover:bg-slate-700"
+        >
+          Clear
+        </button>
+      )}
+    </div>
   );
 }
 
