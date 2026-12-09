@@ -46,6 +46,11 @@ export interface LiveIndex {
    * vertical fov): a With×MEETS room's broadcast framing, used as its front view.
    */
   cameras?: { name: string; position: Vec3; euler: Vec3; fov: number; index: number }[];
+  /**
+   * The stream was broadcast upright (a 1080×1920 video; withmeets_batch.py, from the archive details'
+   * is_horizontal): its cameras kept their vertical fov on that screen, so the stage is framed 9:16.
+   */
+  portrait?: boolean;
   /** The stream's full-screen stills (CoverImageReceiver): [[t, image name, "" = none]] (alst_export.py). */
   covers?: [number, string][];
   /** The stream's wall clock (live_datetime.py): ms since the epoch at video time 0, and its UTC offset. */

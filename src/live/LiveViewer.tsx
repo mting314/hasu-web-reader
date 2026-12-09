@@ -267,6 +267,9 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
   const audioOnly = !!index && index.members.length === 0 && !!index.covers?.length;
   const showCovers = settings.covers || audioOnly;
   const showStage = settings.stage && !audioOnly;
+  // an upright stream (a 1080×1920 video): its cameras kept their vertical fov on that screen, so the
+  // stage is a 9:16 frame and the On air view matches the broadcast's framing
+  const portrait = !!index?.portrait;
   const { lights, bloom, faces, secondary, resolution, fpsCap, cull } = settings;
   const quality = qualityOf(settings);
   /** Wall-clock time (performance.now) when a paused loop repeat resumes, during a loop gap. */
@@ -397,11 +400,12 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
     const req = el.requestFullscreen ?? el.webkitRequestFullscreen;
     if (!req) return fake();
     const done = req.call(el);
-    // phones turn sideways like a video app (Android; browsers that can't lock refuse quietly)
-    const landscape = () => {
-      if (isTouch()) (screen.orientation as { lock?: (o: string) => Promise<void> }).lock?.("landscape").catch(() => {});
+    // phones turn to the stream's shape like a video app: sideways, or upright for an upright stream
+    // (Android; browsers that can't lock refuse quietly)
+    const lock = () => {
+      if (isTouch()) (screen.orientation as { lock?: (o: string) => Promise<void> }).lock?.(portrait ? "portrait" : "landscape").catch(() => {});
     };
-    if (done) done.then(landscape, fake);
+    if (done) done.then(lock, fake);
     else window.setTimeout(() => !fullscreenElement() && fake(), 150); // old WebKit returns nothing
   };
   const chromeHidden = fs !== null && !chromeShown && playing;
@@ -1126,23 +1130,34 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
         <div
           className={
             fs
-              ? "absolute inset-0 bg-black"
-              : "relative aspect-video max-h-[75dvh] w-full bg-black short:max-h-[calc(100dvh-9.5rem)] wide:aspect-auto wide:max-h-none wide:min-w-0 wide:[grid-area:stage]"
+              ? `absolute inset-0 bg-black ${portrait ? "[container-type:size]" : ""}`
+              : portrait
+                ? "relative h-[60dvh] w-full bg-black [container-type:size] short:h-[calc(100dvh-9.5rem)] wide:h-auto wide:min-w-0 wide:[grid-area:stage]"
+                : "relative aspect-video max-h-[75dvh] w-full bg-black short:max-h-[calc(100dvh-9.5rem)] wide:aspect-auto wide:max-h-none wide:min-w-0 wide:[grid-area:stage]"
           }
         >
-          <div ref={containerRef} className="absolute inset-0" />
-          {audioOnly && <div className="pointer-events-none absolute inset-0 bg-black" />}
-          {showCovers && currentCover && (
-            // the stream showed this still instead of the 3D view (CoverImageReceiver; recovered from the
-            // archive video by withmeets_tv_images.py --covers)
-            <img
-              src={`${ASSET_BASE}/cover/${currentCover.replace(/\.[^.]+$/, "")}.webp`}
-              alt=""
-              className="pointer-events-none absolute inset-0 h-full w-full bg-black object-contain"
-              onError={(e) => ((e.currentTarget as HTMLImageElement).style.display = "none")}
-              onLoad={(e) => ((e.currentTarget as HTMLImageElement).style.display = "")}
-            />
-          )}
+          {/* the picture: the whole stage, or for an upright stream the largest 9:16 frame that fits, centred */}
+          <div
+            className={
+              portrait
+                ? "absolute left-1/2 top-1/2 h-[min(100cqh,calc(100cqw*16/9))] w-[min(100cqw,calc(100cqh*9/16))] -translate-x-1/2 -translate-y-1/2"
+                : "absolute inset-0"
+            }
+          >
+            <div ref={containerRef} className="absolute inset-0" />
+            {audioOnly && <div className="pointer-events-none absolute inset-0 bg-black" />}
+            {showCovers && currentCover && (
+              // the stream showed this still instead of the 3D view (CoverImageReceiver; recovered from the
+              // archive video by withmeets_tv_images.py --covers)
+              <img
+                src={`${ASSET_BASE}/cover/${currentCover.replace(/\.[^.]+$/, "")}.webp`}
+                alt=""
+                className="pointer-events-none absolute inset-0 h-full w-full bg-black object-contain"
+                onError={(e) => ((e.currentTarget as HTMLImageElement).style.display = "none")}
+                onLoad={(e) => ((e.currentTarget as HTMLImageElement).style.display = "")}
+              />
+            )}
+          </div>
           {(!index || buffering) && (
             <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
               <div className="flex items-center gap-2.5 rounded-full border border-slate-700/80 bg-slate-950/85 px-4 py-2 text-xs text-slate-200 shadow-lg backdrop-blur-sm">
