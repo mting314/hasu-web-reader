@@ -10,6 +10,7 @@
  * overlay (`?debug=1`) shows.
  */
 import type { StageDiagnostics } from "./LiveStage";
+import type { PerfSnapshot } from "./perfInfo";
 
 const MARKER_PREFIX = "live-viewer:session:";
 const REPORTS_KEY = "live-viewer:crash-reports";
@@ -27,6 +28,8 @@ export interface CrashReport {
   uptime: number;
   quality: string;
   stats: StageDiagnostics | null;
+  /** The GPU, frame timings and hints at the last heartbeat (perfInfo.ts); absent in older reports. */
+  perf?: PerfSnapshot | null;
   /** The last few actions, newest last ("seek 47:32 (2 s before)", …). */
   actions: string[];
   userAgent: string;
@@ -39,6 +42,7 @@ interface Session {
   live: string;
   quality: string;
   stats: StageDiagnostics | null;
+  perf?: PerfSnapshot | null;
   actions: { at: number; what: string }[];
 }
 
@@ -103,9 +107,10 @@ export class CrashGuard {
   }
 
   /** The latest stats, written with the next heartbeat. */
-  beat(stats: StageDiagnostics, quality: string) {
+  beat(stats: StageDiagnostics, quality: string, perf?: PerfSnapshot) {
     this.session.stats = stats;
     this.session.quality = quality;
+    if (perf) this.session.perf = perf;
   }
 
   stop() {
@@ -183,6 +188,7 @@ function toReport(s: Session): CrashReport {
     uptime: Math.round((s.beatAt - s.startedAt) / 1000),
     quality: s.quality,
     stats: s.stats,
+    perf: s.perf ?? null,
     actions: s.actions.map((a) => `${a.what} (${Math.max(0, Math.round((s.beatAt - a.at) / 1000))} s before)`),
     userAgent: navigator.userAgent,
   };
