@@ -142,12 +142,23 @@ def recording_kind(external_link: str | None) -> str | None:
 
 
 def bucket_videos() -> set[str] | None:
-    """Folder names under archive/hls/ in the bucket (the stream videos copied from the MEGA dump);
-    None when the bucket can't be listed, so `video` is left out rather than written as false."""
-    r = subprocess.run(["gcloud", "storage", "ls", f"{BUCKET}/archive/hls/"], capture_output=True, text=True)
+    """archive/hls/<key>/ folders in the bucket that hold a video rendition (a mux-v-*.m3u8 variant
+    playlist, so a half-uploaded folder with only the audio or index doesn't count). Every Fes×LIVE
+    folder is flat like this (the nested <uuid>/<timestamp>/ layout is only used by other streams).
+    None when the bucket can't be listed."""
+    r = subprocess.run(["gcloud", "storage", "ls", f"{BUCKET}/archive/hls/*/mux-v-*.m3u8"], capture_output=True, text=True)
     if r.returncode != 0:
         return None
-    return {u.rstrip("/").rsplit("/", 1)[-1] for u in r.stdout.split()}
+    return {m[1] for u in r.stdout.split() if (m := re.search(r"/archive/hls/([^/]+)/", u))}
+
+
+def previous_videos() -> dict[str, bool]:
+    """archiveId -> `video` from the live_index.json being replaced, kept when the bucket isn't listed."""
+    try:
+        old = json.loads(OUT_JSON.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    return {e["archiveId"]: e["video"] for e in old.get("lives", []) if e.get("archiveId") and "video" in e}
 
 
 def video_key(video_url: str | None) -> str | None:
@@ -216,9 +227,12 @@ def main() -> None:
 
     read_thumb = thumbnail_reader(args.thumbs) if args.thumbs.exists() else None
     uploaded = set() if args.local else bucket_thumbnails()
-    videos = bucket_videos()
-    if videos is None:
-        print(f"warning: can't list {BUCKET}/archive/hls/; entries get no `video` field", file=sys.stderr)
+    # --local doesn't touch the bucket; then (or when listing fails) keep the previous index's values
+    videos = None if args.local else bucket_videos()
+    kept_videos = previous_videos() if videos is None else {}
+    if videos is None and not args.local:
+        print(f"warning: can't list {BUCKET}/archive/hls/; keeping the previous `video` values "
+              f"({len(kept_videos)} archives)", file=sys.stderr)
     if read_thumb is None:
         print(f"warning: {args.thumbs} not found; only thumbnails already exported or uploaded are listed", file=sys.stderr)
     from PIL import Image
@@ -251,9 +265,12 @@ def main() -> None:
             "characters": [c["character_id"] for c in details.get("characters", [])],
             "recording": recording_kind(a.get("external_link")),
         }
+        # the stream video is in our bucket's archive/hls/ (the browser's "Video only" status);
+        # left out when unknown, which the browser shows as "Not in the viewer" without a video claim
         if videos is not None:
-            # the stream video is in our bucket's archive/hls/ (the browser's "Video only" status)
             entry["video"] = video_key(a.get("video_url")) in videos
+        elif a["archives_id"] in kept_videos:
+            entry["video"] = kept_videos[a["archives_id"]]
         if loc:
             entry["stage"] = loc
             if loc in venues:

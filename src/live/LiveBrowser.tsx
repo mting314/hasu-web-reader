@@ -91,11 +91,12 @@ const STRINGS = {
     viewerSection: "3Dビューア",
     viewerOnly: "3Dビューア対応のみ",
     stage: (venue: string) => `ステージ: ${venue}`,
-    badge: { viewer: "3D", motion: "モーションのみ", video: "映像のみ", none: "視聴不可" },
+    badge: { viewer: "3D", motion: "モーションのみ", video: "映像のみ", none: "視聴不可", unknown: "未対応" },
     tipViewer: (songs: number, members: number) => `3Dビューア対応（${songs}曲・${members}人）`,
     tipMotion: (kind: string) => `3Dビューア未対応（${kind}のモーション記録あり）`,
     tipVideo: "映像のみ（モーション記録なし）",
     tipNone: "視聴不可（モーション記録・映像なし）",
+    tipUnknown: "3Dビューア未対応（モーション記録なし・映像の有無は不明）",
     switchLang: "EN",
     switchLangTip: "Switch to English",
     memberName: (_id: number, label: string) => label,
@@ -128,11 +129,12 @@ const STRINGS = {
     viewerSection: "3D viewer",
     viewerOnly: "Only lives in the 3D viewer",
     stage: (venue: string) => `Stage: ${venue}`,
-    badge: { viewer: "3D", motion: "Motion only", video: "Video only", none: "Not available" },
+    badge: { viewer: "3D", motion: "Motion only", video: "Video only", none: "Not available", unknown: "Not in viewer" },
     tipViewer: (songs: number, members: number) => `${songs} songs · ${members} members in the 3D viewer`,
     tipMotion: (kind: string) => `Not in the viewer yet (there's an ${kind} motion recording to export)`,
     tipVideo: "Video only: the stream video survives, but no motion recording",
     tipNone: "Not available: no motion recording or video",
+    tipUnknown: "Not in the viewer (no motion recording; whether the video survives isn't known)",
     switchLang: "日本語",
     switchLangTip: "日本語に切り替え",
     memberName: (id: number, label: string) => MEMBER_NAMES_EN[id] ?? label,
@@ -275,15 +277,16 @@ function MarqueeText({ text, className }: { text: string; className?: string }) 
 
 /**
  * What we have of an archive, best first: exported to the 3D viewer; a motion recording (ALST/MRS)
- * not exported yet; only the stream video; nothing.
+ * not exported yet; only the stream video; nothing. "unknown" when the index has no `video` field
+ * (the build couldn't list the bucket), so no claim is made about the video either way.
  */
-type LiveStatus = "viewer" | "motion" | "video" | "none";
+type LiveStatus = "viewer" | "motion" | "video" | "none" | "unknown";
 
 function liveStatus(live: LiveIndexEntry): LiveStatus {
   if (live.viewer) return "viewer";
   if (live.recording) return "motion";
-  if (live.video) return "video";
-  return "none";
+  if (live.video === undefined) return "unknown";
+  return live.video ? "video" : "none";
 }
 
 const STATUS_BADGE: Record<LiveStatus, { className: string; Icon: typeof Play }> = {
@@ -291,6 +294,7 @@ const STATUS_BADGE: Record<LiveStatus, { className: string; Icon: typeof Play }>
   motion: { className: "bg-sky-500/85 text-black", Icon: Activity },
   video: { className: "bg-black/70 text-slate-200", Icon: Film },
   none: { className: "bg-black/70 text-slate-400", Icon: Lock },
+  unknown: { className: "bg-black/70 text-slate-400", Icon: Lock },
 };
 
 function StatusBadge({ status, t }: { status: LiveStatus; t: Strings }) {
@@ -313,8 +317,10 @@ function statusTip(live: LiveIndexEntry, status: LiveStatus, t: Strings): string
       return t.tipMotion(live.recording === "alst" ? "ALST" : "MRS");
     case "video":
       return t.tipVideo;
-    default:
+    case "none":
       return t.tipNone;
+    case "unknown":
+      return t.tipUnknown;
   }
 }
 
@@ -501,9 +507,17 @@ export default function LiveBrowser({ open, currentLiveId, onClose }: LiveBrowse
   const { filter, descending } = stored;
   const [lang, setLang] = useState<Lang>(loadLang);
   const t = STRINGS[lang];
+  const toggleLang = useCallback(() => {
+    const next: Lang = lang === "ja" ? "en" : "ja";
+    try {
+      localStorage.setItem(LANG_KEY, next);
+    } catch {
+      // storage blocked or full: the choice just lasts for this page
+    }
+    setLang(next);
+  }, [lang]);
 
   useEffect(() => localStorage.setItem(STORAGE_KEY, JSON.stringify(stored)), [stored]);
-  useEffect(() => localStorage.setItem(LANG_KEY, lang), [lang]);
 
   useEffect(() => {
     if (!open || index) return;
@@ -518,8 +532,8 @@ export default function LiveBrowser({ open, currentLiveId, onClose }: LiveBrowse
     if (!index) return [];
     const list = index.lives.filter((l) => matches(l, filter));
     // the only usable sort field is live_start_time (star_count is the player's own With Stars)
-    const t = (l: LiveIndexEntry) => (l.liveStart ? Date.parse(l.liveStart) : 0);
-    list.sort((a, b) => (descending ? t(b) - t(a) : t(a) - t(b)));
+    const startMs = (l: LiveIndexEntry) => (l.liveStart ? Date.parse(l.liveStart) : 0);
+    list.sort((a, b) => (descending ? startMs(b) - startMs(a) : startMs(a) - startMs(b)));
     return list;
   }, [index, filter, descending]);
   const viewerCount = index?.lives.filter((l) => l.viewer).length ?? 0;
@@ -598,6 +612,7 @@ export default function LiveBrowser({ open, currentLiveId, onClose }: LiveBrowse
         role="dialog"
         aria-modal="true"
         aria-label="Fes×LIVE archive"
+        lang={lang}
         onClick={(e) => e.stopPropagation()}
         className={`relative flex h-full w-full max-w-3xl flex-col bg-[#0b0e14] outline-none ${standalone ? "" : "border-x border-slate-800 shadow-2xl"}`}
       >
@@ -612,7 +627,7 @@ export default function LiveBrowser({ open, currentLiveId, onClose }: LiveBrowse
           <div className="ml-auto flex items-center gap-1">
             <button
               type="button"
-              onClick={() => setLang((l) => (l === "ja" ? "en" : "ja"))}
+              onClick={toggleLang}
               className="rounded-full border border-slate-700 px-2.5 py-0.5 font-jp text-[11px] text-slate-300 transition hover:border-slate-500 hover:text-white"
               lang={lang === "ja" ? "en" : "ja"}
               title={t.switchLangTip}
@@ -662,7 +677,7 @@ export default function LiveBrowser({ open, currentLiveId, onClose }: LiveBrowse
                 aria-pressed={descending}
                 className="rounded-full border border-slate-700 p-1.5 text-slate-300 transition hover:border-slate-500 hover:text-white"
                 title={descending ? t.newestFirst : t.oldestFirst}
-                aria-label={descending ? t.newestFirst : t.oldestFirst}
+                aria-label={t.newestFirst}
               >
                 {descending ? <ArrowDownWideNarrow size={14} /> : <ArrowUpNarrowWide size={14} />}
               </button>
