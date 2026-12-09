@@ -19,6 +19,8 @@ import LiveBrowser from "./LiveBrowser";
 import { CrashGuard, clearCrashReports, crashReports, type CrashReport } from "./diagnostics";
 import type { StageDiagnostics } from "./LiveStage";
 import { FrameStats, deviceInfo, deviceLine, perfHints, type DeviceInfo, type PerfSnapshot } from "./perfInfo";
+import { CostumePicker, MemberMenu, castDetail, castLabel, useCostumeCatalog } from "./CastEditor";
+import { parseCast, setOverride, writeCast, type Cast, type CastOverride } from "./wardrobe";
 
 /**
  * Fes×LIVE 3D choreo viewer: the decoded live motion of every member on a free-camera stage,
@@ -236,6 +238,12 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
   const [loopB, setLoopB] = useState<number | null>(null);
   const [loopOn, setLoopOn] = useState(false);
   const [follow, setFollow] = useState<number | null>(null);
+  // who each slot is drawn as and whose motion drives it (wardrobe.ts), kept in the URL for sharing
+  const [cast, setCast] = useState<Cast>(() => parseCast(params));
+  const castRef = useRef(cast);
+  castRef.current = cast;
+  const [wantCatalog, setWantCatalog] = useState(false);
+  const catalog = useCostumeCatalog(wantCatalog || cast.size > 0);
   const [fanCam, setFanCam] = useState(false);
   const [camera, setCameraState] = useState<CameraPreset>("front");
   /** Showing the stream's own camera (camera.json), instead of a preset or orbiting. */
@@ -554,6 +562,7 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
     setTime(t0);
     setBuffering(!store.isReady(t0));
     store.prefetch(t0);
+    stage.setCast(castRef.current); // before preload, so it loads the costumes she'll be drawn in
     stage.preload(t0);
 
     return () => {
@@ -716,6 +725,11 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
     stage.plain = plain;
     stage.fanCamFacing = fanFacing;
   }, [hidden, skeleton, othersOpacity, plain, fanFacing, index]);
+
+  useEffect(() => {
+    stageRef.current?.setCast(cast);
+    writeCast(cast);
+  }, [cast, index]);
 
   // Mirror flips only the main (front) view, through its projection, so split halves never swap.
   useEffect(() => {
@@ -1658,7 +1672,12 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
         <section className="border-b border-slate-800 px-3 py-2">
           <div className="relative mb-1 flex items-center font-medium text-slate-300">
             Members
-            <Help text="Eye: show or hide her. S: solo (hide everyone else). Crosshair: follow her with the camera. Camera: fan cam, a close-up that tracks her." />
+            <Help text="People: replace her with another member (her motion on their body). Shirt: her costume, and whose motion she dances. Eye: show or hide her. S: solo (hide everyone else). Crosshair: follow her with the camera. Camera: fan cam, a close-up that tracks her." />
+            {cast.size > 0 && (
+              <button onClick={() => setCast(new Map())} className="ml-auto text-xs font-normal text-slate-400 hover:text-white" title="Every member back to her recorded costumes and motion">
+                Reset cast
+              </button>
+            )}
           </div>
           {index && index.members.length === 0 && (
             <div className="text-xs text-slate-500">
@@ -1670,13 +1689,29 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
           {index?.members.map((m) => {
             const off = hidden.includes(m.characterId);
             const away = !onStage.has(m.characterId);
+            const o = cast.get(m.characterId);
+            const detail = castDetail(m.characterId, o, catalog);
+            const setO = (next: CastOverride) => setCast((c) => setOverride(c, m.characterId, next));
             return (
               <div key={m.characterId} className="flex items-center gap-2 py-0.5">
                 <span className="h-2.5 w-2.5 rounded-full" style={{ background: MEMBER_COLORS[m.characterId], opacity: away ? 0.35 : 1 }} />
-                <span className={`flex-1 ${off || away ? "text-slate-600" : "text-slate-200"}`}>
-                  {m.name}
+                <span className={`min-w-0 flex-1 ${off || away ? "text-slate-600" : "text-slate-200"}`}>
+                  {castLabel(m.characterId, m.name, o)}
                   {away && <span className="ml-1.5 text-[10px] uppercase tracking-wide text-slate-600">off stage</span>}
+                  {detail && <span className="block truncate text-[11px] text-amber-200/70" title={detail}>{detail}</span>}
                 </span>
+                <MemberMenu slot={m.characterId} override={o} catalog={catalog} liveId={liveId} onOpen={() => setWantCatalog(true)} onChange={setO} />
+                <CostumePicker
+                  slot={m.characterId}
+                  name={m.name}
+                  override={o}
+                  members={index.members}
+                  recorded={[...new Set(m.costumes.map((c) => c.costume))]}
+                  liveId={liveId}
+                  catalog={catalog}
+                  onOpen={() => setWantCatalog(true)}
+                  onChange={setO}
+                />
                 <button onClick={() => toggleHidden(m.characterId)} className="text-slate-400 hover:text-white touch:p-2.5" title="Show/hide">
                   {off ? <EyeOff size={14} /> : <Eye size={14} />}
                 </button>

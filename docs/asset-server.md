@@ -46,7 +46,7 @@ Counts and sizes as of 2026-12-09 (`live/` and `archive/alst/`; the rest 2026-12
 | `sound/effects/` | 172 | < 0.1 GB | yes |
 | `bgm/` | 58 | 0.2 GB | yes |
 | `assets/charaicon/` | 11 | < 0.1 GB | yes |
-| `live/` | 13,713 | 18.5 GB | yes |
+| `live/` | 13,916 | 18.5 GB | yes |
 | `pjsk/` | 27 | < 0.1 GB | dev key only |
 | `archive/hls/` | 2,417 | 503 GB | no |
 | `archive/alst/` | 24,257 | 17.2 GB | no |
@@ -109,6 +109,9 @@ live/
     <costumeId>.glb, <costumeId>_avatar.json, <costumeId>_materials.json
     <costumeId>_astc.glb     the same model with the game's own ASTC 6x6 textures as KTX2
                              (export_astc.py), loaded where the GPU has ASTC
+  costume-thumb/<costumeId>.webp the cast editor's costume pictures, 300×400, rendered by the viewer
+                                 (scripts/costume_thumbs_driver.js + costume_thumbs_receiver.py); a
+                                 folder of their own so adding them doesn't re-version costume/<id>/
   face/<costumeId>_face.json     face rig data (export_live_face.py)
   cloth/<costumeId>_cloth.json   MagicaCloth parameters
   stage/3d_stage_NN.glb (+ _report.json)   venue models and With×MEETS rooms (export_live_stage.py)
@@ -134,6 +137,9 @@ and falls back to `<costumeId>.glb` on a 404; `?astc=0` forces the plain one. Th
 the same with `3d/costume/` (astcSupport.ts). `export_live_costume.py` and `export_costume.py` write
 the `_astc.glb` next to each costume they export (`--no-astc` skips it), so upload both files; for a
 `.glb` exported some other way, run `export_astc.py <costumeId> --src <dir with <id>/<id>.glb>`.
+The cast editor (pick any costume or character for a member) lists costumes from the committed
+`public/data/live_costumes.json` (`scripts/build_live_costume_catalog.py`, which reads which costumes
+have an avatar, a face and a thumbnail here): re-run it after exporting costumes or rendering thumbnails.
 Bloom Garden Party (`fes-20260330`) has extra files from older work
 (`lighting/`, `beats.json`, `keyposes.json`); keep them (see CLAUDE.md, Bucket section).
 

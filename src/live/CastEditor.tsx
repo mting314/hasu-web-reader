@@ -1,0 +1,301 @@
+import { useEffect, useMemo, useRef, useState } from "react";
+import { Check, RotateCcw, Shirt, Users, X } from "lucide-react";
+import { assetUrl } from "../remoteAssets";
+import { MEMBER_COLORS, MEMBER_NAMES_EN } from "./memberColors";
+import { characterOf, loadCostumeCatalog, type CastOverride, type CatalogCostume, type CostumeCatalog } from "./wardrobe";
+
+/**
+ * The choreo viewer's cast controls, in each member row of the Members panel: a member menu (draw her
+ * slot as another character) and a costume picker (a modal of thumbnails), both editing the slot's
+ * CastOverride (wardrobe.ts). The picker also chooses whose recorded motion drives the slot. Costumes
+ * (named by their masterdata series) come from public/data/live_costumes.json; thumbnails from
+ * live/costume-thumb/ (rendered by the viewer, scripts/costume_thumbs_driver.js); costumes not exported
+ * for the viewer are listed but can't be worn.
+ */
+
+/** The costume catalog, loaded the first time `enabled` is true (null until then or on failure). */
+export function useCostumeCatalog(enabled: boolean): CostumeCatalog | null {
+  const [catalog, setCatalog] = useState<CostumeCatalog | null>(null);
+  useEffect(() => {
+    if (!enabled || catalog) return;
+    let live = true;
+    loadCostumeCatalog()
+      .then((c) => live && setCatalog(c))
+      .catch((e) => console.warn("[live] costume catalog:", e));
+    return () => {
+      live = false;
+    };
+  }, [enabled, catalog]);
+  return catalog;
+}
+
+const CHARACTERS = Object.keys(MEMBER_NAMES_EN).map(Number);
+const nameOf = (cid: number, fallback = `#${cid}`) => MEMBER_NAMES_EN[cid] ?? fallback;
+const thumbUrl = (id: string) => assetUrl(`/assets/live/costume-thumb/${id}.webp`);
+
+/** A member's symbol (the minimap's icon_charasymbol), on her colour while it loads. */
+function MemberIcon({ cid, size = 16 }: { cid: number; size?: number }) {
+  return (
+    <img
+      src={assetUrl(`/assets/live/icons/icon_charasymbol_${cid}.png`)}
+      alt=""
+      width={size}
+      height={size}
+      className="shrink-0 rounded-full object-contain"
+      style={{ background: MEMBER_COLORS[cid] }}
+    />
+  );
+}
+
+/**
+ * A costume's name: its masterdata series in English, with the Japanese as written in the file and the
+ * hairstyle when the character has the series in several.
+ */
+export function costumeName(c: CatalogCostume, catalog: CostumeCatalog): { name: string; detail: string } {
+  const series = catalog.series[String(c.seriesId)];
+  const variants = catalog.costumes.filter((o) => o.characterId === c.characterId && o.seriesId === c.seriesId);
+  const hair = variants.length > 1 ? `hairstyle ${variants.indexOf(c) + 1}` : "";
+  return { name: series?.en ?? c.nameJa, detail: [series?.ja, hair].filter(Boolean).join(" · ") };
+}
+
+/** Her row's label: "Kaho", or "Kaho (replaced with Ginko)" when her slot is drawn as another character. */
+export function castLabel(slot: number, name: string, o: CastOverride | undefined): string {
+  const who = o?.costume ? characterOf(o.costume) : slot;
+  return who === slot ? name : `${name} (replaced with ${nameOf(who)})`;
+}
+
+/** The row's second line: the costume she wears instead, and whose motion drives her. */
+export function castDetail(slot: number, o: CastOverride | undefined, catalog: CostumeCatalog | null): string | null {
+  if (!o) return null;
+  const parts: string[] = [];
+  if (o.costume) {
+    const c = catalog?.costumes.find((x) => x.id === o.costume);
+    parts.push(c && catalog ? costumeName(c, catalog).name : o.costume.replace("3d_costume_", ""));
+  }
+  if (o.source !== undefined && o.source !== slot) parts.push(`dancing ${nameOf(o.source)}'s part`);
+  return parts.join(" · ") || null;
+}
+
+/** The costume a character is switched into: her look in this live, else the last one she wore. */
+function defaultCostume(catalog: CostumeCatalog, cid: number, liveId: string): string | null {
+  const options = catalog.costumes.filter((c) => c.characterId === cid && c.exported);
+  return (options.find((c) => c.wornIn.includes(liveId)) ?? options[options.length - 1])?.id ?? null;
+}
+
+/** Closes on Escape and on a pointer down outside `ref`. */
+function useDismiss(open: boolean, ref: React.RefObject<HTMLElement | null>, close: () => void) {
+  useEffect(() => {
+    if (!open) return;
+    const down = (e: PointerEvent) => !ref.current?.contains(e.target as Node) && close();
+    const key = (e: KeyboardEvent) => {
+      if (e.key !== "Escape") return;
+      e.stopPropagation();
+      close();
+    };
+    document.addEventListener("pointerdown", down);
+    window.addEventListener("keydown", key, true);
+    return () => {
+      document.removeEventListener("pointerdown", down);
+      window.removeEventListener("keydown", key, true);
+    };
+  }, [open, ref, close]);
+}
+
+/** The member menu: who her slot is drawn as (the recorded motion on that character's body). */
+export function MemberMenu({ slot, override, catalog, liveId, onOpen, onChange }: {
+  slot: number;
+  override: CastOverride | undefined;
+  catalog: CostumeCatalog | null;
+  liveId: string;
+  /** The menu opened (load the catalog: picking a member picks one of their costumes). */
+  onOpen: () => void;
+  onChange: (o: CastOverride) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const ref = useRef<HTMLDivElement>(null);
+  useDismiss(open, ref, () => setOpen(false));
+  const current = override?.costume ? characterOf(override.costume) : slot;
+  const pick = (cid: number) => {
+    setOpen(false);
+    if (cid === slot) return onChange({ ...override, costume: undefined }); // her recorded costumes
+    const costume = catalog && defaultCostume(catalog, cid, liveId);
+    if (costume) onChange({ ...override, costume });
+  };
+  return (
+    <div ref={ref} className="relative">
+      <button
+        onClick={() => {
+          onOpen();
+          setOpen((o) => !o);
+        }}
+        className={`touch:p-2.5 ${open || current !== slot ? "text-amber-300" : "text-slate-400 hover:text-white"}`}
+        title="Replace her with another member (her motion on their body)"
+      >
+        <Users size={14} />
+      </button>
+      {open && (
+        <div className="absolute right-0 top-full z-30 mt-1 w-44 rounded-md border border-slate-700 bg-slate-950 py-1 text-sm shadow-xl">
+          {CHARACTERS.map((cid) => (
+            <button
+              key={cid}
+              disabled={!catalog && cid !== slot}
+              onClick={() => pick(cid)}
+              className="flex w-full items-center gap-2 px-3 py-1 text-left hover:bg-slate-800 disabled:opacity-40 touch:py-2"
+            >
+              <MemberIcon cid={cid} />
+              <span className="flex-1">{nameOf(cid)}{cid === slot ? " (herself)" : ""}</span>
+              {cid === current && <Check size={13} className="text-amber-300" />}
+            </button>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** The costume button and its modal: a thumbnail grid of the shown character's costumes, and the motion source. */
+export function CostumePicker({ slot, name, override, members, recorded, liveId, catalog, onOpen, onChange }: {
+  slot: number;
+  name: string;
+  override: CastOverride | undefined;
+  /** The live's performers (for the motion source). */
+  members: { characterId: number; name: string }[];
+  /** The costumes her slot wears in the recording. */
+  recorded: string[];
+  liveId: string;
+  catalog: CostumeCatalog | null;
+  /** The picker opened (load the catalog). */
+  onOpen: () => void;
+  onChange: (o: CastOverride) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const panelRef = useRef<HTMLDivElement>(null);
+  useDismiss(open, panelRef, () => setOpen(false));
+  const costume = override?.costume;
+  const shown = costume ? characterOf(costume) : slot;
+  const [character, setCharacter] = useState(shown);
+  useEffect(() => setCharacter(shown), [shown, open]);
+
+  const list = useMemo(() => {
+    const out = (catalog?.costumes ?? []).filter((c) => c.characterId === character);
+    // what she can wear first, in series order
+    return out.sort((a, b) => Number(b.exported) - Number(a.exported) || a.seriesId - b.seriesId || a.hair - b.hair);
+  }, [catalog, character]);
+
+  const wear = (id: string | undefined) => onChange({ ...override, costume: id });
+  const card = "group relative flex flex-col overflow-hidden rounded-md text-left ring-1 transition";
+  return (
+    <>
+      <button
+        onClick={() => {
+          onOpen();
+          setOpen(true);
+        }}
+        className={`touch:p-2.5 ${costume ? "text-amber-300" : "text-slate-400 hover:text-white"}`}
+        title="Costume (and whose motion she dances)"
+      >
+        <Shirt size={14} />
+      </button>
+      {open && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-3 backdrop-blur-sm">
+          <div ref={panelRef} className="flex max-h-full w-full max-w-4xl flex-col rounded-lg border border-slate-700 bg-slate-950 text-slate-200 shadow-2xl">
+            <div className="flex items-center gap-2 border-b border-slate-800 px-4 py-2.5">
+              <Shirt size={16} className="text-amber-300" />
+              <div className="flex-1 font-medium">{castLabel(slot, name, override)}: costume</div>
+              <button onClick={() => setOpen(false)} className="text-slate-400 hover:text-white" title="Close (Esc)">
+                <X size={18} />
+              </button>
+            </div>
+            <div className="flex flex-wrap gap-1 border-b border-slate-800 px-4 py-2 text-xs">
+              {CHARACTERS.map((cid) => (
+                <button
+                  key={cid}
+                  onClick={() => setCharacter(cid)}
+                  className={`flex items-center gap-1.5 rounded-full px-2.5 py-1 ring-1 ${cid === character ? "bg-slate-800 text-white ring-slate-500" : "text-slate-400 ring-slate-800 hover:text-white"}`}
+                >
+                  <MemberIcon cid={cid} />
+                  {nameOf(cid)}
+                </button>
+              ))}
+            </div>
+            <div className="min-h-0 flex-1 overflow-y-auto p-4">
+              {!catalog && <div className="text-sm text-slate-500">Loading costumes…</div>}
+              <div className="grid grid-cols-[repeat(auto-fill,minmax(8.5rem,1fr))] gap-3">
+                {catalog && character === slot && (
+                  <button
+                    onClick={() => wear(undefined)}
+                    className={`${card} items-center justify-center p-3 ${!costume ? "bg-amber-500/10 ring-amber-400" : "bg-slate-900 ring-slate-800 hover:ring-slate-500"}`}
+                  >
+                    <span className="text-sm font-medium">As recorded</span>
+                    <span className="mt-1 text-center text-[11px] text-slate-400">
+                      {recorded.length > 1 ? `Her ${recorded.length} costumes, changing when she did` : "What she wore"}
+                    </span>
+                  </button>
+                )}
+                {catalog && list.map((c) => {
+                  const { name: label, detail } = costumeName(c, catalog);
+                  const selected = c.id === costume;
+                  const here = recorded.includes(c.id) || c.wornIn.includes(liveId);
+                  return (
+                    <button
+                      key={c.id}
+                      disabled={!c.exported}
+                      onClick={() => wear(c.id)}
+                      title={`${c.nameJa} (${c.id})${c.wornIn.length ? `\nWorn in: ${c.wornIn.map((l) => catalog.lives[l] ?? l).join(", ")}` : ""}`}
+                      className={`${card} ${selected ? "bg-amber-500/10 ring-2 ring-amber-400" : c.exported ? "bg-slate-900 ring-slate-800 hover:ring-slate-500" : "cursor-not-allowed bg-slate-900/40 ring-slate-900"}`}
+                    >
+                      <div className="relative aspect-[3/4] w-full bg-[#1c2230]">
+                        {c.thumb ? (
+                          <img src={thumbUrl(c.id)} alt="" loading="lazy" className={`h-full w-full object-cover ${c.exported ? "" : "opacity-30 grayscale"}`} />
+                        ) : (
+                          <div className="flex h-full items-center justify-center text-slate-700"><Shirt size={36} /></div>
+                        )}
+                        {!c.exported && (
+                          <span className="absolute inset-x-0 bottom-1 text-center text-[10px] uppercase tracking-wide text-slate-500">not exported</span>
+                        )}
+                        {c.exported && here && (
+                          <span className="absolute left-1 top-1 rounded bg-slate-950/80 px-1 text-[10px] uppercase tracking-wide text-slate-300">this live</span>
+                        )}
+                      </div>
+                      <div className="px-2 py-1.5">
+                        <div className={`truncate text-xs font-medium ${c.exported ? "" : "text-slate-500"}`}>{label}</div>
+                        {detail && <div className="truncate text-[10px] text-slate-500" title={detail}>{detail}</div>}
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+            <div className="flex flex-wrap items-center gap-3 border-t border-slate-800 px-4 py-2.5 text-xs">
+              {members.length > 1 && (
+                <label className="flex items-center gap-2" title="Whose recorded performance drives her slot: their dance, face and props, in her place on stage">
+                  Motion
+                  <select
+                    value={override?.source ?? slot}
+                    onChange={(e) => onChange({ ...override, source: Number(e.target.value) })}
+                    className="rounded bg-slate-900 px-1 py-0.5 text-slate-200 ring-1 ring-slate-700 touch:py-2"
+                  >
+                    {members.map((m) => (
+                      <option key={m.characterId} value={m.characterId}>
+                        {m.characterId === slot ? "Her own" : `${nameOf(m.characterId, m.name)}'s part, in her place`}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              )}
+              <div className="flex-1" />
+              {override && (
+                <button onClick={() => onChange({})} className="flex items-center gap-1 text-slate-400 hover:text-white">
+                  <RotateCcw size={12} /> Reset her
+                </button>
+              )}
+              <button onClick={() => setOpen(false)} className="rounded bg-amber-500 px-3 py-1 font-medium text-slate-950 hover:bg-amber-400">
+                Done
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </>
+  );
+}
