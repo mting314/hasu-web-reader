@@ -674,7 +674,7 @@ the formats are in `scripts/mrs_export.py`'s docstring. In short:
   runs 0.7–0.8 s behind it (drifting) in 蓮華祭. `scripts/mrs_audio_sync.py` measures it by
   cross-correlating the recording's MusicBroadcaster audio with the video's audio every 600 s and
   prints `--sync` for the exporter.
-- **2023 recordings (103期 10月度 to 1月度) use another motion packet**: `SyncMotionData(byte[668])` on
+- **2023 recordings (103期 10月度 to 1月度) use another motion packet**: `SyncMotionData(byte[668])` (672 with a Jaw word, below) on
   each costume object, carrying Transform local rotations (packed quaternions in Unity's humanoid bone
   order, plus the `subbone_gate4` rotation helpers) and the hips position rather than muscles.
   `scripts/mrs_smd.py` inverts them through each costume's Avatar, so run the exporter with

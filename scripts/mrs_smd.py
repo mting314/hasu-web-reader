@@ -51,6 +51,8 @@ from unity_assets import qconj, qmul, qnorm, qrot
 
 SMD_BYTES = 668
 SMD_BYTES_JAW = 672  # the same with a Jaw word (see the docstring)
+SMD_SIZES = (SMD_BYTES, SMD_BYTES_JAW)
+SMD_OVERHEAD = 304  # bytes besides the packed words: 192 + 4 + 12 before them, 80 + 16 after
 JAW_WORD = 18
 WORD_BONES = ["LeftLowerLeg", "RightLowerLeg", "LeftFoot", "RightFoot", "Spine", "Chest", "Neck", "Head",
               "LeftUpperArm", "RightUpperArm", "LeftLowerArm", "RightLowerArm", "LeftHand", "RightHand",
@@ -194,20 +196,26 @@ class Converter:
         muscles [F, 95] int16 x1000, sub-bone positions [F, 16, 3], sub-bone rotations [F, 26, 4]."""
         F = len(blobs)
         size = len(blobs[0])
-        if size not in (SMD_BYTES, SMD_BYTES_JAW) or any(len(b) != size for b in blobs):
+        if size not in SMD_SIZES or any(len(b) != size for b in blobs):
             raise ValueError(f"{self.costume}: SyncMotionData of {sorted({len(b) for b in blobs})} bytes")
         raw = np.frombuffer(b"".join(blobs), dtype=np.uint8).reshape(F, size)
         hips_t = raw[:, 196:208].copy().view("<f4").astype(np.float64)
-        n_words = (size - 304) // 4  # 91, or 92 with a Jaw
+        n_words = (size - SMD_OVERHEAD) // 4
         words = raw[:, 208:208 + 4 * n_words].copy().view("<u4").astype(np.int64)
-        if n_words == 92:
-            words = np.delete(words, JAW_WORD, axis=1)  # the jaw isn't driven by a muscle we play
+        if size == SMD_BYTES_JAW:
+            # the final dump's Avatar has no Jaw node to drive, so the word goes (Unity's muscle array
+            # has jaw muscles; the costumes we play don't map the bone)
+            words = np.delete(words, JAW_WORD, axis=1)
         x = ((words & 0x7FF) - 1023) / 1023
         y = (((words >> 11) & 0x7FF) - 1023) / 1023
         z = ((words >> 22) - 511) / 511
         packed = np.stack([x, y, z, np.sqrt(np.clip(1 - x * x - y * y - z * z, 0, None))], -1)
         f0 = 208 + 4 * n_words
         floats = raw[:, f0:f0 + 80].copy().view("<f4").astype(np.float64).reshape(F, 5, 4)
+        norms = np.linalg.norm(floats, axis=2)
+        if not np.all(np.abs(np.nanmedian(norms, 0) - 1) < 0.05):  # a wrong layout reads garbage here
+            raise ValueError(f"{self.costume}: {size}-byte SyncMotionData doesn't decode as expected "
+                             f"(float-quaternion norms {np.round(np.nanmedian(norms, 0), 3).tolist()})")
         hips_q = qnorm(floats[:, 0])
 
 
