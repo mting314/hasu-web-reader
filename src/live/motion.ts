@@ -7,6 +7,7 @@
  *               f32 time[n], f32 pos[n*3], f32 rot[n*4], i16 muscles[n*95] (x1000), pad to 4 bytes
  */
 import { qslerp, type Quat, type Vec3 } from "./humanoid";
+import { ChunkCache, type ChunkCacheStats } from "./chunkCache";
 
 export interface LiveIndex {
   format: string;
@@ -59,13 +60,14 @@ export function parseChunk(buf: ArrayBuffer): Chunk {
     const cid = dv.getUint16(o, true);
     const n = dv.getUint32(o + 4, true);
     o += 8;
-    const times = new Float32Array(buf.slice(o, o + n * 4));
+    // views onto the download, not copies (the format keeps every array 4-byte aligned)
+    const times = new Float32Array(buf, o, n);
     o += n * 4;
-    const pos = new Float32Array(buf.slice(o, o + n * 12));
+    const pos = new Float32Array(buf, o, n * 3);
     o += n * 12;
-    const rot = new Float32Array(buf.slice(o, o + n * 16));
+    const rot = new Float32Array(buf, o, n * 4);
     o += n * 16;
-    const muscles = new Int16Array(buf.slice(o, o + n * MUSCLE_COUNT * 2));
+    const muscles = new Int16Array(buf, o, n * MUSCLE_COUNT);
     o += n * MUSCLE_COUNT * 2;
     o = (o + 3) & ~3;
     out.set(cid, dropResetFrames({ times, pos, rot, muscles }));
@@ -160,64 +162,41 @@ export function sampleTrack(tr: MemberTrack, t: number, out?: Float32Array): Sam
   return { pos, rot, muscles };
 }
 
-/** How long a failed chunk fetch is remembered before it may be retried. */
-export const RETRY_MS = 3000;
-
-/** Loads chunks on demand and keeps a small cache around the playhead. */
+/** Loads chunks on demand and keeps a small cache around the playhead (ChunkCache). */
 export class ChunkStore {
-  private cache = new Map<number, Promise<Chunk>>();
-  private ready = new Map<number, Chunk>();
-  /** Counts chunks that finished loading (the viewer redraws when one lands while paused). */
-  version = 0;
+  private chunks: ChunkCache<Chunk>;
 
-  constructor(private base: string, readonly index: LiveIndex) {}
+  constructor(base: string, readonly index: LiveIndex) {
+    this.chunks = new ChunkCache(
+      "motion",
+      (i) => {
+        const meta = index.chunks.find((c) => Math.round(c.start / index.chunkSeconds) === i);
+        return meta ? `${base}/${meta.file}` : null;
+      },
+      parseChunk,
+      false,
+    );
+  }
+
+  /** Counts chunks that finished loading (the viewer redraws when one lands while paused). */
+  get version(): number {
+    return this.chunks.version;
+  }
 
   chunkAt(t: number): number {
     return Math.max(0, Math.floor(t / this.index.chunkSeconds));
   }
 
-  private load(i: number): Promise<Chunk> | null {
-    const meta = this.index.chunks.find((c) => Math.round(c.start / this.index.chunkSeconds) === i);
-    if (!meta) return null;
-    if (!this.cache.has(i)) {
-      const p = fetch(`${this.base}/${meta.file}`)
-        .then((r) => {
-          if (!r.ok) throw new Error(`HTTP ${r.status} for ${meta.file}`);
-          return r.arrayBuffer();
-        })
-        .then((buf) => {
-          const c = parseChunk(buf);
-          this.ready.set(i, c);
-          this.version++;
-          return c;
-        });
-      // a failed fetch is forgotten after a few seconds so a later prefetch retries it
-      p.catch((e) => {
-        console.warn(`[live] motion chunk ${i}:`, e);
-        setTimeout(() => this.cache.get(i) === p && this.cache.delete(i), RETRY_MS);
-      });
-      this.cache.set(i, p);
-    }
-    return this.cache.get(i)!;
-  }
-
   /** Make sure the chunks around t are loading; drop far-away ones. */
   prefetch(t: number) {
-    const i = this.chunkAt(t);
-    for (const j of [i, i + 1, i - 1]) this.load(j);
-    for (const j of [...this.ready.keys()]) {
-      if (Math.abs(j - i) > 3) {
-        this.ready.delete(j);
-        this.cache.delete(j);
-      }
-    }
+    this.chunks.prefetch(this.chunkAt(t));
   }
 
   /** Track for a member at time t if its chunk is loaded (neighbouring chunk near the edges). */
   sample(cid: number, t: number, out?: Float32Array): Sample | null {
     const i = this.chunkAt(t);
     for (const j of [i, i - 1, i + 1]) {
-      const tr = this.ready.get(j)?.get(cid);
+      const tr = this.chunks.get(j)?.get(cid);
       if (tr) {
         const s = sampleTrack(tr, t, out);
         if (s) return s;
@@ -230,13 +209,17 @@ export class ChunkStore {
   samplePosition(cid: number, t: number, out: Vec3): boolean {
     const i = this.chunkAt(t);
     for (const j of [i, i - 1, i + 1]) {
-      const tr = this.ready.get(j)?.get(cid);
+      const tr = this.chunks.get(j)?.get(cid);
       if (tr && samplePosition(tr, t, out)) return true;
     }
     return false;
   }
 
   isReady(t: number): boolean {
-    return this.ready.has(this.chunkAt(t));
+    return this.chunks.has(this.chunkAt(t));
+  }
+
+  stats(): ChunkCacheStats {
+    return this.chunks.stats();
   }
 }

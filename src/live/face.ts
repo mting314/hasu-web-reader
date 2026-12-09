@@ -9,7 +9,7 @@
  * lip-sync values).
  */
 import * as THREE from "three";
-import { RETRY_MS } from "./motion";
+import { ChunkCache, type ChunkCacheStats } from "./chunkCache";
 
 export interface FaceJson {
   character: string;
@@ -51,58 +51,49 @@ interface LipTrack {
   values: Uint8Array;
 }
 
-/** lip/chunk_NNNN.bin loader, same caching scheme as the motion chunks. */
+/** A lip chunk: per member, frame times and 6 mouth weights per frame (views onto the download). */
+function parseLipChunk(buf: ArrayBuffer): Map<number, LipTrack> {
+  const dv = new DataView(buf);
+  const members = dv.getUint16(6, true);
+  let o = 8;
+  const out = new Map<number, LipTrack>();
+  for (let m = 0; m < members; m++) {
+    const cid = dv.getUint16(o, true);
+    const n = dv.getUint32(o + 4, true);
+    o += 8;
+    const times = new Float32Array(buf, o, n);
+    o += n * 4;
+    const values = new Uint8Array(buf, o, n * 6);
+    o += n * 6;
+    o = (o + 3) & ~3;
+    out.set(cid, { times, values });
+  }
+  return out;
+}
+
+/** lip/chunk_NNNN.bin loader, on the same ChunkCache as the motion chunks. */
 export class LipStore {
-  private cache = new Map<number, Promise<void>>();
-  private ready = new Map<number, Map<number, LipTrack>>();
+  private chunks: ChunkCache<Map<number, LipTrack>>;
+
+  constructor(base: string, private chunkSeconds: number) {
+    this.chunks = new ChunkCache("lip", (i) => `${base}/lip/chunk_${String(i).padStart(4, "0")}.bin`, parseLipChunk);
+  }
+
   /** Counts chunks that finished loading (the viewer redraws when one lands while paused). */
-  version = 0;
-
-  constructor(private base: string, private chunkSeconds: number) {}
-
-  private load(i: number) {
-    if (i < 0 || this.cache.has(i)) return;
-    const name = `chunk_${String(i).padStart(4, "0")}.bin`;
-    this.cache.set(
-      i,
-      fetch(`${this.base}/lip/${name}`)
-        .then((r) => (r.ok ? r.arrayBuffer() : Promise.reject(new Error(`HTTP ${r.status}`))))
-        .then((buf) => {
-          const dv = new DataView(buf);
-          const members = dv.getUint16(6, true);
-          let o = 8;
-          const out = new Map<number, LipTrack>();
-          for (let m = 0; m < members; m++) {
-            const cid = dv.getUint16(o, true);
-            const n = dv.getUint32(o + 4, true);
-            o += 8;
-            const times = new Float32Array(buf.slice(o, o + n * 4));
-            o += n * 4;
-            const values = new Uint8Array(buf.slice(o, o + n * 6));
-            o += n * 6;
-            o = (o + 3) & ~3;
-            out.set(cid, { times, values });
-          }
-          this.ready.set(i, out);
-          this.version++;
-        })
-        .catch(() => {
-          setTimeout(() => this.cache.delete(i), RETRY_MS); // retry on a later prefetch
-        }),
-    );
+  get version(): number {
+    return this.chunks.version;
   }
 
   prefetch(t: number) {
-    const i = Math.floor(t / this.chunkSeconds);
-    for (const j of [i, i + 1, i - 1]) this.load(j);
-    for (const j of [...this.ready.keys()]) if (Math.abs(j - i) > 3) {
-      this.ready.delete(j);
-      this.cache.delete(j);
-    }
+    this.chunks.prefetch(Math.floor(t / this.chunkSeconds));
+  }
+
+  stats(): ChunkCacheStats {
+    return this.chunks.stats();
   }
 
   sample(cid: number, t: number): Mouth {
-    const tr = this.ready.get(Math.floor(t / this.chunkSeconds))?.get(cid);
+    const tr = this.chunks.get(Math.floor(t / this.chunkSeconds))?.get(cid);
     if (!tr || tr.times.length === 0) return REST_MOUTH;
     let lo = 0;
     let hi = tr.times.length - 1;

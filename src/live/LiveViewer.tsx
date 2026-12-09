@@ -4,7 +4,7 @@ import {
   RotateCcw, RotateCw, Square, StepBack, StepForward, Video, Volume2, VolumeX, X,
 } from "lucide-react";
 import { ChunkStore, type LiveIndex } from "./motion";
-import { LiveStage, MEMBER_COLORS, type CameraPreset } from "./LiveStage";
+import { LiveStage, MEMBER_COLORS, isTouch, type CameraPreset } from "./LiveStage";
 import { PlaybackClock } from "./clock";
 import Minimap from "./Minimap";
 import ShareButton from "./ShareButton";
@@ -15,6 +15,8 @@ import { assetUrl } from "../remoteAssets";
 import { ReloadLatestFilesButton } from "../components/ReloadLatestFilesButton";
 import { ClipRecorder, downloadBlob, recordingSupported } from "./recorder";
 import LiveBrowser from "./LiveBrowser";
+import { CrashGuard, clearCrashReports, crashReports, type CrashReport } from "./diagnostics";
+import type { StageDiagnostics } from "./LiveStage";
 
 /**
  * Fes×LIVE 3D choreo viewer: the decoded live motion of every member on a free-camera stage,
@@ -138,7 +140,6 @@ const SLOW_FPS = 25;
 const SLOW_WINDOW_MS = 3000;
 /** The "add to Home Screen for real full screen" tip, once dismissed. */
 const HOME_TIP_STORAGE_KEY = "live-viewer:home-screen-tip";
-const isTouch = () => matchMedia("(pointer: coarse)").matches;
 const fullscreenElement = () =>
   document.fullscreenElement ?? (document as unknown as { webkitFullscreenElement?: Element | null }).webkitFullscreenElement ?? null;
 
@@ -256,6 +257,32 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
     update(p);
   }, [update]);
   const [autoNote, setAutoNote] = useState<{ from: Quality; to: Quality } | null>(null);
+
+  // On-device crash detection (diagnostics.ts): if the last visit died on screen (an iPhone out of
+  // memory), say so and drop to Light. `?debug=1` (or the notice's Details) shows the live counters.
+  const crashGuardRef = useRef<CrashGuard | null>(null);
+  const [crashNote, setCrashNote] = useState<{ report: CrashReport; lightened: boolean } | null>(null);
+  const [showDiag, setShowDiag] = useState(() => params.get("debug") === "1");
+  const showDiagRef = useRef(showDiag);
+  showDiagRef.current = showDiag;
+  const [diag, setDiag] = useState<StageDiagnostics | null>(null);
+  /** The diagnostics timeline (DiagnosticsPanel's graphs): a sample every 500 ms, the last 2 minutes. */
+  const historyRef = useRef<DiagSample[]>([]);
+  const [history, setHistory] = useState<DiagSample[]>([]);
+  const qualityRef = useRef(quality);
+  qualityRef.current = quality;
+  useEffect(() => {
+    const guard = new CrashGuard(liveId, qualityRef.current ?? "custom", (report) => {
+      const heavy = qualityRef.current === "game" || qualityRef.current === "balanced";
+      if (heavy) update(QUALITY.light.detail);
+      setCrashNote({ report, lightened: heavy });
+    });
+    crashGuardRef.current = guard;
+    return () => {
+      guard.stop();
+      crashGuardRef.current = null;
+    };
+  }, [liveId, update]);
   const stepDownRef = useRef(() => {});
   stepDownRef.current = () => {
     const to = quality && AUTO_STEPS[quality];
@@ -421,6 +448,8 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
     let raf = 0;
     let lastUi = 0;
     let lastDraw = 0;
+    let lastDiag = 0;
+    let drawsSinceDiag = 0;
     let lastTick = 0;
     let slowStart = 0;
     let slowFrames = 0;
@@ -464,6 +493,7 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
         if (stage.needsUpdate(t) && (!fpsCap || now - lastDraw >= interval - 1)) {
           lastDraw = fpsCap && now - lastDraw < 2 * interval ? lastDraw + interval : now;
           stage.update(t); // draws the move-cue arrows through onPosed, after posing
+          drawsSinceDiag++;
         }
         // Auto quality counts animation frames while playing (not draws, so a frame cap isn't slow);
         // a gap of over a second (a hidden or throttled tab, not a slow frame) starts the window over;
@@ -499,9 +529,34 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
           );
           setLoadingVenue(stage.stageLoading);
           busyRef.current =
-            !storeRef.current?.isReady(t) || pending.length > 0 || stage.stageLoading || loaded.loaded + loaded.missing < loaded.total;
+            !storeRef.current?.isReady(t) || pending.length > 0 || stage.stageLoading ||
+            // phones load costumes as needed: any being set up still hitches frames
+            (stage.lowMemory ? stage.rigsLoading() > 0 : loaded.loaded + loaded.missing < loaded.total);
           const staged = stage.onStageMembers();
           setOnStage((prev) => (prev.size === staged.size && [...staged].every((c) => prev.has(c)) ? prev : staged));
+          if (now - lastDiag > 500) {
+            const d = stage.diagnostics();
+            crashGuardRef.current?.beat(d, qualityRef.current ?? "custom");
+            const heap = (performance as Performance & { memory?: { usedJSHeapSize: number } }).memory;
+            const h = historyRef.current;
+            h.push({
+              at: now,
+              heapMB: heap ? heap.usedJSHeapSize / 1e6 : null,
+              dataMB: (d.motion.bytes + d.lip.bytes + d.sub.bytes) / 1e6,
+              downloads: d.motion.inflight + d.lip.inflight + d.sub.inflight,
+              costumes: d.rigs,
+              textureMB: d.textureMB,
+              textures: d.textures,
+              fps: lastDiag ? (drawsSinceDiag * 1000) / (now - lastDiag) : 0,
+            });
+            if (h.length > 240) h.shift();
+            drawsSinceDiag = 0;
+            lastDiag = now;
+            if (showDiagRef.current) {
+              setDiag(d);
+              setHistory(h.slice());
+            }
+          }
         }
       }
       raf = requestAnimationFrame(tick);
@@ -556,6 +611,7 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
       resumeAtRef.current = null; // moving the playhead cancels a pending loop repeat
       clock.time = Math.min(Math.max(0, t), duration || t);
       setTime(clock.time);
+      crashGuardRef.current?.note(`seek ${fmt(clock.time)}`);
     },
     [duration],
   );
@@ -617,6 +673,7 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
   const togglePlay = useCallback(() => {
     const clock = clockRef.current;
     if (!clock) return;
+    crashGuardRef.current?.note(clock.paused ? "play" : "pause");
     if (resumeAtRef.current !== null) {
       // pausing during a loop gap: cancel the pending repeat
       resumeAtRef.current = null;
@@ -1096,8 +1153,29 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
               {fs ? <Minimize2 size={14} /> : <Maximize2 size={14} />}
             </button>
           </div>
-          {(autoNote || (homeTip && fs === "fake")) && (
+          {showDiag && (
+            // keyed so it re-reads the stored reports when CrashGuard finds one (after the panel opened)
+            <DiagnosticsPanel key={crashNote?.report.at ?? 0} diag={diag} history={history} onClose={() => setShowDiag(false)} />
+          )}
+          {(autoNote || crashNote || (homeTip && fs === "fake")) && (
             <div className="absolute left-1/2 top-14 z-10 flex w-max max-w-[90%] -translate-x-1/2 flex-col items-center gap-2 text-xs">
+              {crashNote && (
+                <div className="flex items-center gap-2 rounded-lg bg-slate-900/95 py-1 pl-3 pr-1 text-slate-200 shadow-lg ring-1 ring-slate-700">
+                  <span>
+                    The viewer closed unexpectedly last time (probably out of memory)
+                    {crashNote.lightened ? ", so quality is now Light" : ""}.
+                  </span>
+                  <button
+                    onClick={() => setShowDiag(true)}
+                    className="rounded px-2 py-1 font-medium text-amber-300 hover:bg-slate-800 touch:py-2"
+                  >
+                    Details
+                  </button>
+                  <button onClick={() => setCrashNote(null)} className="p-1.5 text-slate-500 hover:text-slate-200" aria-label="Dismiss">
+                    <X size={13} />
+                  </button>
+                </div>
+              )}
               {autoNote && (
                 <div className="flex items-center gap-2 rounded-lg bg-slate-900/95 py-1 pl-3 pr-1 text-slate-200 shadow-lg ring-1 ring-slate-700">
                   <span>Switched to {QUALITY[autoNote.to].label} quality for smoother playback</span>
@@ -1604,6 +1682,155 @@ function SkipButton({ seconds, onClick }: { seconds: number; onClick: (e: React.
         <span className="absolute pt-px text-[9px] font-bold leading-none">{n}</span>
       </span>
     </button>
+  );
+}
+
+/**
+ * `?debug=1`: the viewer's memory and load counters (refreshed twice a second) and the crash reports
+ * kept on this device (diagnostics.ts). Safari has no memory API, so these are the app's own counts.
+ */
+function DiagnosticsPanel({ diag, history, onClose }: { diag: StageDiagnostics | null; history: DiagSample[]; onClose: () => void }) {
+  const [reports, setReports] = useState(crashReports);
+  const hasHeap = history.some((s) => s.heapMB !== null);
+  const mb = (b: number) => `${(b / 1e6).toFixed(1)} MB`;
+  const store = (name: string, s: StageDiagnostics["motion"]) =>
+    `${name}: ${s.ready} ready (${mb(s.bytes)}), ${s.inflight} loading, ${s.aborted} cancelled`;
+  const heap = (performance as Performance & { memory?: { usedJSHeapSize: number; jsHeapSizeLimit: number } }).memory;
+  return (
+    <div className="absolute bottom-2 left-2 z-20 max-h-[70%] w-[min(22rem,calc(100%-1rem))] overflow-y-auto rounded-lg bg-black/85 p-2.5 font-mono text-[11px] leading-snug text-slate-200 ring-1 ring-slate-700">
+      <div className="mb-1 flex items-center justify-between font-sans text-xs font-medium text-slate-300">
+        Diagnostics
+        <button onClick={onClose} className="p-1 text-slate-500 hover:text-slate-200" aria-label="Close diagnostics">
+          <X size={13} />
+        </button>
+      </div>
+      <div className="mb-1.5 grid gap-y-1.5 font-sans">
+        <Spark label="Texture memory (est.)" history={history} pick={(s) => s.textureMB} format={(v) => `${v.toFixed(0)} MB`} />
+        {hasHeap && <Spark label="JS heap" history={history} pick={(s) => s.heapMB ?? 0} format={(v) => `${v.toFixed(0)} MB`} />}
+        <Spark label="Motion data held" history={history} pick={(s) => s.dataMB} format={(v) => `${v.toFixed(1)} MB`} />
+        <Spark label="Downloads in flight" history={history} pick={(s) => s.downloads} format={(v) => v.toFixed(0)} />
+        <Spark label="Costumes loaded" history={history} pick={(s) => s.costumes} format={(v) => v.toFixed(0)} />
+        <Spark label="GPU textures" history={history} pick={(s) => s.textures} format={(v) => v.toFixed(0)} />
+        <Spark label="Frames drawn / s" history={history} pick={(s) => s.fps} format={(v) => v.toFixed(0)} />
+      </div>
+      {diag ? (
+        <>
+          <div>{store("motion", diag.motion)}</div>
+          <div>{store("lip", diag.lip)}</div>
+          <div>{store("sub-bone", diag.sub)}</div>
+          <div>
+            costumes: {diag.rigs} loaded ({diag.textureMB.toFixed(0)} MB of textures, est.
+            {diag.textureCap ? `, capped at ${diag.textureCap} px` : ""}), {diag.rigsFreed} freed
+            {diag.lowMemory ? " (load as needed)" : ""}
+          </div>
+          <div>
+            GPU: {diag.geometries} geometries, {diag.textures} textures, {diag.drawCalls} draws, canvas {diag.canvas}
+          </div>
+          <div>
+            JS heap: {heap ? `${mb(heap.usedJSHeapSize)} of ${mb(heap.jsHeapSizeLimit)}` : "not exposed by this browser"}
+          </div>
+        </>
+      ) : (
+        <div className="text-slate-500">Waiting for the stage…</div>
+      )}
+      <div className="mt-2 font-sans text-xs font-medium text-slate-300">Crashes on this device ({reports.length})</div>
+      {reports.length === 0 && <div className="text-slate-500">None recorded.</div>}
+      {[...reports].reverse().map((r) => (
+        <div key={r.at} className="mt-1 border-t border-slate-800 pt-1">
+          <div>
+            {new Date(r.at).toLocaleString()} · {r.live} · up {r.uptime} s · {r.quality}
+          </div>
+          {r.stats && (
+            <div className="text-slate-400">
+              costumes {r.stats.rigs} ({Math.round(r.stats.textureMB ?? 0)} MB textures), motion {mb(r.stats.motion.bytes)} + {r.stats.motion.inflight} loading
+            </div>
+          )}
+          {r.actions.length > 0 && <div className="text-slate-400">last: {r.actions.slice(-4).join(", ")}</div>}
+        </div>
+      ))}
+      {reports.length > 0 && (
+        <button
+          onClick={() => {
+            clearCrashReports();
+            setReports([]);
+          }}
+          className="mt-1.5 rounded bg-slate-800 px-2 py-0.5 font-sans text-slate-300 hover:bg-slate-700"
+        >
+          Clear
+        </button>
+      )}
+    </div>
+  );
+}
+
+interface DiagSample {
+  /** performance.now() */
+  at: number;
+  /** JS heap in MB, where the browser exposes it (Chrome); null on Safari. */
+  heapMB: number | null;
+  /** Motion, lip and sub-bone chunks held (MB). */
+  dataMB: number;
+  downloads: number;
+  costumes: number;
+  /** Estimated GPU texture memory of the loaded costumes (MB): the number that matters on phones. */
+  textureMB: number;
+  textures: number;
+  /** Frames actually drawn per second (render on demand: 0 while nothing changes). */
+  fps: number;
+}
+
+const SPARK_COLOR = "#3987e5"; // the reference palette's slot 1, dark mode (validated on the panel's surface)
+
+/**
+ * One metric over the last two minutes, like Activity Monitor's graphs: an area from a zero baseline,
+ * the current value and the peak in the header, and a crosshair with the value at that moment on hover.
+ */
+function Spark({ label, history, pick, format }: {
+  label: string;
+  history: DiagSample[];
+  pick: (s: DiagSample) => number;
+  format: (v: number) => string;
+}) {
+  const [hover, setHover] = useState<number | null>(null);
+  const W = 100;
+  const H = 30;
+  const values = history.map(pick);
+  const max = Math.max(1e-9, ...values) * 1.1;
+  const n = values.length;
+  const x = (i: number) => (n <= 1 ? W : (i / (n - 1)) * W);
+  const y = (v: number) => H - (v / max) * (H - 2) - 1;
+  const line = values.map((v, i) => `${i ? "L" : "M"}${x(i).toFixed(2)},${y(v).toFixed(2)}`).join("");
+  const area = n ? `${line}L${x(n - 1).toFixed(2)},${H}L${x(0).toFixed(2)},${H}Z` : "";
+  const shown = hover !== null && hover < n ? hover : n - 1;
+  const ago = hover !== null && n ? Math.round((history[n - 1].at - history[shown].at) / 1000) : 0;
+  return (
+    <div>
+      <div className="flex justify-between gap-1 text-[10px] text-slate-400">
+        <span className="truncate">{label}</span>
+        <span className="shrink-0 font-mono text-slate-200">
+          {n ? format(values[shown]) : "–"}
+          {hover !== null && n ? <span className="text-slate-500"> {ago} s ago</span> : n ? <span className="text-slate-500"> · peak {format(Math.max(...values))}</span> : null}
+        </span>
+      </div>
+      <svg
+        viewBox={`0 0 ${W} ${H}`}
+        preserveAspectRatio="none"
+        className="h-[30px] w-full touch-none rounded-sm bg-slate-900/80"
+        onPointerMove={(e) => {
+          const r = e.currentTarget.getBoundingClientRect();
+          setHover(Math.round(((e.clientX - r.left) / r.width) * (n - 1)));
+        }}
+        onPointerLeave={() => setHover(null)}
+        role="img"
+        aria-label={`${label}: ${n ? format(values[n - 1]) : "no data yet"}`}
+      >
+        {n > 1 && <path d={area} fill={SPARK_COLOR} fillOpacity={0.25} />}
+        {n > 1 && <path d={line} fill="none" stroke={SPARK_COLOR} strokeWidth={2} vectorEffect="non-scaling-stroke" />}
+        {hover !== null && n > 1 && (
+          <line x1={x(shown)} x2={x(shown)} y1={0} y2={H} stroke="#cbd5e1" strokeWidth={1} vectorEffect="non-scaling-stroke" />
+        )}
+      </svg>
+    </div>
   );
 }
 
