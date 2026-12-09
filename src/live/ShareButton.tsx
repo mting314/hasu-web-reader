@@ -1,5 +1,6 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Check, Copy, Share2, X } from "lucide-react";
+import { fmtSec } from "./format";
 
 /**
  * YouTube-style sharing for the choreo viewer: a link to this live, optionally starting at the time
@@ -7,23 +8,14 @@ import { Check, Copy, Share2, X } from "lucide-react";
  * `?live=<id>&t=<seconds>` (LiveViewer's start-time effect), so the link needs nothing else.
  */
 
-const pad = (n: number) => String(n).padStart(2, "0");
-
-/** "m:ss", or "h:mm:ss" from an hour on, like YouTube's "Start at". */
-export function clockTime(t: number): string {
-  const s = Math.max(0, Math.floor(t));
-  const h = Math.floor(s / 3600);
-  const m = Math.floor((s % 3600) / 60);
-  return h ? `${h}:${pad(m)}:${pad(s % 60)}` : `${m}:${pad(s % 60)}`;
-}
-
-/** This page's address with only `live` (and `t`, whole seconds) in the query. */
-export function shareUrl(liveId: string, t: number | null): string {
+/** This page's address with `t` (whole seconds, or none) and without a dev key or hash. */
+function shareUrl(liveId: string, t: number | null): string {
   const url = new URL(window.location.href);
-  url.search = "";
   url.hash = "";
+  url.searchParams.delete("devKey");
   url.searchParams.set("live", liveId);
-  if (t !== null) url.searchParams.set("t", String(Math.floor(Math.max(0, t))));
+  if (t !== null) url.searchParams.set("t", String(Math.round(Math.max(0, t))));
+  else url.searchParams.delete("t");
   return url.toString();
 }
 
@@ -34,7 +26,9 @@ export default function ShareButton({ liveId, title, getTime }: { liveId: string
   const [copied, setCopied] = useState(false);
   const rootRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
-  const url = shareUrl(liveId, withTime ? at : null);
+  const [copyFailed, setCopyFailed] = useState(false);
+  // only while open: the viewer re-renders this ~20 times a second during playback
+  const url = useMemo(() => (open ? shareUrl(liveId, withTime ? at : null) : ""), [open, liveId, withTime, at]);
   const canNativeShare = typeof navigator !== "undefined" && typeof navigator.share === "function";
 
   // a click anywhere outside closes it
@@ -57,31 +51,39 @@ export default function ShareButton({ liveId, title, getTime }: { liveId: string
     if (!open) {
       setAt(getTime());
       setCopied(false);
+      setCopyFailed(false);
     }
     setOpen((o) => !o);
   };
 
   const copy = async () => {
+    let ok = true;
     try {
       await navigator.clipboard.writeText(url);
     } catch {
       // no clipboard permission (e.g. an insecure origin): fall back to the selected text
       inputRef.current?.select();
-      document.execCommand("copy");
+      ok = document.execCommand("copy");
     }
-    setCopied(true);
+    // if both failed the link stays selected for the user to copy by hand
+    setCopied(ok);
+    setCopyFailed(!ok);
+    if (!ok) inputRef.current?.select();
   };
 
   const nativeShare = () => {
-    navigator.share({ title: title ?? "Fes×LIVE Choreo Viewer", url }).catch(() => undefined); // cancelled
+    navigator.share({ title: title ?? "Fes×LIVE Choreo Viewer", url }).catch((e: unknown) => {
+      if (!(e instanceof DOMException && e.name === "AbortError")) console.warn("share failed", e); // AbortError = cancelled
+    });
   };
 
   return (
     <div
       ref={rootRef}
       className="relative shrink-0"
-      // keep the viewer's single-key shortcuts (Space, S, …) from firing while the popover has focus
+      // keep the viewer's single-key shortcuts (Space, S, …) from firing while the popover is open
       onKeyDown={(e) => {
+        if (!open) return;
         if (e.key === "Escape") setOpen(false);
         e.stopPropagation();
       }}
@@ -138,8 +140,9 @@ export default function ShareButton({ liveId, title, getTime }: { liveId: string
               onChange={(e) => setWithTime(e.target.checked)}
               className="accent-amber-500"
             />
-            Start at <span className="font-mono text-slate-100">{clockTime(at)}</span>
+            Start at <span className="font-mono text-slate-100">{fmtSec(at)}</span>
           </label>
+          {copyFailed && <div className="mt-1 text-amber-300">Couldn't copy: the link is selected, press Ctrl/⌘+C.</div>}
           {canNativeShare && (
             <button
               type="button"

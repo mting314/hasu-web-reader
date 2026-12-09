@@ -5,3 +5,9 @@ export function fmt(t: number | null): string {
   const m = Math.floor(tenths / 600);
   return `${m}:${((tenths - m * 600) / 10).toFixed(1).padStart(4, "0")}`;
 }
+
+/** "m:ss" for whole seconds (rounded, so it agrees with `fmt`); minutes keep counting past an hour like the transport's. */
+export function fmtSec(t: number): string {
+  const s = Math.round(Math.max(0, t));
+  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
+}
