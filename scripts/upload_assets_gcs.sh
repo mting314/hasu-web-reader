@@ -8,7 +8,8 @@
 #
 # Env:
 #   HASU_ASSET_BUCKET         destination bucket (default gs://hasu-web-reader-assets)
-#   HASU_ASSET_CACHE_CONTROL  Cache-Control header (default "public, max-age=3600").
+#   HASU_ASSET_CACHE_CONTROL  Cache-Control header (default "public, max-age=604800": 7 days, safe
+#                             because asset URLs are versioned; see update_asset_versions.py).
 #
 # Afterwards it refreshes src/assetVersions.ts (scripts/update_asset_versions.py): asset URLs carry
 # their directory's version, so commit and deploy that file for browsers to pick up the new files at
@@ -19,7 +20,7 @@
 set -euo pipefail
 
 BUCKET="${HASU_ASSET_BUCKET:-gs://hasu-web-reader-assets}"
-CACHE_CONTROL="${HASU_ASSET_CACHE_CONTROL:-public, max-age=3600}"
+CACHE_CONTROL="${HASU_ASSET_CACHE_CONTROL:-public, max-age=604800}"
 ROOT="$(cd "$(dirname "$0")/.." && pwd)/public/assets"
 
 if [ $# -eq 0 ]; then

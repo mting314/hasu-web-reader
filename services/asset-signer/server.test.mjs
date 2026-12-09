@@ -8,6 +8,7 @@ import {
   validateObjectPath,
   verifyDevKey,
   parseVersion,
+  stableWindow,
 } from "./server.mjs";
 
 function invoke(handler, { method = "GET", url = "/", headers = {} } = {}) {
@@ -148,5 +149,46 @@ assert.equal(v2.status, 302);
 assert.equal(signCalls - before, 2);
 assert.equal(v1.headers.location, v1again.headers.location);
 assert.notEqual(v1.headers.location, v2.headers.location);
+
+// Versioned links: v is signed in (sorted after the X-Goog-* names), dated at the 6-day window's start
+// with the 7-day maximum expiry, identical for the whole window, and the 302 never outlives the link
+const withV = prepareV4SignInput({
+  bucket: "hasu-web-reader-assets",
+  objectKey: "3d/a.glb",
+  method: "GET",
+  serviceAccountEmail: "signer@future-name-201021.iam.gserviceaccount.com",
+  now: new Date("2026-11-27T04:00:00Z"),
+  expiresSec: 604800,
+  extraQuery: [["v", "ab12cd34"]],
+});
+assert.ok(withV.canonicalQuery.endsWith("&X-Goog-SignedHeaders=host&v=ab12cd34"));
+const day = 86_400_000;
+const w = stableWindow(Date.UTC(2026, 11, 9, 5, 0, 0));
+assert.equal(w.end - w.start, 6 * day);
+assert.equal(w.start % (6 * day), 0);
+assert.deepEqual(stableWindow(w.start), w);
+assert.deepEqual(stableWindow(w.end - 1), w);
+assert.notDeepEqual(stableWindow(w.end), w);
+
+const seen = [];
+const stable = createSignerHandler({
+  signUrl: async (req) => {
+    seen.push(req);
+    return `https://storage.googleapis.com/${req.bucket}/${req.objectKey}?d=${req.now?.toISOString() ?? "now"}&v=${req.extraQuery?.[0]?.[1] ?? ""}`;
+  },
+});
+const sv1 = await invoke(stable, { url: "/live/x/index.json?v=aaaa1111", headers: { origin: "https://mting314.github.io" } });
+const sv1b = await invoke(stable, { url: "/live/x/index.json?v=aaaa1111", headers: { origin: "https://mting314.github.io" } });
+assert.equal(sv1.headers.location, sv1b.headers.location);
+assert.equal(seen.length, 1);
+assert.equal(seen[0].expiresSec, 604800);
+assert.deepEqual(seen[0].extraQuery, [["v", "aaaa1111"]]);
+assert.equal(seen[0].now.getTime(), stableWindow(Date.now()).start);
+const maxAge = Number(/max-age=(\d+)/.exec(sv1.headers["cache-control"])[1]);
+const linkLeft = (stableWindow(Date.now()).start + 604800_000 - Date.now()) / 1000;
+assert.ok(maxAge <= 86400 && maxAge <= linkLeft - 3600 + 1 && maxAge > 0, `302 max-age ${maxAge}`);
+const unv = await invoke(stable, { url: "/live/x/other.json", headers: { origin: "https://mting314.github.io" } });
+assert.equal(unv.headers["cache-control"], "private, max-age=900");
+assert.equal(seen[1].now, undefined); // unversioned: signed as of now, default (1 h) expiry
 
 console.log("All asset-signer tests passed.");
