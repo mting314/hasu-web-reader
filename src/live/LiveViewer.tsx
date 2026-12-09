@@ -688,6 +688,7 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
       const clock = clockRef.current;
       if (!clock) return;
       resumeAtRef.current = null; // moving the playhead cancels a pending loop repeat
+      replayRef.current?.reset(); // instant replay keeps only one unbroken stretch (replayBuffer.ts)
       clock.time = Math.min(Math.max(0, t), duration || t);
       setTime(clock.time);
       crashGuardRef.current?.note(`seek ${fmt(clock.time)}`);
@@ -1090,6 +1091,14 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
     [songAt, index, liveId, onAir, camera, follow, fanCam, mirror, split],
   );
 
+  /** For the Share popover: what the replay buffer holds, or why there's none (its button explains). */
+  const replayStatus = useCallback((): { seconds: number; unavailable?: string } => {
+    if (!ReplayBuffer.supported()) return { seconds: 0, unavailable: "This browser can't encode video, so there's no instant replay here." };
+    if (!settings.replay) return { seconds: 0, unavailable: "Instant replay is off (View → Instant replay for sharing)." };
+    if (replayOff) return { seconds: 0, unavailable: `Instant replay turned itself off: ${replayOff}.` };
+    return { seconds: replayRef.current?.availableSeconds ?? 0 };
+  }, [settings.replay, replayOff]);
+
   const playRateRef = useRef(playRate);
   playRateRef.current = playRate;
   /**
@@ -1297,8 +1306,8 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
             title={index?.title}
             getTime={() => clockRef.current?.time ?? time}
             makePreviewLink={recordingSupported() && shareSupported() ? makePreviewLink : undefined}
-            replaySeconds={() => replayRef.current?.availableSeconds ?? 0}
-            makeReplayLink={shareSupported() && replayRef.current ? makeReplayLink : undefined}
+            replayStatus={replayStatus}
+            makeReplayLink={shareSupported() ? makeReplayLink : undefined}
           />
         </div>
         <span className="hidden shrink-0 text-xs text-slate-500 wide:inline">

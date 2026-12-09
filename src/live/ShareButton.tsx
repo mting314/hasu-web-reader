@@ -29,7 +29,7 @@ export default function ShareButton({
   title,
   getTime,
   makePreviewLink,
-  replaySeconds,
+  replayStatus,
   makeReplayLink,
 }: {
   liveId: string;
@@ -37,8 +37,11 @@ export default function ShareButton({
   getTime: () => number;
   /** Record `seconds` from `from` and upload it; resolves to the preview link (LiveViewer). */
   makePreviewLink?: (from: number, seconds: number, onStage: (stage: string) => void) => Promise<string>;
-  /** Seconds the instant-replay buffer holds (replayBuffer.ts). */
-  replaySeconds?: () => number;
+  /**
+   * The instant-replay buffer (replayBuffer.ts): seconds it holds, or why it can't be used here. The
+   * button is always shown, greyed out with the reason, so people know it exists.
+   */
+  replayStatus?: () => { seconds: number; unavailable?: string };
   /** A link whose preview is the last `seconds` played, from the replay buffer (no rendering). */
   makeReplayLink?: (seconds: number, onStage: (stage: string) => void) => Promise<string>;
 }) {
@@ -48,8 +51,8 @@ export default function ShareButton({
   const [preview, setPreview] = useState<{ at: number; url: string } | null>(null);
   const [previewStage, setPreviewStage] = useState<string | null>(null);
   const [previewError, setPreviewError] = useState<string | null>(null);
-  /** Replay seconds available when the popover opened (the buffer only grows while playing). */
-  const [replayAvailable, setReplayAvailable] = useState(0);
+  /** The replay buffer's state, refreshed while the popover is open (it grows while the live plays). */
+  const [replay, setReplay] = useState<{ seconds: number; unavailable?: string }>({ seconds: 0 });
   const [at, setAt] = useState(0);
   const [withTime, setWithTime] = useState(true);
   const [copied, setCopied] = useState(false);
@@ -83,7 +86,7 @@ export default function ShareButton({
       if (!previewStage) {
         setAt(getTime());
         setPreviewError(null);
-        setReplayAvailable(replaySeconds?.() ?? 0);
+        if (replayStatus) setReplay(replayStatus());
       }
       setCopied(false);
       setCopyFailed(false);
@@ -112,9 +115,16 @@ export default function ShareButton({
     }
   };
 
+  useEffect(() => {
+    if (!open || !replayStatus) return;
+    const id = setInterval(() => setReplay(replayStatus()), 500);
+    return () => clearInterval(id);
+  }, [open, replayStatus]);
+
   /** The last few seconds played, straight from the replay buffer. */
-  const replaySecondsToShare = Math.min(previewSeconds, Math.floor(replayAvailable));
-  const canReplay = !!makeReplayLink && replaySecondsToShare >= 3;
+  const replaySecondsToShare = Math.min(previewSeconds, Math.floor(replay.seconds));
+  const canReplay = !!makeReplayLink && !replay.unavailable && replaySecondsToShare >= 3;
+  const showReplay = !!makeReplayLink && !!replayStatus;
   const makeReplay = async () => {
     if (!makeReplayLink || previewStage) return;
     setPreviewError(null);
@@ -220,18 +230,28 @@ export default function ShareButton({
             />
             Start at <span className="font-mono text-slate-100">{fmtSec(at)}</span>
           </label>
-          {(makePreviewLink || canReplay) && (
+          {(makePreviewLink || showReplay) && (
             <div className="mt-3 border-t border-slate-700/70 pt-2.5">
-              {canReplay && (
-                <button
-                  type="button"
-                  onClick={() => void makeReplay()}
-                  disabled={previewStage !== null}
-                  className="mb-1.5 flex w-full items-center justify-center gap-1.5 rounded bg-amber-500/90 py-1.5 font-semibold text-black hover:bg-amber-400 disabled:opacity-60"
-                  title="Link with a video preview of what you just watched: the last seconds played, ready at once (instant replay)"
-                >
-                  <History size={12} /> Link with the last {replaySecondsToShare} s you watched
-                </button>
+              {showReplay && (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => void makeReplay()}
+                    disabled={!canReplay || previewStage !== null}
+                    className="flex w-full items-center justify-center gap-1.5 rounded bg-amber-500/90 py-1.5 font-semibold text-black hover:bg-amber-400 disabled:cursor-not-allowed disabled:bg-slate-700 disabled:text-slate-400"
+                    title="Link with a video preview of what you just watched: the last seconds played, ready at once (instant replay)"
+                  >
+                    <History size={12} />
+                    {canReplay ? `Link with the last ${replaySecondsToShare} s you watched` : `Link with the last ${previewSeconds} s you watched`}
+                  </button>
+                  {!canReplay && (
+                    <div className="mt-1 text-[11px] leading-snug text-slate-400">
+                      {replay.unavailable ??
+                        "Play the live for a few seconds, and what you just watched can be linked here at once."}
+                    </div>
+                  )}
+                  <div className="mb-1.5" />
+                </>
               )}
               {makePreviewLink && (
               <div className="flex items-center gap-1.5">

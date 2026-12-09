@@ -23,6 +23,10 @@ const FPS = 30;
 const MAX_EDGE = 960;
 const BITRATE = 1_500_000;
 const MAX_QUEUE = 3;
+/** Live-time jump (seconds) between captures taken as a seek the viewer didn't report. */
+const MAX_GAP = 2;
+/** Canvas aspect change that gets a new encode size (smaller ones are scaled into the current one). */
+const MAX_ASPECT_DRIFT = 0.05;
 /** Every this many seconds (with at least GUARD_MIN_CAPTURES), turn off above these averages. */
 const GUARD_SECONDS = 3;
 const GUARD_MIN_CAPTURES = 10;
@@ -128,7 +132,10 @@ export class ReplayBuffer {
    */
   capture(src: HTMLCanvasElement, t: number) {
     if (this.disabledReason) return;
-    if (this.lastT >= 0 && (t < this.lastT - 1e-3 || t - this.lastT > 0.25)) this.reset();
+    // The viewer resets on every seek (reset()); this only catches a jump it missed. A render hitch
+    // (0.3 s while a chunk loads) must not count: frames carry their live time, so the clip just holds a
+    // frame there and stays in step with the audio.
+    if (this.lastT >= 0 && (t < this.lastT - 1e-3 || t - this.lastT > MAX_GAP)) this.reset();
     if (t < this.nextAt) {
       this.lastT = t;
       return;
@@ -139,8 +146,12 @@ export class ReplayBuffer {
     const scale = Math.min(1, MAX_EDGE / Math.max(src.width, src.height));
     const width = Math.max(2, Math.floor((src.width * scale) / 2) * 2);
     const height = Math.max(2, Math.floor((src.height * scale) / 2) * 2);
-    if (!this.config || this.config.width !== width || this.config.height !== height) {
-      // a new size (window resized, quality changed): reconfigure, which starts the buffer over
+    // One encode size for the buffer's life: the stage's canvas changes by a few pixels as the layout
+    // under it does (measured: 960x818 <-> 960x822 while playing), and every reconfigure throws the
+    // buffer away. So small changes are scaled into the current size; only a different shape (a
+    // rotated phone, split view) gets a new one, which starts the buffer over.
+    const drift = this.config ? Math.abs(width / height / (this.config.width / this.config.height) - 1) : Infinity;
+    if (drift > MAX_ASPECT_DRIFT) {
       if (!this.configuring) this.configuring = this.configure(width, height).finally(() => (this.configuring = null));
       return;
     }
@@ -155,7 +166,7 @@ export class ReplayBuffer {
       return;
     }
     const start = performance.now();
-    this.ctx.drawImage(src, 0, 0, width, height);
+    this.ctx.drawImage(src, 0, 0, this.canvas.width, this.canvas.height);
     const timestamp = Math.round(t * 1e6);
     const frame = new VideoFrame(this.canvas, { timestamp, duration: Math.round(1e6 / FPS) });
     const key = this.sinceKey === 0 || this.sinceKey >= FPS;
