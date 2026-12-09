@@ -221,7 +221,17 @@ def scan_segment(path: Path, live_start_us: int, owners: dict, costumes: dict, o
     return out
 
 
+def is_reset_frame(frame) -> bool:
+    """A tracking-restart frame: when a performer's tracking restarts between songs the recording holds
+    a few seconds without frames, then the body at (0, 1, 0) and at (root x, 1, 0) with an exactly
+    identity rotation and a default pose (撫子祭 17, 竜胆祭 21). No real body rotation is exactly identity."""
+    q = frame[2]
+    return max(abs(q[0]), abs(q[1]), abs(q[2])) < 1e-6 and abs(abs(q[3]) - 1) < 1e-6
+
+
 def write_chunk(path: Path, start: float, end: float, members: dict[int, list], offset: float) -> int:
+    members = {cid: [f for f in frames if not is_reset_frame(f)] for cid, frames in members.items()}
+    members = {cid: frames for cid, frames in members.items() if frames}
     buf = bytearray(b"LLM1")
     buf += struct.pack("<HHff", CHUNK_VERSION, len(members), start, end)
     for cid in sorted(members):

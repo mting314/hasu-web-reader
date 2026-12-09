@@ -68,9 +68,38 @@ export function parseChunk(buf: ArrayBuffer): Chunk {
     const muscles = new Int16Array(buf.slice(o, o + n * MUSCLE_COUNT * 2));
     o += n * MUSCLE_COUNT * 2;
     o = (o + 3) & ~3;
-    out.set(cid, { times, pos, rot, muscles });
+    out.set(cid, dropResetFrames({ times, pos, rot, muscles }));
   }
   return out;
+}
+
+/**
+ * The ALST recordings hold a pair of reset frames whenever a performer's tracking restarts between
+ * songs (a few seconds without frames, then the body at (0, 1, 0) and at (root x, 1, 0), both with an
+ * exactly identity rotation and a default pose): 撫子祭 has 17, 竜胆祭 21. Interpolated, they send the
+ * member gliding to the origin and back. No real body rotation is exactly identity, so those frames go;
+ * the member holds her last real frame until tracking resumes. (scripts/alst_export.py write_chunk
+ * drops them from new exports too.)
+ */
+function dropResetFrames(tr: MemberTrack): MemberTrack {
+  const n = tr.times.length;
+  const reset = (i: number) =>
+    Math.abs(tr.rot[i * 4]) < 1e-6 && Math.abs(tr.rot[i * 4 + 1]) < 1e-6 && Math.abs(tr.rot[i * 4 + 2]) < 1e-6 &&
+    Math.abs(Math.abs(tr.rot[i * 4 + 3]) - 1) < 1e-6;
+  const keep: number[] = [];
+  for (let i = 0; i < n; i++) if (!reset(i)) keep.push(i);
+  if (keep.length === n) return tr;
+  const pick = <T extends Float32Array | Int16Array>(src: T, w: number, make: (len: number) => T): T => {
+    const dst = make(keep.length * w);
+    keep.forEach((i, k) => dst.set(src.subarray(i * w, i * w + w), k * w));
+    return dst;
+  };
+  return {
+    times: pick(tr.times, 1, (l) => new Float32Array(l)),
+    pos: pick(tr.pos, 3, (l) => new Float32Array(l)),
+    rot: pick(tr.rot, 4, (l) => new Float32Array(l)),
+    muscles: pick(tr.muscles, MUSCLE_COUNT, (l) => new Int16Array(l)),
+  };
 }
 
 export interface Sample {

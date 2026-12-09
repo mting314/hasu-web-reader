@@ -75,6 +75,11 @@ WALK_M = 0.8           # minimum net travel of a walk
 WALK_MIN_SPEED = 0.25  # m/s, net travel / duration (drifting doesn't count)
 
 
+def reset_frames(q: np.ndarray) -> np.ndarray:
+    """Tracking-restart frames of the ALST recordings: an exactly identity body rotation (alst_export.py)."""
+    return (np.abs(q[:, :3]).max(1) < 1e-6) & (np.abs(np.abs(q[:, 3]) - 1) < 1e-6)
+
+
 def read_tracks(live: Path, index: dict) -> dict[int, tuple[np.ndarray, np.ndarray, np.ndarray]]:
     """-> {cid: (time[n], pos[n, 3], quat[n, 4])}, Unity space, sorted, duplicates dropped."""
     parts: dict[int, list] = {}
@@ -102,6 +107,7 @@ def read_tracks(live: Path, index: dict) -> dict[int, tuple[np.ndarray, np.ndarr
         order = np.argsort(t, kind="stable")
         t, p, q = t[order], p[order], q[order]
         keep = np.concatenate([[True], np.diff(t) > 1e-4])  # chunks/segments overlap by a frame
+        keep &= ~reset_frames(q)
         out[cid] = (t[keep], p[keep], q[keep])
     return out
 
