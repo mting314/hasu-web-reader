@@ -66,6 +66,10 @@ export interface DmxJson {
   /** Renderers on layer 25 (CoreLayerDefine.IgnoreBeamDecal), which the floor pools don't light. */
   ignoreDecal?: { pids: number[]; paths: string[] };
   timelines: Record<string, string | null>;
+  /** Timelines read from another hall stage (export_live_dmx.py --stand-in-stages): name -> source. */
+  standIns?: Record<string, string>;
+  /** The timeline whose cues segments without their own play (export_live_dmx.py --fallback). */
+  fallback?: string;
 }
 
 /** [fixtureId, property, seconds] */
@@ -827,12 +831,17 @@ export class DmxEngine {
     return s;
   }
 
-  /** The timeline data of segment i: loaded, null (none), or undefined while loading. */
+  /**
+   * The timeline data of segment i: loaded, null (none), or undefined while loading. A segment whose
+   * timeline wasn't exported plays the export's fallback timeline (a house-lights state), if any.
+   */
   private timeline(i: number): DmxTimelineJson | null | undefined {
-    const name = this.segments[i]?.timeline;
+    const own = this.segments[i]?.timeline;
+    if (!own) return null;
+    const fb = this.data.fallback;
+    const name = this.data.timelines[own] ? own : fb && this.data.timelines[fb] ? fb : null;
     if (!name) return null;
-    const path = this.data.timelines[name];
-    if (!path) return null;
+    const path = this.data.timelines[name]!;
     const cached = this.timelines.get(name);
     if (cached === "loading") return undefined;
     if (cached !== undefined) return cached;

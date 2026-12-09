@@ -48,7 +48,9 @@ export interface RendererTrack {
 export interface RenderersJson {
   format: string;
   textures: Record<string, string>;
-  timelines: Record<string, { tracks: RendererTrack[] }>;
+  timelines: Record<string, { tracks: RendererTrack[]; standIn?: string }>;
+  /** The timeline whose venue lighting segments without their own use (export_live_lighting.py --fallback). */
+  fallback?: string;
 }
 
 const VERT = /* glsl */ `
@@ -368,21 +370,36 @@ export class StageLighting {
     return b;
   }
 
-  /** Set the materials for video time t. */
-  update(t: number) {
+  /**
+   * The lighting at video time t: the active segment's timeline and the time into it. A segment whose
+   * timeline isn't in the export (gone from the dump, no stand-in) uses the export's `fallback`
+   * timeline (a house-lights state) for the venue only, when it names one; otherwise the venue keeps
+   * the scene's unlit values, at which the hall's stage floor draws black.
+   */
+  private source(t: number): { timeline: string; local: number; venueOnly: boolean } | null {
     let seg: { start: number; timeline: string } | null = null;
     for (const s of this.segments) if (s.start <= t) seg = s;
-    const tl = seg?.timeline ?? null;
+    if (!seg) return null;
+    if (this.data.timelines[seg.timeline]) return { timeline: seg.timeline, local: t - seg.start, venueOnly: false };
+    const fb = this.data.fallback;
+    return fb && this.data.timelines[fb] ? { timeline: fb, local: t - seg.start, venueOnly: true } : null;
+  }
+
+  /** Set the materials for video time t. */
+  update(t: number) {
+    const src = this.source(t);
+    const tl = src?.timeline ?? null;
     if (tl !== this.current) {
       if (this.current) for (const b of this.bind(this.current)) this.reset(b);
       this.current = tl;
     }
-    if (!tl || !seg) return;
-    const local = t - seg.start;
+    if (!tl || !src) return;
+    const local = src.local;
     const tracks = this.bind(tl);
     for (const b of tracks) this.reset(b);
     for (const b of tracks) this.apply(b, local);
-    if (this.applyAvatar) for (const a of this.avatars(tl)) this.applyAvatarTrack(a.track, a.maxEnd, local);
+    // a fallback's member lighting (who is spotlit in that talk) says nothing about this segment
+    if (this.applyAvatar && !src.venueOnly) for (const a of this.avatars(tl)) this.applyAvatarTrack(a.track, a.maxEnd, local);
   }
 
   private avatars(timeline: string) {

@@ -138,7 +138,7 @@ recordings: the show timelines (`3d_timeline_*`) hold stage and camera clips, no
   every earlier 3D concert has 0 of its timelines and plays with the venue unlit per song. Unlit, the
   hall's stage floor (`RS_LightBake_Ref`, lit only by the `_BaseColor` its timelines set) draws black.
   Timeline ids are `<7-digit program><2-digit stage><variant>` (`0031036 35 1` = talk program 31036 on
-  stage 35) and stages 35/37/38/39 are one hall (same scene paths and fixture ids, bar a few props), so
+  stage 35) and stages 26/35/37/38/39 are one hall (same scene paths and fixture ids, bar a few props), so
   both exporters take `--stand-in-stages 37,39,38`: a missing timeline is read from the same program and
   variant made for another hall stage (`standIn` in renderers.json, `standIns` in dmx.json). 撫子祭 gets
   10 of its 17 that way (the talk/transition ones, the Overture from BGP, 37.5℃のファンタジー and BLAST!!
@@ -146,7 +146,11 @@ recordings: the show timelines (`3d_timeline_*`) hold stage and camera clips, no
   stage. Stand-ins are approximate: about 3% of the cue entries land on fixtures stage 35 lacks (23% for
   stage 38's Overture, hence 39 first; the DMX exporter prints the share), renderer tracks for the source
   stage's own props are dead and stage 35's own props get none, and a talk is matched by variant number,
-  not length. A Day in Summer Light (beach, 36) has no stand-in. Setlist
+  not length. AUTUMN LINKED CARNIVAL 第2部 (stage 26; 14% of its cue entries miss) gets its three MCs.
+  A Day in Summer Light (beach, 36) has no stand-in. Segments still without data use `--fallback
+  3d_timeline_0031049371` (both exporters): the hall's pre-show house lights, venue only (the members keep
+  their default lighting), named as `fallback` in renderers.json / dmx.json; the stage floor's look comes
+  mostly from the DMX washes' floor pools, so a lighting-only fallback leaves it black. Setlist
   labels: from the timelines (`live_setlist.py`) where they exist, else from the archive details'
   `chapters` (song timelines are the `0050…`, `0031098…` (Overture) and `2031…` ids, a few seconds
   after each chapter starts).
@@ -659,6 +663,10 @@ the formats are in `scripts/mrs_export.py`'s docstring. In short:
   order, plus the `subbone_gate4` rotation helpers) and the hips position rather than muscles.
   `scripts/mrs_smd.py` inverts them through each costume's Avatar, so run the exporter with
   `--avatars <costume dir>` after exporting those costumes; its docstring has the layout and checks.
+  Some 2023 rigs differ from the final dump's: 第1部's Tsuzuri (`3d_costume_3011102205`) records her
+  shoulders and upper legs (the float-quaternion bones) about 180° from the rest pose, a half-turn about
+  (1, 0, ∓1) (bone X and Z swapped), so she did the splits. `Converter._float_frames` applies the
+  half-turn on the left when a float bone's median offset from rest is over 120°.
   Their lip-sync and expressions are CommandPackets (object[6] / object[4], first value the
   communicator's object id << 16 as a u32); the expression one is `ReceiveExpression` without IsSwitchControl.
 - **Expression ids are `expressionData` slot indices** (`ExpressionSettings.GetExpressionKey` indexes

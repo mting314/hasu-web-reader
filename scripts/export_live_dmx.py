@@ -17,7 +17,8 @@ Writes, under <live dir>:
   dmx.json                 {"format": "live-dmx/1", "stage", "forms", "fixtures", "textures",
                             "ignoreDecal": {"pids", "paths"} (layer-25 renderers the pools skip),
                             "timelines": {name: "dmx/<name>.json" | null},
-                            "standIns": {name: source timeline} (--stand-in-stages, when used)}
+                            "standIns": {name: source timeline} (--stand-in-stages, when used),
+                            "fallback": timeline whose cues segments without their own play (--fallback)}
   dmx/<timeline>.json      {"tracks": [{"name", "start", "end", "clips": [...], "cues": [...]}]}
   dmx/<texture>.png        gobo and beam textures, the Densyoku shader's noise texture
 
@@ -455,6 +456,9 @@ def main():
     ap.add_argument("--forms", type=Path, help="client APK or its data.unity3d with XmlExportedFormData "
                     "(default: the first .inspect-tmp/llll-alfa/dl/*.apk)")
     ap.add_argument("--stand-in-stages", type=stand_in_stages, default=[], metavar="NN,NN", help=STAND_IN_HELP)
+    ap.add_argument("--fallback", metavar="TIMELINE",
+                    help="timeline whose cues the viewer plays in segments without their own, e.g. the hall's "
+                         "pre-show house lights 3d_timeline_0031049371 (stand-in stages apply to it too)")
     a = ap.parse_args()
     main_dir = find_main(Path(__file__).resolve().parent)
     index = UA.BundleIndex(main_dir / ".inspect-tmp" / "ios_index.jsonl")
@@ -488,7 +492,10 @@ def main():
 
     timelines, stand_ins = {}, {}
     fixture_ids = {f["id"] for f in fixtures}
-    for tl in sorted({t["timeline"] for t in live["timelines"]}):
+    wanted = sorted({t["timeline"] for t in live["timelines"]})
+    if a.fallback and a.fallback not in wanted:
+        wanted.append(a.fallback)
+    for tl in wanted:
         src = stand_in(index, tl, a.stand_in_stages)
         if src is None:
             print(f"  {tl}: not in the bundle index, skipped")
@@ -519,6 +526,10 @@ def main():
            "ignoreDecal": sf.ignore_decal(), "timelines": timelines}
     if stand_ins:
         out["standIns"] = stand_ins
+    if a.fallback:
+        if not timelines.get(a.fallback):
+            raise SystemExit(f"--fallback {a.fallback}: no fixture sequences exported for it")
+        out["fallback"] = a.fallback
     path = a.live_dir / "dmx.json"
     path.write_text(json.dumps(out, separators=(",", ":"), ensure_ascii=False))
     print(f"wrote {path} ({path.stat().st_size / 1e3:.0f} kB), {len(textures)} textures")
