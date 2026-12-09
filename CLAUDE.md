@@ -629,14 +629,22 @@ Unity's own humanoid look-at, ported in `src/engine/storyLookAt.ts`:
   i.e. the same muscle space our `HumanoidBaker` solves. Sub-bones are written straight to the
   `SubBoneReference.moveSubBones` / `rotateSubBones` transforms.
 - **Tracking-restart frames.** When a performer's tracking restarts between songs, the stream has a few
-  seconds without frames, then (usually two) frames with an exactly identity body rotation and a default
-  pose, at (0, 1, 0) and at (root x, 1, 0) (撫子祭: 17 frames over 8 restarts, 竜胆祭 21); the helper-bone
-  data has them too (92% identity rotations). Interpolated they made members glide to the origin and
-  back. The viewer drops them (`motion.ts` `dropResetFrames`, `subbones.ts` `dropResetSubFrames`), as do
-  `alst_export.py` (`drop_reset_frames`, used by both exporters before writing and counting) and
-  `live_moves.py`; and it never blends across a gap over 0.5 s (`MAX_BLEND_GAP`: the earlier frame holds).
-  The game lerps between buffered packets (`MotionReceiver.Update` -> `GetLerpData`); whether it caps the
-  gap wasn't determined, so the hold is the viewer's choice.
+  seconds without frames, then (usually two) frames with an identity body rotation and a default pose,
+  at (0, 1, 0) and at (root x, 1, 0) (撫子祭: 17 frames over 8 restarts, 竜胆祭 21); the helper-bone
+  data has them too (92% identity rotations). ALST stores the rotation exactly, MRS up to 3e-6 off
+  (103期10-12月度: 38 frames), so the test allows 1e-4. Interpolated they made members glide to the
+  origin and back. The viewer drops them (`motion.ts` `dropResetFrames`, `subbones.ts`
+  `dropResetSubFrames`), as do `alst_export.py` (`drop_reset_frames`, used by both exporters before
+  writing and counting) and `live_moves.py`.
+- **Gaps and teleports aren't blended.** The viewer holds the earlier frame and snaps to the next across a
+  gap over 0.5 s (`MAX_BLEND_GAP`) or a root step faster than 8 m/s (`MAX_BLEND_SPEED`; `live_moves.py`
+  cuts there too, `TELEPORT_SPEED`). Teleports: while tracking is paused the stream repeats the last
+  packet bit for bit (竜胆祭: Kosuzu from 1413 s to 2036.4 s, then 6.1 m away on the next frame; 315 such
+  freezes over 0.5 s in the 20 Fes×LIVEs), members land on a parked pose (fes-20241028-2 at 2073 s), and
+  tracking glitches for a few seconds (撫子祭 5298–5309 s, 竜胆祭's last 7 s). Real dancing peaks around
+  4 m/s (the clean lives' 99.99th percentile is 3–4). The game interpolates with no cap on gap or
+  distance (`MotionReceiver.Update` → `TimeSortedCollection.Search`, 0x6A321B8: past/future and their
+  rate; `GetLerpData`, 0x453941C: lerp/slerp), so the broadcast zipped too; the snap is the viewer's choice.
 - **Stage placement is in the stream, not the video.** The packet's body position is
   `HumanPose.bodyPosition`: relative to the avatar root and divided by the avatar's
   `humanScale` (not world metres; raw x is about -100/scale). Each `3d_costume_*` spawn carries

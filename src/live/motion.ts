@@ -96,18 +96,23 @@ export function parseChunk(buf: ArrayBuffer): Chunk {
 }
 
 /**
- * Tracking-restart frames of the ALST recordings: when a performer's tracking restarts between songs
- * the stream has a few seconds without frames, then frames with an exactly identity body rotation and
- * a default pose, at (0, 1, 0) and at (root x, 1, 0), usually two per restart (撫子祭: 17 frames over 8
- * restarts, 竜胆祭 21). No real body rotation is exactly identity, so they go; with MAX_BLEND_GAP the
- * member then holds her last real frame until tracking resumes. (Exporters: alst_export.py
- * is_reset_frame; helper bones: subbones.ts.)
+ * Tracking-restart frames of the recordings: when a performer's tracking restarts between songs the
+ * stream has a few seconds without frames, then frames with an identity body rotation and a default
+ * pose, at (0, 1, 0) and at (root x, 1, 0), usually two per restart (撫子祭: 17 frames over 8
+ * restarts, 竜胆祭 21). ALST stores the rotation exactly; MRS packing leaves it up to 3e-6 off (103期
+ * 10-12月度: 38 frames, members zipping 100 m to the origin and back), hence RESET_TOLERANCE. No real
+ * body rotation is that close to identity, so they go; with MAX_BLEND_GAP the member then holds her
+ * last real frame until tracking resumes. (Exporters: alst_export.py is_reset_frame; helper bones:
+ * subbones.ts.)
  */
+const RESET_TOLERANCE = 1e-4;
+
 function dropResetFrames(tr: MemberTrack): MemberTrack {
   const n = tr.times.length;
+  const e = RESET_TOLERANCE;
   const reset = (i: number) =>
-    Math.abs(tr.rot[i * 4]) < 1e-6 && Math.abs(tr.rot[i * 4 + 1]) < 1e-6 && Math.abs(tr.rot[i * 4 + 2]) < 1e-6 &&
-    Math.abs(Math.abs(tr.rot[i * 4 + 3]) - 1) < 1e-6;
+    Math.abs(tr.rot[i * 4]) < e && Math.abs(tr.rot[i * 4 + 1]) < e && Math.abs(tr.rot[i * 4 + 2]) < e &&
+    Math.abs(Math.abs(tr.rot[i * 4 + 3]) - 1) < e;
   const keep: number[] = [];
   for (let i = 0; i < n; i++) if (!reset(i)) keep.push(i);
   if (keep.length === n) return tr;
@@ -130,18 +135,28 @@ export interface Sample {
   muscles: Float32Array;
 }
 
-/** Interpolated state of one member at time t (seconds), or null outside the track. */
 /**
  * Longest gap between frames that is blended across. Past it the earlier frame holds until the next
  * arrives: a gap is lost tracking (a performer's tracking restarting between songs, a segment missing
  * from an MRS archive), and gliding through it moves members across the stage on their own. The game
- * lerps between buffered packets (MotionReceiver.Update -> GetLerpData); whether it caps the gap isn't
- * known, so this is the viewer's choice.
+ * lerps between buffered packets with no cap on the gap or the distance (MotionReceiver.Update ->
+ * TimeSortedCollection.Search -> GetLerpData), so this and MAX_BLEND_SPEED are the viewer's choice.
  */
 export const MAX_BLEND_GAP = 0.5;
 
+/**
+ * Fastest root movement (packet units, about metres, per second) that is blended. A faster step is a
+ * teleport, held and then snapped like a gap: when tracking pauses the stream keeps repeating the last
+ * packet (竜胆祭: Kosuzu frozen from 1413 s to 2036.4 s, then 6.1 m away on the next frame), lands a
+ * member on a parked pose (fes-20241028-2 at 2073 s: everyone 5-9 m in one frame) or glitches for a few
+ * seconds. Real dancing peaks around 4 m/s (99.99th percentile of the clean lives: 3-4); every step
+ * over 8 in the 20 Fes×LIVEs is one of these.
+ */
+export const MAX_BLEND_SPEED = 8;
+
 /** The frames around t and the blend between them, or null if t is outside the track (±0.2 s). */
-function bracket(times: Float32Array, t: number): [number, number, number] | null {
+function bracket(tr: MemberTrack, t: number): [number, number, number] | null {
+  const { times, pos } = tr;
   const n = times.length;
   if (n === 0 || t < times[0] - 0.2 || t > times[n - 1] + 0.2) return null;
   let lo = 0;
@@ -153,12 +168,19 @@ function bracket(times: Float32Array, t: number): [number, number, number] | nul
   }
   const t0 = times[lo];
   const t1 = times[hi];
-  return [lo, hi, hi === lo || t1 <= t0 || t1 - t0 > MAX_BLEND_GAP ? 0 : Math.min(1, Math.max(0, (t - t0) / (t1 - t0)))];
+  if (hi === lo || t1 <= t0) return [lo, hi, 0];
+  const dx = pos[hi * 3] - pos[lo * 3];
+  const dy = pos[hi * 3 + 1] - pos[lo * 3 + 1];
+  const dz = pos[hi * 3 + 2] - pos[lo * 3 + 2];
+  const reach = MAX_BLEND_SPEED * (t1 - t0);
+  // a gap or a teleport: hold the earlier frame, snap to the later one when it arrives
+  if (t1 - t0 > MAX_BLEND_GAP || dx * dx + dy * dy + dz * dz > reach * reach) return [lo, hi, t < t1 ? 0 : 1];
+  return [lo, hi, Math.min(1, Math.max(0, (t - t0) / (t1 - t0)))];
 }
 
 /** Root position only (no rotation or muscles), into out. */
 export function samplePosition(tr: MemberTrack, t: number, out: Vec3): boolean {
-  const b = bracket(tr.times, t);
+  const b = bracket(tr, t);
   if (!b) return false;
   const [lo, hi, k] = b;
   for (let c = 0; c < 3; c++) out[c] = tr.pos[lo * 3 + c] + (tr.pos[hi * 3 + c] - tr.pos[lo * 3 + c]) * k;
@@ -166,7 +188,7 @@ export function samplePosition(tr: MemberTrack, t: number, out: Vec3): boolean {
 }
 
 export function sampleTrack(tr: MemberTrack, t: number, out?: Float32Array): Sample | null {
-  const br = bracket(tr.times, t);
+  const br = bracket(tr, t);
   if (!br) return null;
   const [lo, hi, k] = br;
   const p = (i: number, c: number) => tr.pos[i * 3 + c];

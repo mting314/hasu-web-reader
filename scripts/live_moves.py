@@ -8,8 +8,10 @@ Reads <live dir>/index.json and motion/chunk_NNNN.bin (alst_export.py) and write
   turn  a sustained facing change of TURN_DEG..SPIN_DEG: the heading holds before and after
   walk  the root travels >= WALK_M (net) in one go
 
-Method. Per member, the track is cut into pieces at data gaps and wherever she leaves the stage
-(VisibleCommunicator), and each piece is resampled to a uniform 15 fps grid.
+Method. Per member, the track is cut into pieces at data gaps, at teleports (the root moving
+faster than TELEPORT_SPEED between two frames: lost tracking, as the viewer's MAX_BLEND_SPEED) and
+wherever she leaves the stage (VisibleCommunicator), and each piece is resampled to a uniform 15 fps
+grid.
 - Heading = the body's forward axis projected on the floor, unwrapped, Gaussian-smoothed
   (YAW_SIGMA). It is cut into one-way runs with a zigzag filter (a run ends once the heading
   goes back by more than REVERSAL_DEG), and runs are split again at pauses (|rate| below
@@ -60,6 +62,7 @@ from alst_export import is_reset_frame  # noqa: E402
 
 FPS = 15.0
 GAP_S = 0.5            # a hole in the data longer than this cuts the track
+TELEPORT_SPEED = 8.0   # m/s between two frames: a jump in the data (motion.ts MAX_BLEND_SPEED), cuts too
 YAW_SIGMA = 0.07       # s, heading smoothing (about one frame)
 POS_SIGMA = 0.2        # s, position smoothing (hip sway of a step is ~2 Hz)
 REVERSAL_DEG = 35.0    # a one-way run ends once the heading goes back this far
@@ -331,7 +334,9 @@ def main() -> None:
                 continue
             t, p, q = t_all[sel], p_all[sel], q_all[sel]
             # contiguous pieces, resampled to a uniform grid (slerp is overkill at 15 fps: lerp + renormalise)
-            cuts = np.where(np.diff(t) > GAP_S)[0]
+            dt = np.diff(t)
+            step = np.linalg.norm(np.diff(p, axis=0), axis=1)
+            cuts = np.where((dt > GAP_S) | (step > TELEPORT_SPEED * dt))[0]
             for k0, k1 in zip(np.r_[0, cuts + 1], np.r_[cuts, len(t) - 1]):
                 if t[k1] - t[k0] < 2.0:
                     continue

@@ -458,12 +458,14 @@ def scan_segment(path: Path, live_start_us: int, owners: dict, costumes: dict, o
 
 def is_reset_frame(frame) -> bool:
     """A tracking-restart frame: when a performer's tracking restarts between songs the recording holds
-    a few seconds without frames, then the body at (0, 1, 0) and at (root x, 1, 0) with an exactly
-    identity rotation and a default pose, usually two per restart (撫子祭: 17 frames over 8 restarts,
-    竜胆祭 21). No real body rotation is exactly identity. Also dropped from the sub-bone chunks (the
-    same frames), so callers filter the {cid: frames} they write and count with drop_reset_frames."""
+    a few seconds without frames, then the body at (0, 1, 0) and at (root x, 1, 0) with an identity
+    rotation and a default pose, usually two per restart (撫子祭: 17 frames over 8 restarts, 竜胆祭 21).
+    ALST stores the rotation exactly; MRS packing leaves it up to 3e-6 off (103期10-12月度: 38 frames),
+    so the tolerance is 1e-4. No real body rotation is that close to identity. Also dropped from the
+    sub-bone chunks (the same frames), so callers filter the {cid: frames} they write and count with
+    drop_reset_frames."""
     q = frame[2]
-    return max(abs(q[0]), abs(q[1]), abs(q[2])) < 1e-6 and abs(abs(q[3]) - 1) < 1e-6
+    return max(abs(q[0]), abs(q[1]), abs(q[2])) < 1e-4 and abs(abs(q[3]) - 1) < 1e-4
 
 
 def drop_reset_frames(members: dict[int, list]) -> dict[int, list]:
