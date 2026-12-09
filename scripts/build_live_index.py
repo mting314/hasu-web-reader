@@ -141,15 +141,26 @@ def recording_kind(external_link: str | None) -> str | None:
     return m[1] if m else None
 
 
+def gcloud_ls(url: str) -> list[str] | None:
+    """`gcloud storage ls <url>`; None when gcloud is missing or the listing fails (gcloud also exits
+    non-zero when a wildcard matches nothing, so callers check the parent folder first)."""
+    try:
+        r = subprocess.run(["gcloud", "storage", "ls", url], capture_output=True, text=True)
+    except OSError:
+        return None
+    return r.stdout.split() if r.returncode == 0 else None
+
+
 def bucket_videos() -> set[str] | None:
     """archive/hls/<key>/ folders in the bucket that hold a video rendition (a mux-v-*.m3u8 variant
     playlist, so a half-uploaded folder with only the audio or index doesn't count). Every Fes×LIVE
     folder is flat like this (the nested <uuid>/<timestamp>/ layout is only used by other streams).
     None when the bucket can't be listed."""
-    r = subprocess.run(["gcloud", "storage", "ls", f"{BUCKET}/archive/hls/*/mux-v-*.m3u8"], capture_output=True, text=True)
-    if r.returncode != 0:
+    if gcloud_ls(f"{BUCKET}/archive/hls/") is None:
         return None
-    return {m[1] for u in r.stdout.split() if (m := re.search(r"/archive/hls/([^/]+)/", u))}
+    # the folder lists, so a failed wildcard means no video renditions at all, not "unknown"
+    urls = gcloud_ls(f"{BUCKET}/archive/hls/*/mux-v-*.m3u8") or []
+    return {m[1] for u in urls if (m := re.search(r"/archive/hls/([^/]+)/", u))}
 
 
 def previous_videos() -> dict[str, bool]:
@@ -170,8 +181,7 @@ def video_key(video_url: str | None) -> str | None:
 def bucket_thumbnails() -> set[str]:
     """File names already uploaded to live/thumbnails/ (the local folder is git-ignored, so a fresh
     worktree has none; without this a re-run would write every thumbnail as null)."""
-    r = subprocess.run(["gcloud", "storage", "ls", f"{BUCKET}/{THUMB_REL}/"], capture_output=True, text=True)
-    return {u.rsplit("/", 1)[-1] for u in r.stdout.split()} if r.returncode == 0 else set()
+    return {u.rsplit("/", 1)[-1] for u in gcloud_ls(f"{BUCKET}/{THUMB_REL}/") or []}
 
 
 def viewer_summary(live_id: str, ix: dict) -> dict:

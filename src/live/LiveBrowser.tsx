@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
-import { Activity, ArrowDownWideNarrow, ArrowUpNarrowWide, Clock, Film, Filter, Lock, Play, X } from "lucide-react";
+import { Activity, ArrowDownWideNarrow, ArrowUpNarrowWide, CircleHelp, Clock, Film, Filter, Lock, Play, X } from "lucide-react";
 import { assetUrl, dataUrl } from "../remoteAssets";
 import { MEMBER_COLORS } from "./memberColors";
 
@@ -91,12 +91,14 @@ const STRINGS = {
     viewerSection: "3Dビューア",
     viewerOnly: "3Dビューア対応のみ",
     stage: (venue: string) => `ステージ: ${venue}`,
-    badge: { viewer: "3D", motion: "モーションのみ", video: "映像のみ", none: "視聴不可", unknown: "未対応" },
+    badge: { viewer: "3D", motion: "モーションあり", video: "映像のみ", none: "視聴不可", unknown: "状況不明" },
     tipViewer: (songs: number, members: number) => `3Dビューア対応（${songs}曲・${members}人）`,
-    tipMotion: (kind: string) => `3Dビューア未対応（${kind}のモーション記録あり）`,
+    tipMotion: (kind: string, video?: boolean) =>
+      `3Dビューア未対応（${kind}のモーション記録あり${video ? "・映像あり" : ""}）`,
     tipVideo: "映像のみ（モーション記録なし）",
     tipNone: "視聴不可（モーション記録・映像なし）",
     tipUnknown: "3Dビューア未対応（モーション記録なし・映像の有無は不明）",
+    dialog: "Fes×LIVE アーカイブ",
     switchLang: "EN",
     switchLangTip: "Switch to English",
     memberName: (_id: number, label: string) => label,
@@ -129,12 +131,14 @@ const STRINGS = {
     viewerSection: "3D viewer",
     viewerOnly: "Only lives in the 3D viewer",
     stage: (venue: string) => `Stage: ${venue}`,
-    badge: { viewer: "3D", motion: "Motion only", video: "Video only", none: "Not available", unknown: "Not in viewer" },
+    badge: { viewer: "3D", motion: "Motion", video: "Video only", none: "Not available", unknown: "Status unknown" },
     tipViewer: (songs: number, members: number) => `${songs} songs · ${members} members in the 3D viewer`,
-    tipMotion: (kind: string) => `Not in the viewer yet (there's an ${kind} motion recording to export)`,
+    tipMotion: (kind: string, video?: boolean) =>
+      `Not in the viewer yet (there's an ${kind} motion recording to export${video ? "; the stream video survives too" : ""})`,
     tipVideo: "Video only: the stream video survives, but no motion recording",
     tipNone: "Not available: no motion recording or video",
     tipUnknown: "Not in the viewer (no motion recording; whether the video survives isn't known)",
+    dialog: "Fes×LIVE archive",
     switchLang: "日本語",
     switchLangTip: "日本語に切り替え",
     memberName: (id: number, label: string) => MEMBER_NAMES_EN[id] ?? label,
@@ -294,7 +298,7 @@ const STATUS_BADGE: Record<LiveStatus, { className: string; Icon: typeof Play }>
   motion: { className: "bg-sky-500/85 text-black", Icon: Activity },
   video: { className: "bg-black/70 text-slate-200", Icon: Film },
   none: { className: "bg-black/70 text-slate-400", Icon: Lock },
-  unknown: { className: "bg-black/70 text-slate-400", Icon: Lock },
+  unknown: { className: "bg-black/70 text-slate-300 ring-1 ring-inset ring-slate-500/70", Icon: CircleHelp },
 };
 
 function StatusBadge({ status, t }: { status: LiveStatus; t: Strings }) {
@@ -314,7 +318,7 @@ function statusTip(live: LiveIndexEntry, status: LiveStatus, t: Strings): string
     case "viewer":
       return t.tipViewer(live.viewer!.songs, live.viewer!.members);
     case "motion":
-      return t.tipMotion(live.recording === "alst" ? "ALST" : "MRS");
+      return t.tipMotion(live.recording === "alst" ? "ALST" : "MRS", live.video);
     case "video":
       return t.tipVideo;
     case "none":
@@ -517,7 +521,13 @@ export default function LiveBrowser({ open, currentLiveId, onClose }: LiveBrowse
     setLang(next);
   }, [lang]);
 
-  useEffect(() => localStorage.setItem(STORAGE_KEY, JSON.stringify(stored)), [stored]);
+  useEffect(() => {
+    try {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(stored));
+    } catch {
+      // storage blocked or full: the filter and sort just last for this page
+    }
+  }, [stored]);
 
   useEffect(() => {
     if (!open || index) return;
@@ -611,7 +621,7 @@ export default function LiveBrowser({ open, currentLiveId, onClose }: LiveBrowse
         tabIndex={-1}
         role="dialog"
         aria-modal="true"
-        aria-label="Fes×LIVE archive"
+        aria-label={t.dialog}
         lang={lang}
         onClick={(e) => e.stopPropagation()}
         className={`relative flex h-full w-full max-w-3xl flex-col bg-[#0b0e14] outline-none ${standalone ? "" : "border-x border-slate-800 shadow-2xl"}`}
