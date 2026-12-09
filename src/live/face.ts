@@ -33,15 +33,18 @@ const LIP_PARAM: Record<string, number> = { lip_a: 0, lip_i: 1, lip_u: 2, lip_e:
 const REST_MOUTH: Mouth = [0, 0, 0, 0, 0, 1];
 
 /**
- * Expression slots that were in use before mid-2024 and are disabled (空欄, key expression_wink-r) in
- * the 5.1.0 ExpressionSettings. The recordings send the slot index (ExpressionSettings.GetExpressionKey
- * indexes expressionData directly), so the old lives still use them: Tsuzuri holds slot 3 for 20-30
- * minutes per live from 2023-11 to 2024-07. Her controller keeps one clip no enabled slot uses,
- * expression_laugh (笑顔, which every other member has and she otherwise lacks), and its open eyes and
- * smiling brows match her face in the archive video. Kaho's slot 6, Sayaka's 11 and Ginko's 11 have no
- * single leftover clip to point at, so they fall back to the normal face.
+ * Expression slots that were in use before mid-2024 and are disabled (空欄) in the 5.1.0
+ * ExpressionSettings, keeping a placeholder key (Tsuzuri 3 expression_wink-r, Kaho 6 expression_panic,
+ * which her slot 5 already is, Sayaka 11 expression_normal-close, Ginko 11 expression_smile). The
+ * recordings send the slot index (ExpressionSettings.GetExpressionKey indexes expressionData
+ * directly), and a disabled slot can't be picked, so any recording that sends one predates its
+ * retirement: Tsuzuri holds slot 3 for 20-30 minutes per live from 2023-11 to 2024-07. Her controller
+ * keeps one clip no enabled slot uses, expression_laugh (笑顔, which every other member has and she
+ * otherwise lacks), and its open eyes and smiling brows match her face in the archive video. Kaho,
+ * Sayaka and Ginko have no single leftover clip to point at, so their slots fall back to the normal face.
  */
 const RETIRED_SLOTS: Record<string, Record<number, string>> = { tsuzuri: { 3: "expression_laugh" } };
+const NORMAL_SLOT = { key: "expression_normal", blink: true };
 
 interface LipTrack {
   times: Float32Array;
@@ -161,6 +164,7 @@ export class FaceRig {
   private targets = new Map<string, [THREE.Mesh, number][]>();
   private mouthShapes = new Set<string>();
   private touched: [THREE.Mesh, number][] = [];
+  private slots: { key: string; blink: boolean }[];
 
   constructor(readonly face: FaceJson, model: THREE.Object3D) {
     model.traverse((o) => {
@@ -175,25 +179,24 @@ export class FaceRig {
     const used = new Set<string>(this.mouthShapes);
     for (const f of Object.values(face.face)) for (const p of [f.open, f.blink ?? {}]) for (const s of Object.keys(p)) used.add(s);
     for (const s of used) for (const tm of this.targets.get(s) ?? []) this.touched.push(tm);
+    // ExpressionSettings.GetExpressionKey / GetAbleBlink per slot, except that a disabled slot or one
+    // whose clip is missing draws another face (RETIRED_SLOTS, else normal) and blinks like that face
+    const blinkOf = (key: string) => face.expressions.find((x) => x.enable && x.key === key)?.ableBlink ?? true;
+    this.slots = [];
+    for (const e of face.expressions) {
+      let key = e.enable ? e.key : (RETIRED_SLOTS[face.character]?.[e.index] ?? "expression_normal");
+      if (!face.face[key]) key = "expression_normal";
+      this.slots[e.index] = { key, blink: e.enable && key === e.key ? e.ableBlink : blinkOf(key) };
+    }
   }
 
   get hasMorphs(): boolean {
     return this.targets.size > 0;
   }
 
-  private keyFor(index: number): string {
-    const e = this.face.expressions[index];
-    const key = e && e.enable ? e.key : (RETIRED_SLOTS[this.face.character]?.[index] ?? "expression_normal");
-    return this.face.face[key] ? key : "expression_normal";
-  }
-
-  /** ExpressionSettings.GetAbleBlink, except that a disabled slot blinks like the face drawn in its place. */
-  private ableBlink(index: number): boolean {
-    const e = this.face.expressions[index];
-    if (!e) return true;
-    if (e.enable) return e.ableBlink;
-    const key = this.keyFor(index);
-    return this.face.expressions.find((x) => x.enable && x.key === key)?.ableBlink ?? true;
+  /** The face clip drawn for an expression slot, and whether it blinks. */
+  private slot(index: number): { key: string; blink: boolean } {
+    return this.slots[index] ?? NORMAL_SLOT;
   }
 
   /** The resting face (normal expression, mouth at rest, eyes open), for faces the viewer stops animating. */
@@ -204,9 +207,9 @@ export class FaceRig {
   apply(expr: { next: number; last: number; w: number }, mouth: Mouth, blink: number) {
     const params = new Map<string, number>();
     const add = (k: string, w: number) => params.set(k, (params.get(k) ?? 0) + w);
-    add(this.keyFor(expr.next), expr.w);
-    if (expr.w < 1) add(this.keyFor(expr.last), 1 - expr.w);
-    const b = this.ableBlink(expr.w >= 0.5 ? expr.next : expr.last) ? blink : 0;
+    add(this.slot(expr.next).key, expr.w);
+    if (expr.w < 1) add(this.slot(expr.last).key, 1 - expr.w);
+    const b = this.slot(expr.w >= 0.5 ? expr.next : expr.last).blink ? blink : 0;
 
     const faceAcc = new Map<string, number>();
     const mouthAcc = new Map<string, number>();

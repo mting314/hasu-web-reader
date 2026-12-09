@@ -384,7 +384,7 @@ def main() -> None:
             elif pt == COMMAND and b"CommandPacket" in body:
                 tail = body[body.find(b"CommandPacket") + 13:]
                 if tail.startswith(LIP_COMMAND):
-                    # 2023 lip-sync: object[6] {i32 LipCommunicator object id << 16, byte A, I, U, E, O}
+                    # 2023 lip-sync: object[6] {u32 LipCommunicator object id << 16, byte A, I, U, E, O}
                     o = len(LIP_COMMAND)
                     uid = struct.unpack_from("<I", tail, o)[0] >> 16
                     mouth = [tail[o + 5 + 2 * k] for k in range(5)]
@@ -393,7 +393,8 @@ def main() -> None:
                     if cid and prefab == "LipCommunicator" and t >= -1.0:
                         faces["lip"].setdefault(cid, {})[t] = [x / 100 for x in mouth] + [0.0]
                     continue
-                if tail.startswith(EXPR_COMMAND) and tail[20:21] == tail[25:26] == b"\x85" and tail[30:31] == b"\x8b":
+                if tail.startswith(EXPR_COMMAND) and len(tail) >= 35 and tail[20:21] == tail[25:26] == b"\x85" \
+                        and tail[30:31] == b"\x8b":
                     # 2023 expression: object[4] {u32 ExpressionCommunicator object id << 16, i32 NextId,
                     # i32 LastId, f32 Weight 0-100}; no IsSwitchControl (the viewer doesn't use it)
                     uid = struct.unpack_from("<I", tail, 16)[0] >> 16
@@ -464,7 +465,9 @@ def main() -> None:
     for cid, (_, vis) in pre_video.items():
         visibility.setdefault(cid, set()).add((0.0, vis))
     for cid, (_, e) in pre_expr.items():
-        faces["expr"].setdefault(cid, {}).setdefault(0.0, e)
+        events = faces["expr"].setdefault(cid, {})
+        if not any(t <= 0 for t in events):  # one kept from the last second before the video is newer
+            events[0.0] = e
     # setlist: each (timeline, start) once, in time order (retransmitted commands repeat)
     timelines = [dict(start=s, timeline=tl) for s, tl in sorted({(t["start"], t["timeline"]) for t in timelines})]
     (a.out_dir / "motion").mkdir(parents=True, exist_ok=True)
