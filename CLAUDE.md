@@ -621,6 +621,15 @@ the formats are in `scripts/mrs_export.py`'s docstring. In short:
   runs 0.7–0.8 s behind it (drifting) in 蓮華祭. `scripts/mrs_audio_sync.py` measures it by
   cross-correlating the recording's MusicBroadcaster audio with the video's audio every 600 s and
   prints `--sync` for the exporter.
+- **2023 recordings (103期 10月度 to 1月度) use another motion packet**: `SyncMotionData(byte[668])` on
+  each costume object, carrying Transform local rotations (packed quaternions in Unity's humanoid bone
+  order, plus the `subbone_gate4` rotation helpers) and the hips position rather than muscles.
+  `scripts/mrs_smd.py` inverts them through each costume's Avatar, so run the exporter with
+  `--avatars <costume dir>` after exporting those costumes; its docstring has the layout and checks.
+  Their lip-sync is a CommandPacket; no expressions were recorded.
+- Some archive videos start minutes into the recording (about 9 min for the 2023 lives); the exporter
+  drops what was recorded before the video, and `mrs_audio_sync.py` searches ±15 min when needed.
+  Segments missing from the mirror become index.json `gaps`, drawn red on the timeline.
 - These lives have no timeline bundles: `--details <archive details JSON>` labels the setlist from
   the chapters (a song timeline starts a few seconds after its chapter) and sets `stage` from
   `live_location_id`. No lighting.
