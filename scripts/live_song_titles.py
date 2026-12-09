@@ -37,7 +37,7 @@ def norm_ja(s: str) -> str:
 
 def norm_romaji(s: str) -> str:
     """Romanized key, as the timeline stems spell titles: ℃ → c, letters and digits only."""
-    return re.sub(r"[^a-z0-9]", "", unicodedata.normalize("NFKC", s).replace("°C", "c").replace("℃", "c").lower())
+    return re.sub(r"[^a-z0-9]", "", unicodedata.normalize("NFKC", s).replace("°C", "c").lower())  # NFKC: ℃ → °C
 
 
 def ordinal(n: int) -> str:
@@ -47,13 +47,15 @@ def ordinal(n: int) -> str:
 def english_version(v: str) -> str:
     """`104期NEW` → `104th NEW Ver.`, `105期` → `105th Ver.`, `SAKURA` → `SAKURA Ver.`."""
     v = re.sub(r"(\d+)期", lambda m: f"{ordinal(int(m.group(1)))} ", v)
-    return f"{re.sub(r'\s+', ' ', v).strip()} Ver."
+    v = re.sub(r"\s+", " ", v).strip()
+    return f"{v} Ver."
 
 
 def main() -> None:
     if len(sys.argv) < 3:
         sys.exit(__doc__)
     songs = [s for s in json.loads(Path(sys.argv[1]).read_text()) if HASUNOSORA in (s.get("seriesIds") or [])]
+    songs.sort(key=lambda s: s.get("releasedOn") or "")  # two songs with the same key: the latest wins
     by_ja = {norm_ja(s["name"]): s for s in songs}
     by_romaji = {norm_romaji(s.get("englishName") or ""): s for s in songs if s.get("englishName")}
 
@@ -61,20 +63,26 @@ def main() -> None:
         if re.fullmatch(r"[a-z0-9_]+_\d{4}", label):  # a timeline stem
             key = norm_romaji(re.sub(r"_\d{4}$", "", label))
             s = by_romaji.get(key)
-            # a stem that shortens the title (`blast` for BLAST!!, `sangenshoku` for Ima, Kako, Mirai no
-            # Sangenshoku), if only one song fits
-            for fits in (str.startswith, str.endswith):
-                hits = [v for k, v in by_romaji.items() if key and fits(k, key)] if s is None else []
-                s = s or (hits[0] if len(hits) == 1 else None)
+            if s is None and key:
+                # a stem that shortens the title (`blast` for BLAST!!, `sangenshoku` for Ima, Kako, Mirai no
+                # Sangenshoku), if only one song fits
+                for fits in (str.startswith, str.endswith):
+                    hits = [v for k, v in by_romaji.items() if fits(k, key)]
+                    if len(hits) == 1:
+                        s = hits[0]
+                        break
             return {"songId": s["id"], "titleJa": s["name"], "titleEn": s.get("englishName") or s["name"]} if s else None
-        for part in label.split(" / "):
+        for part in re.split(r"\s*[/／]\s*", label):
             m = VERSION.search(part)
             base, version = (part[: m.start()], m.group(1)) if m else (part, "")
             s = by_ja.get(norm_ja(base))
             if s:
                 en = s.get("englishName") or s["name"]
-                return {"songId": s["id"], "titleJa": part.strip(),
-                        "titleEn": f"{en} ({english_version(version)})" if version else en}
+                # the database's own spelling (half/full-width as llernote has it), plus the version
+                ja = f"{s['name']}{m.group(0).strip()}" if m else s["name"]
+                en = f"{en} ({english_version(version)})" if version else en
+                # `Trick ＆ Cute` / `Trick & Cute` is the same title: no second line for it in the viewer
+                return {"songId": s["id"], "titleJa": en if norm_ja(ja) == norm_ja(en) else ja, "titleEn": en}
         return None
 
     for path in map(Path, sys.argv[2:]):
