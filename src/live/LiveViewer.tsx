@@ -18,6 +18,7 @@ import { StageTaps } from "./stageTaps";
 import LiveBrowser from "./LiveBrowser";
 import { CrashGuard, clearCrashReports, crashReports, type CrashReport } from "./diagnostics";
 import type { StageDiagnostics } from "./LiveStage";
+import { FrameStats, deviceInfo, deviceLine, perfHints, type DeviceInfo, type PerfSnapshot } from "./perfInfo";
 
 /**
  * Fes×LIVE 3D choreo viewer: the decoded live motion of every member on a free-camera stage,
@@ -320,7 +321,34 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
   /** The diagnostics timeline (DiagnosticsPanel's graphs): a sample every 500 ms, the last 2 minutes. */
   const historyRef = useRef<DiagSample[]>([]);
   const [history, setHistory] = useState<DiagSample[]>([]);
+  // why it's slow (perfInfo.ts): the GPU, frame timings split into the viewer's work and the rest, hints
+  const deviceRef = useRef<DeviceInfo | null>(null);
+  const framesRef = useRef(new FrameStats());
+  const [perf, setPerf] = useState<PerfSnapshot | null>(null);
+  const perfSnapshot = (d: StageDiagnostics): PerfSnapshot => {
+    // the window can be rotated or resized after load: its size and DPR as they are now
+    const device = deviceRef.current && { ...deviceRef.current, screen: `${innerWidth}×${innerHeight}`, devicePixelRatio: Math.round(devicePixelRatio * 1000) / 1000 };
+    const frames = framesRef.current.summary();
+    const [w, h] = d.canvas.split("×").map(Number);
+    const pixelRatio = Math.round((stageRef.current?.renderer.getPixelRatio() ?? 1) * 100) / 100;
+    return { device, frames, hints: device ? perfHints(device, frames, { width: w, height: h, pixelRatio }, d, fpsCapRef.current) : [] };
+  };
+  const fpsCapRef = useRef(0);
+  /** Everything about this visit's performance, for "Copy report" and window.__liveReport(). */
+  const reportRef = useRef(() => ({}) as object);
   const qualityRef = useRef(quality);
+  reportRef.current = () => {
+    const d = stageRef.current?.diagnostics() ?? null;
+    return {
+      at: new Date().toISOString(),
+      url: location.href,
+      quality: quality ?? "custom",
+      autoQuality: autoQualityRef.current,
+      settings,
+      ...(d ? perfSnapshot(d) : { device: deviceRef.current, frames: framesRef.current.summary(), hints: [] }),
+      stats: d,
+    };
+  };
   qualityRef.current = quality;
   useEffect(() => {
     const guard = new CrashGuard(liveId, qualityRef.current ?? "custom", (report) => {
@@ -338,6 +366,10 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
   stepDownRef.current = () => {
     const to = quality && AUTO_STEPS[quality];
     if (!quality || !to) return;
+    const f = framesRef.current.summary();
+    const why = f ? `${f.fps} fps; frame ${f.intervalP50} ms, viewer work ${f.workP50} ms` : "slow frames";
+    console.info(`[live] auto quality: ${quality} → ${to} (${why})`);
+    crashGuardRef.current?.note(`auto quality ${quality} → ${to} (${why})`);
     update(QUALITY[to].detail);
     // a second step while the notice is up: Undo still goes back to where Auto started
     setAutoNote((n) => ({ from: n?.from ?? quality, to }));
@@ -482,6 +514,11 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
     if (params.get("astc") === "0") stage.useAstc = false;
     stageRef.current = stage;
     (window as unknown as { __liveStage?: LiveStage }).__liveStage = stage; // for debugging in devtools
+    deviceRef.current = deviceInfo(stage.renderer);
+    framesRef.current = new FrameStats();
+    console.info(`[live] device: ${deviceLine(deviceRef.current)}`);
+    // the same report as the panel's Copy button, from devtools
+    (window as unknown as { __liveReport?: () => object }).__liveReport = () => reportRef.current();
     stage.onPosed = (t) =>
       arrowsRef.current.update(stage, t, cueRef.current.events, cueRef.current.cid, cueRef.current.lead);
     const onResize = () => stage.resize();
@@ -523,6 +560,8 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
     let slowStart = 0;
     let slowFrames = 0;
     const tick = (now: number) => {
+      const tickStart = performance.now();
+      let drewPlayback = false;
       const clock = clockRef.current;
       const stage = stageRef.current;
       // nothing to draw under the Fes×LIVE browser (it covers the stage); the clock is paused
@@ -562,6 +601,10 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
         if (stage.needsUpdate(t) && (!fpsCap || now - lastDraw >= interval - 1)) {
           lastDraw = fpsCap && now - lastDraw < 2 * interval ? lastDraw + interval : now;
           stage.update(t); // draws the move-cue arrows through onPosed, after posing
+          // playback frames only: a paused view draws on demand, and loading frames (costume setup, a
+          // chunk not there yet) aren't what playback costs; recorded at the end of the tick
+          drewPlayback = !clock.paused && !busyRef.current && !!storeRef.current?.isReady(t);
+          if (!drewPlayback) framesRef.current.gap();
           drawsSinceDiag++;
         }
         // Auto quality counts animation frames while playing (not draws, so a frame cap isn't slow);
@@ -605,7 +648,8 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
           setOnStage((prev) => (prev.size === staged.size && [...staged].every((c) => prev.has(c)) ? prev : staged));
           if (now - lastDiag > 500) {
             const d = stage.diagnostics();
-            crashGuardRef.current?.beat(d, qualityRef.current ?? "custom");
+            const perf = perfSnapshot(d);
+            crashGuardRef.current?.beat(d, qualityRef.current ?? "custom", perf);
             const heap = (performance as Performance & { memory?: { usedJSHeapSize: number } }).memory;
             const h = historyRef.current;
             h.push({
@@ -623,11 +667,15 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
             lastDiag = now;
             if (showDiagRef.current) {
               setDiag(d);
+              setPerf(perf);
               setHistory(h.slice());
             }
           }
         }
       }
+      // the viewer's main-thread work for the frame: the whole tick (update, UI state, diagnostics). React
+      // renders the state set here later, outside it, so slow re-renders show in the interval instead
+      if (drewPlayback) framesRef.current.record(now, performance.now() - tickStart);
       raf = requestAnimationFrame(tick);
     };
     raf = requestAnimationFrame(tick);
@@ -672,7 +720,10 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
     stage.subBones = secondary;
     stage.cullMembers = cull;
     stage.setResolution(resolution);
+    // frame timings and hints describe the settings they were measured with
+    framesRef.current = new FrameStats();
   }, [lights, bloom, faces, secondary, resolution, cull, index]);
+  fpsCapRef.current = fpsCap;
 
   const seek = useCallback(
     (t: number) => {
@@ -1310,7 +1361,14 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
           </div>
           {showDiag && (
             // keyed so it re-reads the stored reports when CrashGuard finds one (after the panel opened)
-            <DiagnosticsPanel key={crashNote?.report.at ?? 0} diag={diag} history={history} onClose={() => setShowDiag(false)} />
+            <DiagnosticsPanel
+              key={crashNote?.report.at ?? 0}
+              diag={diag}
+              perf={perf}
+              history={history}
+              report={() => reportRef.current()}
+              onClose={() => setShowDiag(false)}
+            />
           )}
           {(autoNote || crashNote || (homeTip && fs === "fake")) && (
             <div className="absolute left-1/2 top-14 z-10 flex w-max max-w-[90%] -translate-x-1/2 flex-col items-center gap-2 text-xs">
@@ -1886,8 +1944,38 @@ function SkipButton({ seconds, onClick }: { seconds: number; onClick: (e: React.
  * `?debug=1`: the viewer's memory and load counters (refreshed twice a second) and the crash reports
  * kept on this device (diagnostics.ts). Safari has no memory API, so these are the app's own counts.
  */
-function DiagnosticsPanel({ diag, history, onClose }: { diag: StageDiagnostics | null; history: DiagSample[]; onClose: () => void }) {
+function DiagnosticsPanel({ diag, perf, history, report, onClose }: {
+  diag: StageDiagnostics | null;
+  perf: PerfSnapshot | null;
+  history: DiagSample[];
+  report: () => object;
+  onClose: () => void;
+}) {
   const [reports, setReports] = useState(crashReports);
+  const [copied, setCopied] = useState(false);
+  /** The report as text, shown for manual copying when the browser won't copy (plain http, no permission). */
+  const [shown, setShown] = useState<string | null>(null);
+  const copy = () => {
+    const text = JSON.stringify(report(), null, 1);
+    const done = () => {
+      setCopied(true);
+      setTimeout(() => setCopied(false), 2000);
+    };
+    // the clipboard API needs a secure context (not http://192.168.x.x from a phone): try the old way, then show it
+    const fallback = () => {
+      const ta = document.createElement("textarea");
+      ta.value = text;
+      document.body.appendChild(ta);
+      ta.select();
+      const ok = document.execCommand("copy");
+      ta.remove();
+      if (ok) done();
+      else setShown(text);
+    };
+    if (navigator.clipboard) navigator.clipboard.writeText(text).then(done, fallback);
+    else fallback();
+  };
+  const f = perf?.frames;
   const hasHeap = history.some((s) => s.heapMB !== null);
   const mb = (b: number) => `${(b / 1e6).toFixed(1)} MB`;
   const store = (name: string, s: StageDiagnostics["motion"]) =>
@@ -1900,6 +1988,24 @@ function DiagnosticsPanel({ diag, history, onClose }: { diag: StageDiagnostics |
         <button onClick={onClose} className="p-1 text-slate-500 hover:text-slate-200" aria-label="Close diagnostics">
           <X size={13} />
         </button>
+      </div>
+      {perf?.hints.length ? (
+        <div className="mb-1.5 space-y-1 rounded bg-amber-500/10 p-1.5 font-sans text-amber-200">
+          {perf.hints.map((h) => (
+            <div key={h}>{h}</div>
+          ))}
+        </div>
+      ) : null}
+      {perf?.device && (
+        <div className="mb-1 break-words text-slate-300">
+          device: {deviceLine(perf.device)}
+        </div>
+      )}
+      <div className="mb-1.5 text-slate-300">
+        frames:{" "}
+        {f
+          ? `${f.fps} fps · frame ${f.intervalP50} ms (95%: ${f.intervalP95}, worst ${f.intervalMax}) · viewer JS ${f.workP50} ms (95%: ${f.workP95}) · ${f.long} over 50 ms`
+          : "play for a few seconds to measure"}
       </div>
       <div className="mb-1.5 grid gap-y-1.5 font-sans">
         <Spark label="Texture memory (est.)" history={history} pick={(s) => s.textureMB} format={(v) => `${v.toFixed(0)} MB`} />
@@ -1944,19 +2050,40 @@ function DiagnosticsPanel({ diag, history, onClose }: { diag: StageDiagnostics |
               costumes {r.stats.rigs} ({Math.round(r.stats.textureMB ?? 0)} MB textures), motion {mb(r.stats.motion.bytes)} + {r.stats.motion.inflight} loading
             </div>
           )}
+          {r.perf?.device && (
+            <div className="break-words text-slate-400">
+              {deviceLine(r.perf.device)}
+              {r.perf.frames ? ` · ${r.perf.frames.fps} fps` : ""}
+            </div>
+          )}
           {r.actions.length > 0 && <div className="text-slate-400">last: {r.actions.slice(-4).join(", ")}</div>}
         </div>
       ))}
-      {reports.length > 0 && (
-        <button
-          onClick={() => {
-            clearCrashReports();
-            setReports([]);
-          }}
-          className="mt-1.5 rounded bg-slate-800 px-2 py-0.5 font-sans text-slate-300 hover:bg-slate-700"
-        >
-          Clear
+      <div className="mt-1.5 flex gap-1.5 font-sans">
+        {/* the report stays on this device until the user pastes it somewhere */}
+        <button onClick={copy} className="rounded bg-slate-800 px-2 py-0.5 text-slate-300 hover:bg-slate-700">
+          {copied ? "Copied" : "Copy report"}
         </button>
+        {reports.length > 0 && (
+          <button
+            onClick={() => {
+              clearCrashReports();
+              setReports([]);
+            }}
+            className="rounded bg-slate-800 px-2 py-0.5 text-slate-300 hover:bg-slate-700"
+          >
+            Clear crashes
+          </button>
+        )}
+      </div>
+      {shown && (
+        <textarea
+          readOnly
+          value={shown}
+          onFocus={(e) => e.currentTarget.select()}
+          className="mt-1.5 h-32 w-full rounded bg-slate-900 p-1 text-[10px] text-slate-300"
+          aria-label="Report (select and copy)"
+        />
       )}
     </div>
   );
