@@ -18,7 +18,6 @@ import {
   Music,
   Pause,
   Play,
-  RefreshCw,
   RotateCcw,
   Search,
   Settings,
@@ -41,7 +40,8 @@ import { CreditsPanel } from "./components/CreditsPanel";
 import { BookmarksPanel } from "./components/BookmarksPanel";
 import { StorySelector } from "./components/StorySelector";
 import { episodePartLabel, scriptIdFromSlug, slugForScriptId } from "./storySlug";
-import { dataUrl, refreshAssets, rewriteAssetUrls } from "./remoteAssets";
+import { dataUrl, rewriteAssetUrls } from "./remoteAssets";
+import { ReloadLatestFilesButton } from "./components/ReloadLatestFilesButton";
 import {
   Bookmark,
   LineRef,
@@ -2392,13 +2392,10 @@ export default function App() {
                     </span>
                   </div>
 
-                  <button
-                    onClick={refreshAssets}
+                  <ReloadLatestFilesButton
                     className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700/80 bg-[#111b2a] px-2.5 py-1.5 font-medium text-slate-100 hover:bg-[#16233a]"
-                    title="Reload the page with every file fetched fresh, not from the browser's cache: use it if something still looks broken after the site was updated"
-                  >
-                    <RefreshCw className="h-3.5 w-3.5" /> Reload latest files
-                  </button>
+                    iconSize={14}
+                  />
                 </div>
 
                 {/* Attribution Footer inside Settings Drawer */}

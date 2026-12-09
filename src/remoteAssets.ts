@@ -145,51 +145,78 @@ export function rewriteAssetUrls<T>(data: T): T {
 /**
  * "Reload latest files": after a deploy the browser can keep serving old copies (the signer's redirects
  * and the signed GCS files are cached for up to an hour, and some loads ask for force-cache). JS can't
- * empty the HTTP cache, but a request can skip it: refreshAssets() sets a one-shot flag and reloads,
- * and on that page load the first fetch of each URL goes to the network (`cache: "reload"`), which also
- * replaces the cached copy for later visits. <img>/<audio> elements don't go through fetch.
+ * empty the HTTP cache, but a request can skip it: refreshAssets() flags the next page load and reloads,
+ * and on that load fetches go to the network (`cache: "reload"`) until a URL has come back once, which
+ * also replaces its cached copy for later visits. Three.js TextureLoader images and <audio> elements
+ * don't go through fetch and aren't covered.
  */
 const REFRESH_FLAG = "hasu-reader.refreshAssets";
+const REFRESH_PARAM = "refreshAssets"; // the flag when sessionStorage isn't available
 const refreshing = (() => {
   if (typeof window === "undefined") return false;
+  let on = false;
   try {
-    const on = sessionStorage.getItem(REFRESH_FLAG) === "1";
+    on = sessionStorage.getItem(REFRESH_FLAG) === "1";
     sessionStorage.removeItem(REFRESH_FLAG);
-    return on;
   } catch {
-    return false;
+    // storage blocked: the URL parameter below
   }
+  try {
+    const url = new URL(window.location.href);
+    if (url.searchParams.has(REFRESH_PARAM)) {
+      on = true;
+      url.searchParams.delete(REFRESH_PARAM);
+      window.history.replaceState(null, "", url.toString());
+    }
+  } catch {
+    // ignore URL errors
+  }
+  return on;
 })();
-const refreshed = new Set<string>();
 
 export function refreshAssets(): void {
   try {
     sessionStorage.setItem(REFRESH_FLAG, "1");
+    window.location.reload();
   } catch {
-    // no storage: the reload still re-checks the page itself
+    const url = new URL(window.location.href);
+    url.searchParams.set(REFRESH_PARAM, "1");
+    window.location.assign(url.toString());
   }
-  window.location.reload();
 }
 
-/** On a refreshing page load, the first request for each URL skips the HTTP cache. */
-function refreshInit(target: RequestInfo | URL, init?: RequestInit): RequestInit | undefined {
-  const url = typeof target === "string" ? target : target instanceof URL ? target.href : target.url;
-  if (refreshed.has(url)) return init;
-  refreshed.add(url);
-  return { ...init, cache: "reload" };
+/**
+ * On a refreshing load, requests skip the HTTP cache until their URL has come back successfully once
+ * (so a request racing the first, or a retry after a failure, is fresh too; later ones use the cache).
+ */
+function installRefreshFetch() {
+  const fresh = new Set<string>();
+  const nativeFetch = window.fetch.bind(window);
+  window.fetch = (input: RequestInfo | URL, init?: RequestInit) => {
+    const raw = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+    let key: string;
+    try {
+      key = new URL(raw, window.location.href).href;
+    } catch {
+      return nativeFetch(input, init);
+    }
+    if (!/^https?:/.test(key) || fresh.has(key)) return nativeFetch(input, init);
+    return nativeFetch(input, { ...init, cache: "reload" }).then((res) => {
+      if (res.ok) fresh.add(key);
+      return res;
+    });
+  };
+  console.info("[assets] reloading files from the network (Reload latest files)");
 }
 
 export function installRemoteAssets() {
   consumeDevKeyFromUrl(false);
-  const remote = Boolean(BASE) || APP_BASE !== "/";
-  if (!remote && !refreshing) return;
-  if (remote) THREE.DefaultLoadingManager.setURLModifier(assetUrl);
+  if (refreshing) installRefreshFetch(); // underneath the rewrite below, which hands it final URLs
+  if (!BASE && APP_BASE === "/") return;
+  THREE.DefaultLoadingManager.setURLModifier(assetUrl);
   const nativeFetch = window.fetch.bind(window);
-  window.fetch = (input: RequestInfo | URL, init?: RequestInit) => {
-    const target = typeof input === "string" ? assetUrl(input) : input;
-    return nativeFetch(target, refreshing ? refreshInit(target, init) : init);
-  };
-  if (refreshing) console.info("[assets] reloading every file from the network (Reload latest files)");
+  window.fetch = (input: RequestInfo | URL, init?: RequestInit) =>
+    nativeFetch(typeof input === "string" ? assetUrl(input) : input, init);
   if (BASE) {
     console.info(
       `[assets] ${PREFIXES.length ? PREFIXES.map((p) => `/assets/${p}*`).join(", ") : "all /assets/*"} -> ${BASE}`

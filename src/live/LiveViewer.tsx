@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   Bone, BookmarkPlus, ChevronLeft, ChevronRight, Circle, Crosshair, Eye, EyeOff, FlipHorizontal2, Info, LayoutGrid, Maximize2, Minimize2, Pause, Play, Repeat,
-  RefreshCw, RotateCcw, RotateCw, Square, StepBack, StepForward, Video, Volume2, VolumeX, X,
+  RotateCcw, RotateCw, Square, StepBack, StepForward, Video, Volume2, VolumeX, X,
 } from "lucide-react";
 import { ChunkStore, type LiveIndex } from "./motion";
 import { LiveStage, MEMBER_COLORS, type CameraPreset } from "./LiveStage";
@@ -11,7 +11,8 @@ import ShareButton from "./ShareButton";
 import { fmt } from "./format";
 import { MoveArrows, cueMemberFor, leadFor } from "./moves";
 import { MoveCue, MoveTicks, useMoves } from "./MoveCues";
-import { assetUrl, refreshAssets } from "../remoteAssets";
+import { assetUrl } from "../remoteAssets";
+import { ReloadLatestFilesButton } from "../components/ReloadLatestFilesButton";
 import { ClipRecorder, downloadBlob, recordingSupported } from "./recorder";
 import LiveBrowser from "./LiveBrowser";
 
@@ -1563,13 +1564,10 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
             />
             ms
           </label>
-          <button
-            onClick={refreshAssets}
+          <ReloadLatestFilesButton
             className="mt-2 flex items-center gap-1.5 rounded bg-slate-800 px-2 py-1 text-slate-300 hover:bg-slate-700 hover:text-white touch:py-2"
-            title="Reload the page with every file fetched fresh, not from the browser's cache: use it if something still looks broken after the site was updated"
-          >
-            <RefreshCw size={12} /> Reload latest files
-          </button>
+            iconSize={12}
+          />
         </section>
       </aside>
 
