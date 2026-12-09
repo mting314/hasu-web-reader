@@ -7,7 +7,8 @@
  * u16 members; per member: u16 id, u16 reserved, u32 n, f32 time[n], i16 pos[n][16][3] (0.1 mm),
  * i16 rot[n][26][4] (x32767), padding to 4. Unity local space.
  */
-import { MAX_BLEND_GAP, RETRY_MS } from "./motion";
+import { MAX_BLEND_GAP } from "./motion";
+import { ChunkCache, type ChunkCacheStats } from "./chunkCache";
 
 export const SUB_MOVE = 16;
 export const SUB_ROTATE = 26;
@@ -23,62 +24,54 @@ export interface SubSample {
   rot: Float32Array; // 26 * 4, normalized
 }
 
+/** A sub-bone chunk: per member, frame times and packed positions/rotations (views onto the download). */
+function parseSubChunk(buf: ArrayBuffer): Map<number, SubTrack> {
+  const dv = new DataView(buf);
+  const members = dv.getUint16(6, true);
+  let o = 8;
+  const out = new Map<number, SubTrack>();
+  for (let m = 0; m < members; m++) {
+    const cid = dv.getUint16(o, true);
+    const n = dv.getUint32(o + 4, true);
+    o += 8;
+    const times = new Float32Array(buf, o, n);
+    o += n * 4;
+    const pos = new Int16Array(buf, o, n * SUB_MOVE * 3);
+    o += n * SUB_MOVE * 3 * 2;
+    const rot = new Int16Array(buf, o, n * SUB_ROTATE * 4);
+    o += n * SUB_ROTATE * 4 * 2;
+    o = (o + 3) & ~3;
+    out.set(cid, dropResetSubFrames({ times, pos, rot }));
+  }
+  return out;
+}
+
 export class SubBoneStore {
-  private cache = new Map<number, Promise<void>>();
-  private ready = new Map<number, Map<number, SubTrack>>();
+  private chunks: ChunkCache<Map<number, SubTrack>>;
   private out: SubSample = { pos: new Float32Array(SUB_MOVE * 3), rot: new Float32Array(SUB_ROTATE * 4) };
+
+  constructor(base: string, private chunkSeconds: number) {
+    this.chunks = new ChunkCache("sub-bone", (i) => `${base}/sub/chunk_${String(i).padStart(4, "0")}.bin`, parseSubChunk);
+  }
+
   /** Counts chunks that finished loading (the viewer redraws when one lands while paused). */
-  version = 0;
-
-  constructor(private base: string, private chunkSeconds: number) {}
-
-  private load(i: number) {
-    if (i < 0 || this.cache.has(i)) return;
-    const name = `chunk_${String(i).padStart(4, "0")}.bin`;
-    this.cache.set(
-      i,
-      fetch(`${this.base}/sub/${name}`)
-        .then((r) => (r.ok ? r.arrayBuffer() : Promise.reject(new Error(`HTTP ${r.status}`))))
-        .then((buf) => {
-          const dv = new DataView(buf);
-          const members = dv.getUint16(6, true);
-          let o = 8;
-          const out = new Map<number, SubTrack>();
-          for (let m = 0; m < members; m++) {
-            const cid = dv.getUint16(o, true);
-            const n = dv.getUint32(o + 4, true);
-            o += 8;
-            const times = new Float32Array(buf.slice(o, o + n * 4));
-            o += n * 4;
-            const pos = new Int16Array(buf.slice(o, o + n * SUB_MOVE * 3 * 2));
-            o += n * SUB_MOVE * 3 * 2;
-            const rot = new Int16Array(buf.slice(o, o + n * SUB_ROTATE * 4 * 2));
-            o += n * SUB_ROTATE * 4 * 2;
-            o = (o + 3) & ~3;
-            out.set(cid, dropResetSubFrames({ times, pos, rot }));
-          }
-          this.ready.set(i, out);
-          this.version++;
-        })
-        .catch(() => {
-          setTimeout(() => this.cache.delete(i), RETRY_MS); // retry on a later prefetch
-        }),
-    );
+  get version(): number {
+    return this.chunks.version;
   }
 
   prefetch(t: number) {
-    const i = Math.floor(t / this.chunkSeconds);
-    for (const j of [i, i + 1, i - 1]) this.load(j);
-    for (const j of [...this.ready.keys()]) if (Math.abs(j - i) > 3) {
-      this.ready.delete(j);
-      this.cache.delete(j);
-    }
+    this.chunks.prefetch(Math.floor(t / this.chunkSeconds));
   }
+
+  stats(): ChunkCacheStats {
+    return this.chunks.stats();
+  }
+
 
   /** Interpolated helper-bone transforms (reused buffer), or null if not loaded. */
   sample(cid: number, t: number): SubSample | null {
     const i = Math.floor(t / this.chunkSeconds);
-    const tr = this.ready.get(i)?.get(cid);
+    const tr = this.chunks.get(i)?.get(cid);
     if (!tr || tr.times.length === 0) return null;
     let lo = 0;
     let hi = tr.times.length - 1;
