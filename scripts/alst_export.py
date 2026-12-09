@@ -155,13 +155,12 @@ def track_item(items: dict, kind: int, tid, fields: dict, t: float) -> None:
 def fixed_camera(blob: bytes) -> dict | None:
     """A Prefabs/Camera/FixedCamera spawn's InitData: the SyncProperty header (u8, i32 length, u8, i32
     count, u8 RpcId 0, i32 length), then a MemoryPack CreatedFixedCameraInitialParam: member count, a
-    UTF-8 string (i32 ~char count, i32 byte count, bytes), Vector3 position, Vector3 euler angles (Unity
-    degrees), f32 viewSize (the vertical field of view of a created camera:
+    UTF-8 string (i32 ~byte count, i32 UTF-16 char count, bytes), Vector3 position, Vector3 euler angles
+    (Unity degrees), f32 viewSize (the vertical field of view of a created camera:
     FixedCamera.ConvertPhysicalCameraParamsIfNeeded), bool, i32 Index. -> {name, position, euler, fov,
-    index} in Unity world space, or None.
-    MemoryPack's UTF-8 string header is ~(byte count) then the UTF-16 char count: the same number for an
-    ASCII name (the With×MEETS cameras), but not for Japanese ones (Bloom Garden Party's 八重咲_MC_...),
-    so the length is the first field."""
+    index} in Unity world space, or None (also for values that can't be a camera's).
+    The string's length is the first field: the char count only equals it for an ASCII name (the
+    With×MEETS cameras), not for Japanese ones (Bloom Garden Party's 八重咲_MC_...)."""
     o = 20
     if len(blob) < o + 8:
         return None

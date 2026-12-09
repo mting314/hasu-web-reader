@@ -18,19 +18,22 @@ the same tree). It holds:
 
 Writes <live>/camera/<timeline>.json per song timeline (the viewer loads the one playing), and lists
 them in index.json as "timelineCameras": [timeline ids]:
-  {"format": "live-timeline-camera/1", ...
-     "parent": [px, py, pz, qx, qy, qz, qw],      the rigs' parent (X_Camera_NNNN) in timeline space
-     "cameras": {"Cam_Near_Kaho": {
-        "rest": {"": [px, py, pz, qx, qy, qz, qw], "Cam_Move": [...], ...},   local rest pose per rig node
-        "fov": 60.0,                                 the Camera's own field of view
-        "clips": [{"start", "end", "clipIn", "scale", "rate", "frames",
-                   "channels": {"Cam_Move/p": [x0, y0, z0, x1, ...], "Cam_Move/Cam_RotY/e": [...],
-                                ".../Cam/fov": [...]}}]}},
-     "active": [{"start", "end", "camera", "mode", "points": [[characterId, bone, weight], ...],
-                 "complex", "ignoreHeight", "smooth", "update", "aimRoot", "aim"}]}
+  {"format": "live-timeline-camera/1",
+   "cameras": {"DB_Camera_2603/Cam_Near_Kaho": {         keyed by scene path below Root/UniqueRoot
+      "parent": [px, py, pz, qx, qy, qz, qw],             the rig's parent in timeline space
+      "rest": {"": [px, py, pz, qx, qy, qz, qw], "Cam_Move": [...], ...},   local rest pose per rig node,
+                                                         parents first, keyed by path below the rig
+      "fov": 60.0,                                        the Camera's own field of view
+      "clips": [{"start", "end", "clipIn", "scale", "rate", "t0", "frames",
+                 "channels": {"Cam_Move/p": [x0, y0, z0, x1, ...], "Cam_Move/Cam_RotY/e": [...],
+                              ".../Cam/fov": [...]}}]}},
+   "active": [{"start", "end", "camera", "mode", "points": [[characterId, bone, weight], ...],
+               "complex", "ignoreHeight", "smooth", "update", "aimRoot", "aim"}]}
+camera / aimRoot / aim are scene paths like the cameras' keys; a look-at clip can aim at another rig's
+Aim_ nodes (Cam_Near_Kaho at Aim_Cam_Near_Saya), and one rig spells its aim root AIm_Cam_All_sub.
 Everything is Unity space (left-handed), seconds from the timeline's start (its index.json start).
-Channels are sampled at the clip's own rate from its first frame (t0, `frames` frames; a channel that is
-constant over the clip has just one): `p` local position (3 per frame), `e` local euler angles in
+Channels are sampled at the clip's own rate from the clip's first frame time `t0` (its m_StartTime;
+`frames` frames, or one for a channel constant over the clip): `p` local position (3 per frame), `e` local euler angles in
 degrees (3, Unity's ZXY Quaternion.Euler), `fov` vertical degrees (1).
 
 Usage (main checkout's uv environment):
@@ -45,6 +48,8 @@ import math
 import sys
 import zlib
 from pathlib import Path
+
+import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))  # python -I leaves the script dir off sys.path
 import unity_assets as UA  # noqa: E402
@@ -113,28 +118,20 @@ class Rig:
         while pid and self.name.get(pid) != stop:
             chain.append(pid)
             pid = self.parent.get(pid, 0)
-        pos, rot = [0.0, 0.0, 0.0], [0.0, 0.0, 0.0, 1.0]
+        pos, rot = np.zeros(3), np.array([0.0, 0.0, 0.0, 1.0])
         for p in reversed(chain):
-            lp = local(self.rd.by_pid[p])
-            pos = _add(pos, _rot(rot, lp[:3]))
-            rot = _mul(rot, lp[3:])
+            lp = np.array(local(self.rd.by_pid[p]))
+            pos = pos + UA.qrot(rot, lp[:3])
+            rot = UA.qmul(rot, lp[3:])
         return [r4(v) for v in (*pos, *rot)]
 
 
-def _mul(a, b):
-    ax, ay, az, aw = a
-    bx, by, bz, bw = b
-    return [aw * bx + ax * bw + ay * bz - az * by, aw * by - ax * bz + ay * bw + az * bx,
-            aw * bz + ax * by - ay * bx + az * bw, aw * bw - ax * bx - ay * by - az * bz]
-
-
-def _rot(q, v):
-    x, y, z, w = _mul(_mul(q, [v[0], v[1], v[2], 0.0]), [-q[0], -q[1], -q[2], q[3]])
-    return [x, y, z]
-
-
-def _add(a, b):
-    return [x + y for x, y in zip(a, b)]
+def scene_key(path: str) -> str:
+    """A scene path below the timeline's Root/UniqueRoot (the cameras' keys)."""
+    for prefix in ("Root/UniqueRoot/", "UniqueRoot/", "Root/"):
+        if path.startswith(prefix):
+            return path[len(prefix):]
+    return path
 
 
 def export_clip(rd: TimelineReader, c: dict, paths: dict[int, str]) -> dict | None:
@@ -182,7 +179,7 @@ def export_timeline(index: UA.BundleIndex, container: str) -> dict | None:
             root = rig.find(path)
             if root is None:
                 continue
-            name = path.split("/")[-1]
+            name = scene_key(path)
             nodes = [(root, "")] + rig.descendants(root)
             paths = {zlib.crc32(rel.encode()): rel for _, rel in nodes}
             cam_obj = next((rd.by_pid[p] for p, rel in nodes if rel.endswith("/Cam")), None)
@@ -193,10 +190,9 @@ def export_timeline(index: UA.BundleIndex, container: str) -> dict | None:
                     co = rd.by_pid.get(comp["component"]["m_PathID"])
                     if co is not None and co.type.name == "Camera":
                         fov = r4(co.read_typetree()["field of view"])
-            cam = out["cameras"].setdefault(name, {"rest": {rel: local(rd.by_pid[p]) for p, rel in nodes}, "fov": fov,
+            cam = out["cameras"].setdefault(name, {"parent": rig.world(rig.parent[root]),
+                                                   "rest": {rel: local(rd.by_pid[p]) for p, rel in nodes}, "fov": fov,
                                                    "clips": []})
-            if "parent" not in out:
-                out["parent"] = rig.world(rig.parent[root])
             for c in tt.get("m_Clips", []):
                 clip = export_clip(rd, c, paths)
                 if clip:
@@ -213,12 +209,12 @@ def export_timeline(index: UA.BundleIndex, container: str) -> dict | None:
                 obj = lambda f: (at.get(f) or {}).get("objectName") or ""  # noqa: E731
                 out["active"].append({
                     "start": r4(offset + c["m_Start"]), "end": r4(offset + c["m_Start"] + c["m_Duration"]),
-                    "camera": obj("activeCameraBindableField").split("/")[-1], "mode": at.get("trackingMode", 0),
+                    "camera": scene_key(obj("activeCameraBindableField")), "mode": at.get("trackingMode", 0),
                     "points": [[p["characterId"], p["bone"], r4(p["weight"])] for p in at.get("trackingPoints") or []],
                     "complex": bool(at.get("useComplexBasePoint")), "ignoreHeight": bool(at.get("ignoreHeight")),
                     "smooth": r4(at.get("smoothTimeSec", 0.0)), "update": bool(at.get("shouldUpdateTracePoint")),
-                    "aimRoot": obj("lookAtTargetRootBindableField").split("/")[-1],
-                    "aim": obj("lookAtTargetBindableField").split("/")[-1],
+                    "aimRoot": scene_key(obj("lookAtTargetRootBindableField")),
+                    "aim": scene_key(obj("lookAtTargetBindableField")),
                 })
     out["active"].sort(key=lambda k: k["start"])
     return out if out["active"] else None
@@ -226,7 +222,8 @@ def export_timeline(index: UA.BundleIndex, container: str) -> dict | None:
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("live_dir", type=Path, help="live folder with index.json (timeline_camera.json is written here)")
+    ap.add_argument("live_dir", type=Path, help="live folder with index.json (camera/<timeline>.json are written here, "
+                    "and index.json gets timelineCameras)")
     ap.add_argument("--stand-in-stages", type=stand_in_stages, default=[], metavar="NN,NN", help=STAND_IN_HELP)
     a = ap.parse_args()
     here = Path(__file__).resolve().parent

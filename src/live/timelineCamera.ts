@@ -6,8 +6,9 @@
  * Cam_Rot / Cam`, animated by its AnimationTrack's clips (local positions, euler angles, the Camera's
  * field of view). The ActiveCameraTrack's clips say which rig is on air and where its root goes: the
  * weighted mean of some members' bones, damped (Inspix.Timeline.LiveCameraTrackCore; see
- * TimelineCameraPlayer.root). Everything here is Unity space (left-handed); the stage converts.
+ * TimelineCameraPlayer). Everything here is Unity space (left-handed); the stage converts.
  */
+import * as THREE from "three";
 import { qmul, qrot, type Quat, type Vec3 } from "./humanoid";
 import { unityEuler, type CameraPose } from "./broadcastCamera";
 import { RETRY_MS } from "./chunkCache";
@@ -21,6 +22,7 @@ interface CameraClip {
   clipIn: number;
   scale: number;
   rate: number;
+  /** The clip's first frame time (its m_StartTime): channel frame 0. */
   t0: number;
   frames: number;
   /** "<rig path>/p" (3 per frame), "<rig path>/e" (3, degrees), "<rig path>/fov" (1); one frame if constant. */
@@ -28,6 +30,9 @@ interface CameraClip {
 }
 
 interface TimelineCam {
+  /** The rig's parent in timeline space. */
+  parent: Pose7;
+  /** Local rest pose per rig node, parents first, keyed by the path below the rig ("" = the rig root). */
   rest: Record<string, Pose7>;
   fov: number;
   clips: CameraClip[];
@@ -36,6 +41,7 @@ interface TimelineCam {
 export interface ActiveClip {
   start: number;
   end: number;
+  /** Scene path of the rig on air (a key of cameras). */
   camera: string;
   /** 0 base point tracking (the rig root follows the members), 1 look-at point tracking. */
   mode: number;
@@ -45,23 +51,45 @@ export interface ActiveClip {
   ignoreHeight: boolean;
   smooth: number;
   update: boolean;
+  /** Scene paths of the look-at root and target (possibly another rig's Aim_ nodes), "" if none. */
   aimRoot: string;
   aim: string;
 }
 
 export interface TimelineCameraJson {
   format: string;
-  parent: Pose7;
   cameras: Record<string, TimelineCam>;
   active: ActiveClip[];
 }
 
-/** HumanBodyBones order (Unity), for trackingPoints' bone numbers -> avatar bone names. */
-export const HUMAN_BODY_BONES = [
-  "Hips", "LeftUpperLeg", "RightUpperLeg", "LeftLowerLeg", "RightLowerLeg", "LeftFoot", "RightFoot", "Spine",
-  "Chest", "Neck", "Head", "LeftShoulder", "RightShoulder", "LeftUpperArm", "RightUpperArm", "LeftLowerArm",
-  "RightLowerArm", "LeftHand", "RightHand", "LeftToes", "RightToes", "LeftEye", "RightEye", "Jaw",
-];
+/** A rig ready to pose: its nodes in hierarchy order with their parents' indexes, and its root rotation. */
+interface Rig {
+  cam: TimelineCam;
+  paths: string[];
+  parents: number[];
+  rest: { p: Vec3; q: Quat }[];
+  index: Map<string, number>;
+  /** The Camera's node. */
+  camNode: number;
+  /** World rotation of the rig root: its parent's rotation times its own (the base point only moves it). */
+  rootQ: Quat;
+}
+
+function makeRig(cam: TimelineCam): Rig {
+  const paths = Object.keys(cam.rest);
+  const index = new Map(paths.map((p, i) => [p, i]));
+  const parents = paths.map((p) => (p ? (index.get(p.includes("/") ? p.slice(0, p.lastIndexOf("/")) : "") ?? 0) : -1));
+  const rest = paths.map((p) => {
+    const r = cam.rest[p];
+    return { p: [r[0], r[1], r[2]] as Vec3, q: [r[3], r[4], r[5], r[6]] as Quat };
+  });
+  const r = cam.rest[""];
+  return {
+    cam, paths, parents, rest, index,
+    camNode: Math.max(0, paths.findIndex((p) => p.endsWith("/Cam"))),
+    rootQ: qmul([cam.parent[3], cam.parent[4], cam.parent[5], cam.parent[6]], [r[3], r[4], r[5], r[6]]),
+  };
+}
 
 /** Channel value at frame position f (linear between frames, held past the ends); n values per frame. */
 function sample(ch: number[], n: number, f: number, out: number[]): number[] {
@@ -88,70 +116,68 @@ function clipAt(clips: CameraClip[], t: number): CameraClip | null {
   return found ?? clips[0] ?? null;
 }
 
-const compose = (a: { p: Vec3; q: Quat }, p: Vec3, q: Quat) => ({ p: add(a.p, qrot(a.q, p)), q: qmul(a.q, q) });
 const add = (a: Vec3, b: Vec3): Vec3 => [a[0] + b[0], a[1] + b[1], a[2] + b[2]];
-
-/**
- * The rig's camera pose at timeline time t, relative to the rig root (Cam_X), plus the look-at nodes'
- * offsets: each node's rest transform with whatever the clip animates replaced.
- */
-export function rigPose(cam: TimelineCam, t: number): { camera: { p: Vec3; q: Quat }; fov: number; aim: Map<string, { p: Vec3; q: Quat }> } {
-  const clip = clipAt(cam.clips, t);
-  const f = clip ? ((Math.min(t, clip.end) - clip.start) * clip.scale + clip.clipIn - clip.t0) * clip.rate : 0;
-  const v3: number[] = [0, 0, 0];
-  const v1: number[] = [0];
-  const world = new Map<string, { p: Vec3; q: Quat }>();
-  world.set("", { p: [0, 0, 0], q: [0, 0, 0, 1] }); // the root: placed by the caller
-  let fov = cam.fov;
-  // rest keys are parents first (the exporter walks the hierarchy depth-first)
-  for (const [path, r] of Object.entries(cam.rest)) {
-    if (!path) continue;
-    let p: Vec3 = [r[0], r[1], r[2]];
-    let q: Quat = [r[3], r[4], r[5], r[6]];
-    const pc = clip?.channels[`${path}/p`];
-    if (pc) p = sample(pc, 3, f, v3).slice() as Vec3;
-    const ec = clip?.channels[`${path}/e`];
-    if (ec) q = unityEuler(sample(ec, 3, f, v3).slice() as Vec3);
-    const fc = clip?.channels[`${path}/fov`];
-    if (fc) fov = sample(fc, 1, f, v1)[0];
-    const parent = world.get(path.includes("/") ? path.slice(0, path.lastIndexOf("/")) : "")!;
-    world.set(path, compose(parent, p, q));
-  }
-  const camPath = Object.keys(cam.rest).find((k) => k.endsWith("/Cam")) ?? "";
-  const aim = new Map([...world].filter(([k]) => k.startsWith("Aim_")));
-  return { camera: world.get(camPath)!, fov, aim };
-}
-
+const sub = (a: Vec3, b: Vec3): Vec3 => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
 const lerp3 = (a: Vec3, b: Vec3, k: number): Vec3 => [a[0] + (b[0] - a[0]) * k, a[1] + (b[1] - a[1]) * k, a[2] + (b[2] - a[2]) * k];
 
-/** Unity's Quaternion.LookRotation(forward) (up = world up), left-handed. */
-function lookRotation(d: Vec3): Quat {
-  const n = Math.hypot(d[0], d[1], d[2]);
-  if (n < 1e-5) return [0, 0, 0, 1];
-  const f: Vec3 = [d[0] / n, d[1] / n, d[2] / n];
-  let r: Vec3 = [f[2], 0, -f[0]]; // cross(up, f)
-  const rn = Math.hypot(r[0], r[2]);
-  r = rn < 1e-6 ? [1, 0, 0] : [r[0] / rn, 0, r[2] / rn];
-  const u: Vec3 = [f[1] * r[2] - f[2] * r[1], f[2] * r[0] - f[0] * r[2], f[0] * r[1] - f[1] * r[0]]; // cross(f, r)
-  // columns right, up, forward
-  const [m00, m10, m20, m01, m11, m21, m02, m12, m22] = [r[0], r[1], r[2], u[0], u[1], u[2], f[0], f[1], f[2]];
-  const tr = m00 + m11 + m22;
-  let q: Quat;
-  if (tr > 0) {
-    const k = Math.sqrt(tr + 1) * 2;
-    q = [(m21 - m12) / k, (m02 - m20) / k, (m10 - m01) / k, 0.25 * k];
-  } else if (m00 >= m11 && m00 >= m22) {
-    const k = Math.sqrt(1 + m00 - m11 - m22) * 2;
-    q = [0.25 * k, (m01 + m10) / k, (m02 + m20) / k, (m21 - m12) / k];
-  } else if (m11 >= m22) {
-    const k = Math.sqrt(1 + m11 - m00 - m22) * 2;
-    q = [(m01 + m10) / k, 0.25 * k, (m12 + m21) / k, (m02 - m20) / k];
-  } else {
-    const k = Math.sqrt(1 + m22 - m00 - m11) * 2;
-    q = [(m02 + m20) / k, (m12 + m21) / k, 0.25 * k, (m10 - m01) / k];
+/**
+ * Every rig node's pose at timeline time t relative to the rig root (positions `p`, rotations `q`), plus the
+ * Camera's field of view: each node's rest transform with whatever the clip animates replaced.
+ */
+function rigPose(rig: Rig, t: number): { p: Vec3[]; q: Quat[]; fov: number } {
+  const clip = clipAt(rig.cam.clips, t);
+  const f = clip ? ((Math.min(t, clip.end) - clip.start) * clip.scale + clip.clipIn - clip.t0) * clip.rate : 0;
+  const v3 = [0, 0, 0];
+  const v1 = [0];
+  const n = rig.paths.length;
+  const p: Vec3[] = new Array(n);
+  const q: Quat[] = new Array(n);
+  let fov = rig.cam.fov;
+  for (let i = 0; i < n; i++) {
+    let lp = rig.rest[i].p;
+    let lq = rig.rest[i].q;
+    if (clip && i > 0) {
+      const path = rig.paths[i];
+      const pc = clip.channels[`${path}/p`];
+      if (pc) lp = sample(pc, 3, f, v3).slice(0, 3) as Vec3;
+      const ec = clip.channels[`${path}/e`];
+      if (ec) lq = unityEuler(sample(ec, 3, f, v3) as unknown as Vec3);
+      const fc = clip.channels[`${path}/fov`];
+      if (fc) fov = sample(fc, 1, f, v1)[0];
+    }
+    const k = rig.parents[i];
+    if (k < 0) {
+      p[i] = [0, 0, 0]; // the root: placed by the caller
+      q[i] = [0, 0, 0, 1];
+    } else {
+      p[i] = add(p[k], qrot(q[k], lp));
+      q[i] = qmul(q[k], lq);
+    }
   }
-  const qn = Math.hypot(q[0], q[1], q[2], q[3]);
-  return [q[0] / qn, q[1] / qn, q[2] / qn, q[3] / qn];
+  return { p, q, fov };
+}
+
+const _m = new THREE.Matrix4();
+const _q = new THREE.Quaternion();
+const _r = new THREE.Vector3();
+const _u = new THREE.Vector3();
+const _f = new THREE.Vector3();
+const UP = new THREE.Vector3(0, 1, 0);
+
+/**
+ * Unity's Quaternion.LookRotation(d) with world up: the rotation whose forward (+z) is d. Unity is left-handed,
+ * so right = up × forward and up' = forward × right; three builds the quaternion from that basis.
+ */
+function lookRotation(d: Vec3): Quat {
+  _f.set(d[0], d[1], d[2]);
+  if (_f.lengthSq() < 1e-10) return [0, 0, 0, 1];
+  _f.normalize();
+  _r.crossVectors(UP, _f);
+  if (_r.lengthSq() < 1e-12) _r.set(1, 0, 0);
+  _r.normalize();
+  _u.crossVectors(_f, _r);
+  _q.setFromRotationMatrix(_m.makeBasis(_r, _u, _f));
+  return [_q.x, _q.y, _q.z, _q.w];
 }
 
 /** Unity's Vector3.SmoothDamp with no speed limit, in place on (pos, vel). */
@@ -168,13 +194,13 @@ function smoothDamp(pos: Vec3, vel: Vec3, target: Vec3, smoothTime: number, dt: 
     out[i] = target[i] + (change + temp) * exp;
   }
   // don't overshoot the target
-  const a = [target[0] - pos[0], target[1] - pos[1], target[2] - pos[2]];
-  const b = [out[0] - target[0], out[1] - target[1], out[2] - target[2]];
+  const a = sub(target, pos);
+  const b = sub(out, target);
   if (a[0] * b[0] + a[1] * b[1] + a[2] * b[2] > 0) {
-    for (let i = 0; i < 3; i++) {
-      vel[i] = 0;
-      out[i] = target[i];
-    }
+    out[0] = target[0];
+    out[1] = target[1];
+    out[2] = target[2];
+    vel[0] = vel[1] = vel[2] = 0;
   }
   pos[0] = out[0];
   pos[1] = out[1];
@@ -193,68 +219,86 @@ interface Tracker {
   vel: Vec3;
 }
 
+interface Loaded {
+  json: TimelineCameraJson;
+  rigs: Map<string, Rig>;
+}
+
 /**
  * Plays a live's song camera timelines, following Inspix.Timeline.ActiveCameraMixerBehaviour and
- * LiveCameraTrackCore (5.1.0; the RVAs are in CLAUDE.md "Timeline cameras"). Per frame, after the members
- * are posed: the clips in force (clip1 = the earlier, clip2 = one blending in), each with a base point
- * tracker, then the camera rig of clip1 with its root moved onto its base point.
+ * LiveCameraTrackCore (5.1.0; CLAUDE.md "Timeline cameras"). Per frame, after the members are posed: the
+ * clips in force (clip1 = the earlier, clip2 = one blending in), each with a base point tracker, then the
+ * camera rig of clip1 with its root moved onto its base point.
  *
- * Stateful like the game (SmoothDamp over the frames shown): a jump in time (a seek, a step back, a
- * pause longer than a moment) snaps every tracker to its target, as a clip start does in the game.
+ * Stateful like the game (SmoothDamp over the frames shown): a jump in time (a seek, a step back, a pause
+ * longer than a moment) snaps every tracker to its target, as a clip start does in the game.
  */
 export class TimelineCameraPlayer {
-  private cache = new Map<string, Promise<void>>();
-  private ready = new Map<string, TimelineCameraJson | null>();
+  private pending = new Map<string, Promise<void>>();
+  private ready = new Map<string, Loaded | null>();
   private trackers: Tracker[] = [];
   private lastKey = "";
   private lastT = NaN;
 
   constructor(private liveBase: string, private onLoad: () => void) {}
 
+  /** Start loading a timeline's camera; a missing file (404) isn't asked for again, other failures are retried. */
   private load(timeline: string) {
-    if (this.cache.has(timeline)) return;
-    this.cache.set(
+    if (this.ready.has(timeline) || this.pending.has(timeline)) return;
+    this.pending.set(
       timeline,
       fetch(`${this.liveBase}/camera/${timeline}.json`)
-        .then((r) => (r.ok ? (r.json() as Promise<TimelineCameraJson>) : Promise.reject(new Error(`HTTP ${r.status}`))))
-        .then((j) => {
-          this.ready.set(timeline, j);
+        .then(async (r) => {
+          if (r.status === 404) {
+            this.ready.set(timeline, null);
+            return;
+          }
+          if (!r.ok) throw new Error(`HTTP ${r.status}`);
+          const json = (await r.json()) as TimelineCameraJson;
+          const rigs = new Map(Object.entries(json.cameras).map(([k, c]) => [k, makeRig(c)]));
+          this.ready.set(timeline, { json, rigs });
           this.onLoad();
         })
-        .catch(() => {
-          setTimeout(() => this.cache.delete(timeline), RETRY_MS);
-        }),
+        .catch(() => new Promise<void>((resolve) => setTimeout(resolve, RETRY_MS)))
+        .finally(() => this.pending.delete(timeline)),
     );
   }
 
-  /** Start loading a timeline's camera (when its segment is near). */
-  prefetch(timeline: string) {
-    this.load(timeline);
+  /** Load the timelines playing now and next, and drop the others (0.5–1.7 MB each). */
+  keep(current: string | null, next: string | null) {
+    for (const k of [...this.ready.keys()]) if (k !== current && k !== next && this.ready.get(k)) this.ready.delete(k);
+    if (next) this.load(next);
   }
 
   /**
    * The on-air camera at time t of a song timeline (t from the timeline's start), or null while its camera
-   * file loads or before its first clip (the game then shows its reference camera).
+   * file loads, if it has none, or before its first clip (the game then shows its reference camera).
    */
   pose(timeline: string, t: number, bone: BoneLookup): CameraPose | null {
-    const json = this.ready.get(timeline);
-    if (!json) {
+    const loaded = this.ready.get(timeline);
+    if (!loaded) {
       this.load(timeline);
       return null;
     }
+    const { json } = loaded;
     const dt = t - this.lastT;
     if (timeline !== this.lastKey || !(dt >= 0 && dt < 0.25)) this.trackers = []; // a jump: snap
     this.lastKey = timeline;
     this.lastT = t;
 
-    // ActiveCameraMixerBehaviour.ProcessFrame: the first two clips with weight >= 0.01; none -> the last pair holds
-    const live = json.active.filter((c) => c.start <= t && t < c.end);
-    let clip1: ActiveClip | null = live[0] ?? null;
-    let clip2: ActiveClip | null = live[1] ?? null;
-    if (!clip1) {
-      clip1 = [...json.active].reverse().find((c) => c.start <= t) ?? null;
-      clip2 = null;
+    // ActiveCameraMixerBehaviour.ProcessFrame: the first two clips with weight >= 0.01; none -> the last clip holds
+    let clip1: ActiveClip | null = null;
+    let clip2: ActiveClip | null = null;
+    let last: ActiveClip | null = null;
+    for (const c of json.active) {
+      if (c.start > t) break;
+      last = c;
+      if (t < c.end) {
+        if (!clip1) clip1 = c;
+        else if (!clip2) clip2 = c;
+      }
     }
+    clip1 ??= last;
     if (!clip1) return null;
     // clip1's weight while clip2 mixes in over their overlap
     const w1 = clip2 ? 1 - easeInOut(Math.min(1, Math.max(0, (t - clip2.start) / Math.max(1e-6, clip1.end - clip2.start)))) : 1;
@@ -264,16 +308,16 @@ export class TimelineCameraPlayer {
     this.trackers = this.trackers.filter((k) => k.clip === clip1 || k.clip === clip2);
 
     if (clip2 && b2 && clip2.camera === clip1.camera && clip1.mode === 0 && clip2.mode === 0) {
-      return this.build(json, clip1, t, lerp3(b2, b1, w1), null);
+      return this.build(loaded, clip1, t, lerp3(b2, b1, w1), null);
     }
     if (clip2 && b2 && clip2.camera === clip1.camera && clip1.mode === 1 && clip2.mode === 1 && clip1.aim === clip2.aim && clip1.aimRoot === clip2.aimRoot) {
-      return this.build(json, clip1, t, b1, lerp3(b2, b1, w1));
+      return this.build(loaded, clip1, t, b1, lerp3(b2, b1, w1));
     }
     if (clip2 && b2 && w1 < 0.5) {
       // the game cross-dissolves two cameras (AlphaBlendCamera); one view here, cut halfway through
-      return this.build(json, clip2, t, b2, clip2.mode === 1 ? b2 : null);
+      return this.build(loaded, clip2, t, b2, clip2.mode === 1 ? b2 : null);
     }
-    return this.build(json, clip1, t, b1, clip1.mode === 1 ? b1 : null);
+    return this.build(loaded, clip1, t, b1, clip1.mode === 1 ? b1 : null);
   }
 
   /** AvatarTracePosition: the clip's base point, damped (SmoothDamp) or frozen at its start. */
@@ -319,22 +363,35 @@ export class TimelineCameraPlayer {
     return { target: p, complete };
   }
 
+  /** The rig holding a scene path (a camera's key is a prefix of its nodes' paths), and the node's index. */
+  private node(loaded: Loaded, path: string): { rig: Rig; i: number } | null {
+    for (const [key, rig] of loaded.rigs) {
+      if (path !== key && !path.startsWith(`${key}/`)) continue;
+      const i = rig.index.get(path.slice(key.length + 1));
+      if (i !== undefined) return { rig, i };
+    }
+    return null;
+  }
+
   /**
    * ActiveCameraMixerBehaviour.BuildCameraState: the rig with its root (AnimationRoot, whose rotation is
    * left as authored) at `root`; a look-at shot instead keeps the camera at its offset from the root as if
-   * the root were at the origin, moves the aim root onto `lookAt` and turns the camera to the aim target.
+   * the root were at the origin, moves the aim root onto `lookAt` and turns the camera to the aim target
+   * (which may belong to another rig).
    */
-  private build(json: TimelineCameraJson, clip: ActiveClip, t: number, root: Vec3, lookAt: Vec3 | null): CameraPose | null {
-    const cam = json.cameras[clip.camera];
-    if (!cam) return null;
-    const rp = rigPose(cam, t);
-    const r = cam.rest[""];
-    const rootQ = qmul([json.parent[3], json.parent[4], json.parent[5], json.parent[6]], [r[3], r[4], r[5], r[6]]);
-    const offset = qrot(rootQ, rp.camera.p);
-    if (!lookAt) return { position: add(root, offset), rotation: qmul(rootQ, rp.camera.q), fov: rp.fov };
-    const aimRoot = rp.aim.get(clip.aimRoot);
-    const aimMove = rp.aim.get(`${clip.aimRoot}/${clip.aim}`);
-    const aim = aimRoot && aimMove ? add(lookAt, qrot(rootQ, [aimMove.p[0] - aimRoot.p[0], aimMove.p[1] - aimRoot.p[1], aimMove.p[2] - aimRoot.p[2]])) : lookAt;
-    return { position: offset, rotation: lookRotation([aim[0] - offset[0], aim[1] - offset[1], aim[2] - offset[2]]), fov: rp.fov };
+  private build(loaded: Loaded, clip: ActiveClip, t: number, root: Vec3, lookAt: Vec3 | null): CameraPose | null {
+    const rig = loaded.rigs.get(clip.camera);
+    if (!rig) return null;
+    const pose = rigPose(rig, t);
+    const offset = qrot(rig.rootQ, pose.p[rig.camNode]);
+    if (!lookAt) return { position: add(root, offset), rotation: qmul(rig.rootQ, pose.q[rig.camNode]), fov: pose.fov };
+    let aim = lookAt;
+    const aimRoot = this.node(loaded, clip.aimRoot);
+    const aimMove = this.node(loaded, clip.aim);
+    if (aimRoot && aimMove && aimRoot.rig === aimMove.rig) {
+      const ap = aimRoot.rig === rig ? pose : rigPose(aimRoot.rig, t);
+      aim = add(lookAt, qrot(aimRoot.rig.rootQ, sub(ap.p[aimMove.i], ap.p[aimRoot.i])));
+    }
+    return { position: offset, rotation: lookRotation(sub(aim, offset)), fov: pose.fov };
   }
 }

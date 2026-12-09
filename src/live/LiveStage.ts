@@ -36,7 +36,7 @@ import { humanBoneName, itemAssetId, itemsAt, prepareItem, type ItemTable, type 
 import { BUILTIN_UNLIT_TEXTURE, TvScreens, imagesAt, placeProp, prepareProp, propAssetId, type PropEntry, type PropsJson } from "./props";
 import { FootShadow, footShadowOn } from "./footShadow";
 import { broadcastPose, programCameraType, type CameraJson, type CameraPose } from "./broadcastCamera";
-import { HUMAN_BODY_BONES, TimelineCameraPlayer } from "./timelineCamera";
+import { TimelineCameraPlayer } from "./timelineCamera";
 import { TimedAssets, wallSecondsAt, type TimedJson } from "./timedAssets";
 
 import { MEMBER_COLORS } from "./memberColors";
@@ -2070,12 +2070,13 @@ export class LiveStage {
     const tls = this.index.timelines;
     let i = -1;
     for (let k = 0; k < tls.length; k++) if (tls[k].start <= t) i = k;
-    const next = tls[i + 1];
-    if (next && list.includes(next.timeline) && next.start - t < 30) cams.prefetch(next.timeline);
     const seg = tls[i];
-    if (!seg || !list.includes(seg.timeline)) return null;
+    const next = tls[i + 1];
+    const current = seg && list.includes(seg.timeline) ? seg.timeline : null;
+    cams.keep(current, next && list.includes(next.timeline) && next.start - t < 30 ? next.timeline : null);
+    if (!current) return null;
     this.boneCache.clear();
-    return cams.pose(seg.timeline, t - seg.start, (cid, bone) => this.boneWorld(cid, bone));
+    return cams.pose(current, t - seg.start, (cid, bone) => this.boneWorld(cid, bone));
   }
 
   /** A member's HumanBodyBones bone in Unity world space from her pose this frame, or null if she isn't there. */
@@ -2084,12 +2085,15 @@ export class LiveStage {
     const rig = m?.active;
     if (!m?.present || !m.pose || !rig) return null;
     if (!this.boneCache.has(cid)) this.boneCache.set(cid, rig.solver.globalPositions(m.pose));
-    const node = rig.solver.av.bones[HUMAN_BODY_BONES[bone] ?? ""];
+    const name = humanBoneName(bone);
+    const node = name === null ? undefined : rig.solver.av.bones[name];
     return node === undefined ? null : (this.boneCache.get(cid)?.[node] ?? null);
   }
 
   private applyBroadcastCamera(t: number) {
-    // a live without the switcher's track (camera.json) but with song cameras follows the songs' cameras
+    // a live without the switcher's track (camera.json) but with song cameras follows the songs' cameras;
+    // one with it holds the view until the track has loaded
+    if (this.index.camera && !this.cameraTrack) return;
     const type = this.cameraTrack ? programCameraType(this.cameraTrack, t) : 10;
     const pose = type === 10 ? this.timelinePose(t) : broadcastPose(this.cameraTrack!, this.index.cameras ?? [], t);
     if (!pose) return; // a camera type camera.json doesn't have: hold the last view
