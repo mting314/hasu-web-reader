@@ -222,7 +222,7 @@ const sharedTexLoader = new THREE.TextureLoader();
 
 /** Game material values for a costume GLB (`<name>_materials.json` beside it); empty if absent. */
 function loadToonParamsCached(glbUrl: string): Promise<Record<string, ToonMaterialParams>> {
-  const url = glbUrl.replace(/\.glb$/, "_materials.json");
+  const url = glbUrl.replace(/\.glb(\?|$)/, "_materials.json$1"); // keeps the GLB's ?v= (same directory)
   let p = toonParamsCache.get(url);
   if (!p) {
     p = fetch(url)

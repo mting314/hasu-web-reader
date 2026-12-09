@@ -7,6 +7,7 @@ import {
   prepareV4SignInput,
   validateObjectPath,
   verifyDevKey,
+  parseVersion,
 } from "./server.mjs";
 
 function invoke(handler, { method = "GET", url = "/", headers = {} } = {}) {
@@ -130,5 +131,22 @@ const dumpWithKey = await invoke(handler, {
   headers: { origin: "https://mting314.github.io" },
 });
 assert.equal(dumpWithKey.status, 403);
+
+// ?v= (the client's directory version) is part of the cache key: a new version is signed afresh,
+// the same version is reused, and a malformed one counts as none
+assert.equal(parseVersion("/3d/a.glb"), "");
+assert.equal(parseVersion("/3d/a.glb?v=ab12cd34"), "ab12cd34");
+assert.equal(parseVersion("/3d/a.glb?x=1&v=ab12cd34"), "ab12cd34");
+assert.equal(parseVersion("/3d/a.glb?v=../../etc"), "");
+assert.equal(parseVersion("/3d/a.glb?v=" + "a".repeat(33)), "");
+const before = signCalls;
+const v1 = await invoke(handler, { url: "/3d/motions/mot_00_00010.glb?v=aaaa1111", headers: { origin: "https://mting314.github.io" } });
+const v1again = await invoke(handler, { url: "/3d/motions/mot_00_00010.glb?v=aaaa1111", headers: { origin: "https://mting314.github.io" } });
+const v2 = await invoke(handler, { url: "/3d/motions/mot_00_00010.glb?v=bbbb2222", headers: { origin: "https://mting314.github.io" } });
+assert.equal(v1.status, 302);
+assert.equal(v2.status, 302);
+assert.equal(signCalls - before, 2);
+assert.equal(v1.headers.location, v1again.headers.location);
+assert.notEqual(v1.headers.location, v2.headers.location);
 
 console.log("All asset-signer tests passed.");
