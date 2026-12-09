@@ -4,6 +4,8 @@
  * clip takes as long as the GPU needs rather than its own length. The clip is video only: the signer
  * adds the live's audio for that stretch (share.mjs, `addAudio`).
  *
+ * The viewer doesn't show the render: freezeFrame covers the stage with the frame at the share time.
+ *
  * GPU load: frames are paced by requestAnimationFrame. Each display frame renders as many clip
  * frames as fit in FRAME_BUDGET_MS and always at least one, so a slow device renders one per display
  * frame, i.e. no more than playing the live, and a fast one finishes sooner. Each frame is copied
@@ -56,6 +58,30 @@ export async function offlineRenderSupported(): Promise<boolean> {
 }
 
 const nextFrame = () => new Promise<number>((r) => requestAnimationFrame(r));
+
+/**
+ * Hide the render: draw live time t once more and lay a copy of it over the stage canvas, so the
+ * viewer shows that still frame while renderClip draws the clip's frames underneath (instead of the
+ * view racing through the stretch). Call remove() once the stage is back at t (after a frame).
+ */
+export function freezeFrame(stage: LiveStage, t: number): { remove: () => Promise<void> } {
+  const src = stage.renderer.domElement;
+  stage.update(t); // the drawing buffer isn't kept between frames: draw one to copy, now
+  const cover = document.createElement("canvas");
+  cover.width = src.width;
+  cover.height = src.height;
+  cover.getContext("2d")!.drawImage(src, 0, 0);
+  Object.assign(cover.style, { position: "absolute", inset: "0", width: "100%", height: "100%", pointerEvents: "none" });
+  src.after(cover); // inside the stage's container, under the camera buttons and minimap
+  return {
+    remove: async () => {
+      // two frames: the render loop has redrawn t by then, so nothing flashes
+      await nextFrame();
+      await nextFrame();
+      cover.remove();
+    },
+  };
+}
 
 /**
  * Render [from, from + seconds) of stage time (motion time: the viewer adds its audio offset) and

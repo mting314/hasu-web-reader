@@ -376,10 +376,24 @@ the tags come from here instead:
      `addAudio: true`.
      - Frames are paced by `requestAnimationFrame`: as many per display frame as fit in 10 ms, and at
        least one. The viewer's React UI holds still meanwhile.
+     - The render is invisible: `freezeFrame` lays a copy of the share time's frame over the stage
+       canvas while the clip draws underneath. It comes off before the upload.
      - Measured on an M-series Mac: 8 s of clip in ~3.3 s.
      - With the CPU throttled 4×: 5 s in ~11 s, where normal playback manages 1.9 fps. So it never
        loads a device more than playing the live does.
    - **Elsewhere,** it records the stretch in real time with the practice recorder, sound included.
+   - **Instant replay ("Link with the last N s you watched", `src/live/replayBuffer.ts`; View →
+     "Instant replay for sharing", on by default).** While playing at 1×, the viewer keeps encoding
+     the stage into a rolling buffer of the last 16 s: 960 px, 30 fps, a key frame every second.
+     Sharing then only muxes existing packets, about 2.4 s from click to link.
+     - It follows live time: a pause keeps the buffer, while a seek or another speed starts it over.
+     - It runs only with a **hardware** H.264 encoder. On a desktop it cost about 5% of the frame
+       rate (94.7 → 90.3 fps, 0.1 ms a frame).
+     - On an emulated low-end phone (2 cores, 2 GB, SwiftShader GPU, no hardware encoder), software
+       encoding took playback from 5.0 to 3.8 fps and still dropped 45% of frames. There it now
+       switches itself off (8.7 vs 8.8 fps).
+     - It also switches off if a 3-second window shows more than 4 ms of main-thread work per frame,
+       or more than 30% of frames dropped.
 2. `POST /api/share` (origin-checked like the assets) with `{live, t, seconds, mime, bytes, width,
    height, title, view}`. It checks `live` (`fes-`/`wm-` id whose `live/<id>/index.json` exists), the
    type (`video/mp4` / `video/webm`), ≤ 10 MB, ≤ 15 s, 10 shares an hour per IP (in memory, per

@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Check, Copy, Film, Loader2, Share2, X } from "lucide-react";
+import { Check, Copy, Film, History, Loader2, Share2, X } from "lucide-react";
 import { fmtSec } from "./format";
 import { PREVIEW_LENGTHS } from "./shareClip";
 
@@ -29,12 +29,18 @@ export default function ShareButton({
   title,
   getTime,
   makePreviewLink,
+  replaySeconds,
+  makeReplayLink,
 }: {
   liveId: string;
   title?: string;
   getTime: () => number;
   /** Record `seconds` from `from` and upload it; resolves to the preview link (LiveViewer). */
   makePreviewLink?: (from: number, seconds: number, onStage: (stage: string) => void) => Promise<string>;
+  /** Seconds the instant-replay buffer holds (replayBuffer.ts). */
+  replaySeconds?: () => number;
+  /** A link whose preview is the last `seconds` played, from the replay buffer (no rendering). */
+  makeReplayLink?: (seconds: number, onStage: (stage: string) => void) => Promise<string>;
 }) {
   const [open, setOpen] = useState(false);
   const [previewSeconds, setPreviewSeconds] = useState<number>(8);
@@ -42,6 +48,8 @@ export default function ShareButton({
   const [preview, setPreview] = useState<{ at: number; url: string } | null>(null);
   const [previewStage, setPreviewStage] = useState<string | null>(null);
   const [previewError, setPreviewError] = useState<string | null>(null);
+  /** Replay seconds available when the popover opened (the buffer only grows while playing). */
+  const [replayAvailable, setReplayAvailable] = useState(0);
   const [at, setAt] = useState(0);
   const [withTime, setWithTime] = useState(true);
   const [copied, setCopied] = useState(false);
@@ -75,6 +83,7 @@ export default function ShareButton({
       if (!previewStage) {
         setAt(getTime());
         setPreviewError(null);
+        setReplayAvailable(replaySeconds?.() ?? 0);
       }
       setCopied(false);
       setCopyFailed(false);
@@ -94,6 +103,28 @@ export default function ShareButton({
       setWithTime(true);
       setOpen(true); // closed while it recorded: show the link
       // copied straight away where the browser still allows it this long after the click; else Copy does
+      navigator.clipboard?.writeText(link).then(() => setCopied(true), () => {});
+    } catch (e) {
+      setPreviewError(e instanceof Error ? e.message : String(e));
+      setOpen(true);
+    } finally {
+      setPreviewStage(null);
+    }
+  };
+
+  /** The last few seconds played, straight from the replay buffer. */
+  const replaySecondsToShare = Math.min(previewSeconds, Math.floor(replayAvailable));
+  const canReplay = !!makeReplayLink && replaySecondsToShare >= 3;
+  const makeReplay = async () => {
+    if (!makeReplayLink || previewStage) return;
+    setPreviewError(null);
+    setCopied(false);
+    setPreviewStage("Preparing…");
+    try {
+      const link = await makeReplayLink(replaySecondsToShare, setPreviewStage);
+      setPreview({ at, url: link });
+      setWithTime(true);
+      setOpen(true);
       navigator.clipboard?.writeText(link).then(() => setCopied(true), () => {});
     } catch (e) {
       setPreviewError(e instanceof Error ? e.message : String(e));
@@ -189,8 +220,20 @@ export default function ShareButton({
             />
             Start at <span className="font-mono text-slate-100">{fmtSec(at)}</span>
           </label>
-          {makePreviewLink && (
+          {(makePreviewLink || canReplay) && (
             <div className="mt-3 border-t border-slate-700/70 pt-2.5">
+              {canReplay && (
+                <button
+                  type="button"
+                  onClick={() => void makeReplay()}
+                  disabled={previewStage !== null}
+                  className="mb-1.5 flex w-full items-center justify-center gap-1.5 rounded bg-amber-500/90 py-1.5 font-semibold text-black hover:bg-amber-400 disabled:opacity-60"
+                  title="Link with a video preview of what you just watched: the last seconds played, ready at once (instant replay)"
+                >
+                  <History size={12} /> Link with the last {replaySecondsToShare} s you watched
+                </button>
+              )}
+              {makePreviewLink && (
               <div className="flex items-center gap-1.5">
                 <button
                   type="button"
@@ -200,7 +243,7 @@ export default function ShareButton({
                   title="Record a few seconds from this time and make a link whose Discord (and other chat) embed plays it"
                 >
                   {previewStage ? <Loader2 size={12} className="animate-spin" /> : <Film size={12} />}
-                  {previewStage ?? (preview && preview.at === at ? "Record the preview again" : "Link with a video preview")}
+                  {previewStage ?? (preview && preview.at === at ? "Make the preview again" : `Link with a preview from ${fmtSec(at)}`)}
                 </button>
                 <select
                   value={previewSeconds}
@@ -214,6 +257,7 @@ export default function ShareButton({
                   ))}
                 </select>
               </div>
+              )}
               <div className="mt-1.5 text-[11px] leading-snug text-slate-400">
                 {previewStage
                   ? "Records what's on screen from " + fmtSec(at) + " at 1× (camera, follow and fan cam included). Keep this tab in front."

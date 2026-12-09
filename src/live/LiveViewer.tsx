@@ -15,7 +15,8 @@ import { assetUrl } from "../remoteAssets";
 import { ReloadLatestFilesButton } from "../components/ReloadLatestFilesButton";
 import { ClipRecorder, downloadBlob, recordingSupported } from "./recorder";
 import { PREVIEW_BITRATE, shareSupported, uploadShare, type PreviewClip } from "./shareClip";
-import { offlineRenderSupported, renderClip } from "./shareRender";
+import { freezeFrame, offlineRenderSupported, renderClip } from "./shareRender";
+import { ReplayBuffer } from "./replayBuffer";
 import LiveBrowser from "./LiveBrowser";
 import { CrashGuard, clearCrashReports, crashReports, type CrashReport } from "./diagnostics";
 import type { StageDiagnostics } from "./LiveStage";
@@ -93,6 +94,8 @@ type Settings = {
   split: boolean;
   /** Formation minimap overlay. */
   minimap: boolean;
+  /** Instant replay: keep encoding the last seconds played, so "Share the last N s" is instant (replayBuffer.ts). */
+  replay: boolean;
   /** Spin/walk markers: timeline ticks, early cues and floor arrows (moves.ts). */
   moves: boolean;
   /** The venue model (index.stage) instead of the placeholder floor; off by default (~26 MB). */
@@ -181,7 +184,7 @@ const fullscreenElement = () =>
 const DEFAULTS: Settings = {
   rate: 1, mirror: false, offsetMs: 0, hidden: [], skeleton: false, volume: 1, muted: false,
   othersOpacity: 1, fanFacing: false, loopGap: 0, segments: [],
-  split: false, minimap: true,
+  split: false, minimap: true, replay: true,
   moves: false, stage: false, covers: false,
   ...QUALITY.game.detail,
 };
@@ -287,6 +290,9 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
   const recRef = useRef<Recording | null>(null);
   /** A share preview is being rendered offline: the render loop leaves the stage alone. */
   const clipRenderRef = useRef(false);
+  /** The instant-replay buffer (settings.replay), fed by the render loop. */
+  const replayRef = useRef<ReplayBuffer | null>(null);
+  const [replayOff, setReplayOff] = useState<string | null>(null);
   const [rec, setRec] = useState<{ phase: "starting" | "recording" | "saving"; seconds: number; length: number | null } | null>(null);
   const [recNote, setRecNote] = useState<string | null>(null);
   const recSupported = useMemo(recordingSupported, []);
@@ -559,6 +565,10 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
         if (!clipRenderRef.current && stage.needsUpdate(t) && (!fpsCap || now - lastDraw >= interval - 1)) {
           lastDraw = fpsCap && now - lastDraw < 2 * interval ? lastDraw + interval : now;
           stage.update(t); // draws the move-cue arrows through onPosed, after posing
+          // instant replay: the frame just drawn, while playing at 1× (live time = the audio clock)
+          if (replayRef.current && !clock.paused && clock.rate === 1 && !r) {
+            replayRef.current.capture(stage.renderer.domElement, clock.time);
+          }
           drawsSinceDiag++;
         }
         // Auto quality counts animation frames while playing (not draws, so a frame cap isn't slow);
@@ -1035,6 +1045,51 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
     else void startRecording();
   }, [startRecording, stopRecording]);
 
+  // instant replay: one buffer per live while the setting is on (replayBuffer.ts); ?debug=1 exposes it
+  // as window.__replay for measuring
+  useEffect(() => {
+    if (!settings.replay || !index || !ReplayBuffer.supported()) return;
+    const rb = new ReplayBuffer((reason) => setReplayOff(reason));
+    replayRef.current = rb;
+    setReplayOff(null);
+    if (params.get("debug") === "1") (window as unknown as { __replay?: ReplayBuffer }).__replay = rb;
+    return () => {
+      rb.dispose();
+      if (replayRef.current === rb) replayRef.current = null;
+    };
+  }, [settings.replay, index, params]);
+
+  /** How the stage is being filmed, kept with a share in case old previews are ever re-rendered. */
+  const currentView = () => {
+    const stage = stageRef.current;
+    return {
+      camera: onAir ? "onAir" : camera, follow, fanCam, mirror, split,
+      position: stage?.camera.position.toArray().map((v) => +v.toFixed(3)),
+      target: stage?.controls.target.toArray().map((v) => +v.toFixed(3)),
+      fov: stage?.camera.fov,
+    };
+  };
+
+  /** "Share the last N s": the replay buffer's clip, no rendering (ShareButton). */
+  const makeReplayLink = useCallback(
+    async (seconds: number, onStage: (stage: string) => void): Promise<string> => {
+      const rb = replayRef.current;
+      if (!rb) throw new Error("Instant replay is off");
+      onStage("Preparing…");
+      const clip = await rb.clip(seconds);
+      const label = songAt(clip.t0)?.label;
+      const title = [index?.title ?? liveId, label, fmtSec(clip.t0)].filter(Boolean).join(" · ");
+      return uploadShare(
+        { live: liveId, t: clip.t0, seconds: clip.seconds, title, view: currentView(), addAudio: true },
+        { blob: clip.blob, mime: "video/mp4", width: clip.width, height: clip.height },
+        onStage,
+      );
+    },
+    // currentView reads the latest camera state on each call
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [songAt, index, liveId, onAir, camera, follow, fanCam, mirror, split],
+  );
+
   const playRateRef = useRef(playRate);
   playRateRef.current = playRate;
   /**
@@ -1077,10 +1132,13 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
         while (performance.now() < deadline && !(ready(from + offset) && ready(b + offset - 0.05))) {
           await new Promise((r) => setTimeout(r, 100));
         }
+        // the viewer holds the share time's frame while the clip renders underneath
+        const frozen = freezeFrame(stage, from + offset);
         clipRenderRef.current = true;
         let lastPct = -1;
+        let rendered: Awaited<ReturnType<typeof renderClip>>;
         try {
-          const rendered = await renderClip(stage, {
+          rendered = await renderClip(stage, {
             from: from + offset,
             seconds: b - from,
             ready,
@@ -1090,16 +1148,17 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
               if (pct !== lastPct) onStage(`Making the preview… ${(lastPct = pct)}%`);
             },
           });
-          console.info("[share] rendered offline", JSON.stringify({ waitedForLoadMs: Math.round(performance.now() - readyFrom - rendered.stats.totalMs), ...rendered.stats }));
-          return await uploadShare(
-            { ...request, addAudio: true },
-            { blob: rendered.blob, mime: "video/mp4", width: rendered.width, height: rendered.height },
-            onStage,
-          );
         } finally {
           clipRenderRef.current = false;
           seek(from); // back where the share started; the render loop redraws it
+          await frozen.remove(); // the live view is back before the upload starts
         }
+        console.info("[share] rendered offline", JSON.stringify({ waitedForLoadMs: Math.round(performance.now() - readyFrom - rendered.stats.totalMs), ...rendered.stats }));
+        return uploadShare(
+          { ...request, addAudio: true },
+          { blob: rendered.blob, mime: "video/mp4", width: rendered.width, height: rendered.height },
+          onStage,
+        );
       }
 
       onStage(`Recording a ${Math.round(b - from)} s preview…`);
@@ -1238,6 +1297,8 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
             title={index?.title}
             getTime={() => clockRef.current?.time ?? time}
             makePreviewLink={recordingSupported() && shareSupported() ? makePreviewLink : undefined}
+            replaySeconds={() => replayRef.current?.availableSeconds ?? 0}
+            makeReplayLink={shareSupported() && replayRef.current ? makeReplayLink : undefined}
           />
         </div>
         <span className="hidden shrink-0 text-xs text-slate-500 wide:inline">
@@ -1744,6 +1805,18 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
               title="Front and back side by side: the right half always shows the left half's camera from behind (D)"
               checked={split}
               onChange={(v) => update({ split: v })}
+            />
+          )}
+          {ReplayBuffer.supported() && shareSupported() && (
+            <LabeledCheckbox
+              label="Instant replay for sharing"
+              title={
+                replayOff
+                  ? `Turned itself off: ${replayOff}`
+                  : "While playing, keep the last 15 s encoded so Share can link the last few seconds at once, without making the clip"
+              }
+              checked={settings.replay && !replayOff}
+              onChange={(v) => update({ replay: v })}
             />
           )}
           {choreo && (
