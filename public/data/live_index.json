@@ -189,7 +189,12 @@
     1023
    ],
    "recording": "mrs",
-   "video": true
+   "video": true,
+   "viewer": {
+    "id": "fes-20231030-2",
+    "songs": 3,
+    "members": 6
+   }
   },
   {
    "archiveId": "a50f4a67-0222-46ab-8ac9-10d1ae47353f",
@@ -228,7 +233,12 @@
     1023
    ],
    "recording": "mrs",
-   "video": true
+   "video": true,
+   "viewer": {
+    "id": "fes-20231228",
+    "songs": 4,
+    "members": 6
+   }
   },
   {
    "archiveId": "3f361d68-2491-4596-91bc-4d5e45c89b2a",
@@ -245,7 +255,12 @@
     1023
    ],
    "recording": "mrs",
-   "video": true
+   "video": true,
+   "viewer": {
+    "id": "fes-20240131",
+    "songs": 6,
+    "members": 6
+   }
   },
   {
    "archiveId": "e75a05f8-0feb-4a47-a6b7-b76cc42f52a8",

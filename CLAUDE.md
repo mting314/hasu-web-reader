@@ -90,11 +90,11 @@ recordings: the show timelines (`3d_timeline_*`) hold stage and camera clips, no
   (Localify's replay source) serves 89 ALST and 76 MRS recordings. `archive/alst/` in the bucket has
   the five ALST concerts: Bloom Garden Party (from the MEGA copy) and 撫子祭, A Day in Summer Light,
   竜胆祭 and The Buds after Snowmelt (mirrored from chocoie with `.inspect-tmp/tools/fetch_alst.py`,
-  every playlist segment checked). 17 concerts are in the viewer (`live/fes-<yyyymmdd>[-2]/`,
+  every playlist segment checked). 20 concerts are in the viewer (`live/fes-<yyyymmdd>[-2]/`,
   `public/data/live_index.json`): those 5 with `alst_export.py` (motion, `--faces`, `--subbones`,
-  `--items`), 12 MRS-era ones with `mrs_export.py` (branch `mrs-fes-live`). Not imported: 2023-12-28
-  and 2024-01-31 (downloaded to `.inspect-tmp/chocoie-mrs/`), 2023-10-30 第2部 (chocoie's copy misses a
-  segment); the six 2023-05 to 09 concerts have no recording anywhere we know of.
+  `--items`) and all 15 MRS-era ones with `mrs_export.py` (see "MRS recordings" below; the 2023 ones
+  use another motion packet). chocoie's copies of 2023-10-30 第1部 and 第2部 miss segments, shown as red
+  gaps on the timeline. The six 2023-05 to 09 concerts have no recording anywhere we know of.
 - **Run the live exporters from an up-to-date `origin/main`** (a worktree if the main checkout has
   others' uncommitted work): a pass from a stale checkout wrote costumes without `extras.unity` /
   `meshCategory` / tangents (flat shading, no member lighting; #26) and motion in world metres instead
@@ -602,6 +602,37 @@ Unity's own humanoid look-at, ported in `src/engine/storyLookAt.ts`:
   (not scale) onto the manipulator (`LiveStage.placeItems`). `CharacterPoseReceiver` also sends a
   grip pose id (e.g. 10011042 "L_Mic持ち"), but the `3d_pose_*` AvatarPoseSettings aren't in either
   final catalog, and the captured finger muscles already close round the mic.
+
+### MRS recordings (Fes×LIVE before 2025-05-29, `mrs_export.py`)
+
+Lives before ALST were recorded with Monobit MRS (`archive/mrs/<rec>/<name>.iarc` + 10 s
+`segment_*.ias`, mirrored from `assets.chocoie.com` with `.inspect-tmp/tools/fetch_mrs.py`).
+The MRS-era communicator code isn't in the 5.x dumps, so the payloads were read from the data;
+the formats are in `scripts/mrs_export.py`'s docstring. In short:
+- Timeline records `u32 ms | u8 type | u8 | u16 size`: 11 RPC (MrsFoundation object[] + a
+  `{0: send time}` option), 12 CommandPacket (the 102-byte one carries the stage timeline id that
+  starts: the setlist), 13 spawn, 14 destroy, 18 program audio (Opus).
+- The members' streams are ALST's in other wrappers: `ReceiveMotion(byte[542])` is the same
+  MotionPacket (no trailing time); `ReceiveLipSync` 6 bytes 0–100; `ReceiveExpression` 4 bytes
+  NextId, LastId, Weight×100, IsSwitchControl; visibility is `UpdateAvatarVisibility` on
+  VisibleCommunicator (`ReceiveVisible` belongs to FootShadowManipulator); costume spawn params
+  end with the avatar root as Quaternion (0x73) + Vector3 (0x71), like CharacterModelInitialData.
+- Time base: each RPC's send time maps to the timeline clock by a constant; the archive video
+  runs 0.7–0.8 s behind it (drifting) in 蓮華祭. `scripts/mrs_audio_sync.py` measures it by
+  cross-correlating the recording's MusicBroadcaster audio with the video's audio every 600 s and
+  prints `--sync` for the exporter.
+- **2023 recordings (103期 10月度 to 1月度) use another motion packet**: `SyncMotionData(byte[668])` on
+  each costume object, carrying Transform local rotations (packed quaternions in Unity's humanoid bone
+  order, plus the `subbone_gate4` rotation helpers) and the hips position rather than muscles.
+  `scripts/mrs_smd.py` inverts them through each costume's Avatar, so run the exporter with
+  `--avatars <costume dir>` after exporting those costumes; its docstring has the layout and checks.
+  Their lip-sync is a CommandPacket; no expressions were recorded.
+- Some archive videos start minutes into the recording (about 9 min for the 2023 lives); the exporter
+  drops what was recorded before the video, and `mrs_audio_sync.py` searches ±15 min when needed.
+  Segments missing from the mirror become index.json `gaps`, drawn red on the timeline.
+- These lives have no timeline bundles: `--details <archive details JSON>` labels the setlist from
+  the chapters (a song timeline starts a few seconds after its chapter) and sets `stage` from
+  `live_location_id`. No lighting.
 
 ### Live venue and its lighting (`export_live_stage.py`, `export_live_lighting.py`, `export_live_dmx.py`)
 

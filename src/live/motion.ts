@@ -33,6 +33,8 @@ export interface LiveIndex {
   }[];
   timelines: { start: number; timeline: string }[];
   chunks: { file: string; start: number; end: number }[];
+  /** [start, end] video seconds with no motion: segments missing from the recording (MRS exports). */
+  gaps?: [number, number][];
 }
 
 export interface MemberTrack {

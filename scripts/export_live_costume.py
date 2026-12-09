@@ -16,7 +16,8 @@ v' = 1 - v; bind poses M' = S M S with S = diag(-1, 1, 1), stored column-major.
 Face rig: in the prefab the face (`3d_face_<id>`: `<Chr>_Spine_03/Neck/Head`, eye bones, Face/Brow/Eye
 meshes) is a sibling of the body, and the game's FaceBonesCopier copies the body's spine03/neck/head/
 eye transforms onto it every frame. glTF can't express that, so `3d_face_<id>` is re-parented under
-the body's humanoid Head bone with a compensating transform: the rest pose is unchanged and the face
+the body's humanoid Head bone with a compensating transform that puts its Spine_03 on the body's
+UpperChest (FaceBonesCopier's placement; a face prefab's own rest offset is ignored), and the face
 follows the head rigidly. Don't animate the face rig's own Spine_03/Neck/Head nodes (that would apply
 the head motion twice); animate the body bones. The body Avatar's humanoid bone -> node name map is
 stored in scenes[0].extras.humanoidBones.
@@ -311,8 +312,8 @@ class CostumeExporter:
             self.notes.append(f"humanoid bones not in the prefab: {missing}")
         return out
 
-    def attach_face(self, head_name: str | None):
-        """Re-parent 3d_face_<id> under the body head, keeping its rest world transform."""
+    def attach_face(self, head_name: str | None, spine_name: str | None = None):
+        """Re-parent 3d_face_<id> under the body head, its Spine_03 on the body's (FaceBonesCopier)."""
         root_children = [i for i, p in enumerate(self.parent) if p == 0]
         face = next((i for i in root_children if self.names[i].startswith("3d_face")), None)
         if face is None:
@@ -329,7 +330,18 @@ class CostumeExporter:
             self.notes.append("body head bone not found; face left as is")
             return None
         W = self.world()
-        t, r, s = decompose(np.linalg.inv(W[head]) @ W[face])
+        # Place the face like FaceBonesCopier (which copies the body's spine03 world transform onto the
+        # face rig's <Chr>_Spine_03 every frame): the face rig's Spine_03 on the body's. Its rest world
+        # transform isn't reliable: 3d_costume_3021102203's face prefab root sits 1 m off on z.
+        face_spine = next((i for i, n in enumerate(self.names) if n.endswith("_Spine_03") and self._under(i, face)), None)
+        body_spine = next((i for i, n in enumerate(self.names) if n == spine_name and not self._under(i, face)), None)
+        target = W[face]
+        if face_spine is not None and body_spine is not None:
+            target = W[body_spine] @ np.linalg.inv(np.linalg.inv(W[face]) @ W[face_spine])
+        else:
+            self.notes.append("face rig placed at its prefab rest transform (no body UpperChest/Chest or "
+                              "face Spine_03 to align); check the face sits on the head")
+        t, r, s = decompose(np.linalg.inv(W[head]) @ target)
         self.rest[face] = [t, r / np.linalg.norm(r), s]
         self.parent[face] = head
         return face, head
@@ -650,7 +662,7 @@ class CostumeExporter:
     def run(self, out_dir: Path) -> tuple[Path, Path]:
         self.build_nodes()
         hum = self.humanoid()
-        attached = self.attach_face(hum.get("Head"))
+        attached = self.attach_face(hum.get("Head"), hum.get("UpperChest") or hum.get("Chest"))
         g = self.out.g
         g.samplers = [G.Sampler(magFilter=9729, minFilter=9987, wrapS=10497, wrapT=10497)]
         self.mesh_categories()
