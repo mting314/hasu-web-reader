@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
-  Bone, BookmarkPlus, Circle, Crosshair, Eye, EyeOff, FlipHorizontal2, LayoutGrid, Pause, Play, Repeat, RotateCcw, RotateCw, Square,
-  StepBack, StepForward, Video, Volume2, VolumeX, X,
+  Bone, BookmarkPlus, Circle, Crosshair, Eye, EyeOff, FlipHorizontal2, Info, LayoutGrid, Maximize2, Minimize2, Pause, Play, Repeat,
+  RotateCcw, RotateCw, Square, StepBack, StepForward, Video, Volume2, VolumeX, X,
 } from "lucide-react";
 import { ChunkStore, type LiveIndex } from "./motion";
 import { LiveStage, MEMBER_COLORS, type CameraPreset } from "./LiveStage";
@@ -124,6 +124,20 @@ const qualityOf = (s: Detail): Quality | null =>
 const DETAIL_STORAGE_KEY = "live-viewer:quality";
 const pick = (s: Detail): Detail => Object.fromEntries(DETAIL_KEYS.map((k) => [k, s[k]])) as Detail;
 
+/**
+ * Auto quality: when playback stays under SLOW_FPS for SLOW_WINDOW_MS (loading excluded), step down a
+ * preset and say so. It never steps up, and it's off for good once the user sets the quality by hand.
+ */
+const AUTO_STORAGE_KEY = "live-viewer:quality-auto";
+const AUTO_STEPS: Partial<Record<Quality, Quality>> = { game: "balanced", balanced: "light" };
+const SLOW_FPS = 25;
+const SLOW_WINDOW_MS = 3000;
+/** The "add to Home Screen for real full screen" tip, once dismissed. */
+const HOME_TIP_STORAGE_KEY = "live-viewer:home-screen-tip";
+const isTouch = () => matchMedia("(pointer: coarse)").matches;
+const fullscreenElement = () =>
+  document.fullscreenElement ?? (document as unknown as { webkitFullscreenElement?: Element | null }).webkitFullscreenElement ?? null;
+
 const DEFAULTS: Settings = {
   rate: 1, mirror: false, offsetMs: 0, hidden: [], skeleton: false, volume: 1, muted: false,
   othersOpacity: 1, fanFacing: false, loopGap: 0, segments: [],
@@ -164,8 +178,10 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
   const [settings, setSettings] = useState<Settings>(() => {
     try {
       const live = JSON.parse(localStorage.getItem(storageKey) ?? "{}");
-      const device = JSON.parse(localStorage.getItem(DETAIL_STORAGE_KEY) ?? "{}");
-      return { ...DEFAULTS, ...live, ...device };
+      const device = JSON.parse(localStorage.getItem(DETAIL_STORAGE_KEY) ?? "null");
+      // a first visit on a phone or tablet starts on Light rather than everything the game draws
+      const first = device === null && isTouch() ? QUALITY.light.detail : {};
+      return { ...DEFAULTS, ...first, ...live, ...device };
     } catch {
       return DEFAULTS;
     }
@@ -183,6 +199,90 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
   const [recNote, setRecNote] = useState<string | null>(null);
   const recSupported = useMemo(recordingSupported, []);
   const update = useCallback((p: Partial<Settings>) => setSettings((s) => ({ ...s, ...p })), []);
+  const autoQualityRef = useRef(localStorage.getItem(AUTO_STORAGE_KEY) !== "off");
+  /** A detail setting changed by hand: Auto quality stops for good. */
+  const updateDetail = useCallback((p: Partial<Detail>) => {
+    autoQualityRef.current = false;
+    localStorage.setItem(AUTO_STORAGE_KEY, "off");
+    update(p);
+  }, [update]);
+  const [autoNote, setAutoNote] = useState<{ from: Quality; to: Quality } | null>(null);
+  const stepDownRef = useRef(() => {});
+  stepDownRef.current = () => {
+    const to = quality && AUTO_STEPS[quality];
+    if (!quality || !to) return;
+    update(QUALITY[to].detail);
+    // a second step while the notice is up: Undo still goes back to where Auto started
+    setAutoNote((n) => ({ from: n?.from ?? quality, to }));
+  };
+  useEffect(() => {
+    if (!autoNote) return;
+    const id = window.setTimeout(() => setAutoNote(null), 10000);
+    return () => window.clearTimeout(id);
+  }, [autoNote]);
+  /** Loading (motion, models, the venue) slows frames for reasons quality can't fix; Auto skips it. */
+  const busyRef = useRef(true);
+
+  // full screen: the element's own when the browser allows it, else (iPhone Safari) the page's whole
+  // window ("fake"); either way just the stage, with the transport over it fading out while it plays
+  const rootRef = useRef<HTMLDivElement>(null);
+  const [fs, setFs] = useState<"native" | "fake" | null>(null);
+  const [homeTip, setHomeTip] = useState(false);
+  const [chromeShown, setChromeShown] = useState(true);
+  const chromeTimerRef = useRef(0);
+  const pokeChrome = useCallback(() => {
+    setChromeShown(true);
+    window.clearTimeout(chromeTimerRef.current);
+    chromeTimerRef.current = window.setTimeout(() => setChromeShown(false), 3000);
+  }, []);
+  useEffect(() => {
+    const sync = () => setFs((f) => (fullscreenElement() ? "native" : f === "native" ? null : f));
+    document.addEventListener("fullscreenchange", sync);
+    document.addEventListener("webkitfullscreenchange", sync);
+    return () => {
+      document.removeEventListener("fullscreenchange", sync);
+      document.removeEventListener("webkitfullscreenchange", sync);
+    };
+  }, []);
+  useEffect(() => {
+    if (fs !== "fake") return;
+    const overflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && setFs(null);
+    window.addEventListener("keydown", onKey);
+    return () => {
+      document.body.style.overflow = overflow;
+      window.removeEventListener("keydown", onKey);
+    };
+  }, [fs]);
+  useEffect(() => {
+    if (fs) pokeChrome();
+  }, [fs, pokeChrome]);
+  const toggleFullscreen = () => {
+    if (fs === "native") {
+      const d = document as unknown as { exitFullscreen?: () => Promise<void>; webkitExitFullscreen?: () => void };
+      void (d.exitFullscreen ?? d.webkitExitFullscreen)?.call(document);
+      return;
+    }
+    if (fs === "fake") return setFs(null);
+    const el = rootRef.current as (HTMLDivElement & { webkitRequestFullscreen?: () => Promise<void> | undefined }) | null;
+    if (!el) return;
+    const fake = () => {
+      setFs("fake");
+      const homeScreen = matchMedia("(display-mode: standalone)").matches || (navigator as { standalone?: boolean }).standalone;
+      if (isTouch() && !homeScreen && !localStorage.getItem(HOME_TIP_STORAGE_KEY)) setHomeTip(true);
+    };
+    const req = el.requestFullscreen ?? el.webkitRequestFullscreen;
+    if (!req) return fake();
+    const done = req.call(el);
+    // phones turn sideways like a video app (Android; browsers that can't lock refuse quietly)
+    const landscape = () => {
+      if (isTouch()) (screen.orientation as { lock?: (o: string) => Promise<void> }).lock?.("landscape").catch(() => {});
+    };
+    if (done) done.then(landscape, fake);
+    else window.setTimeout(() => !fullscreenElement() && fake(), 150); // old WebKit returns nothing
+  };
+  const chromeHidden = fs !== null && !chromeShown && playing;
   useEffect(() => {
     localStorage.setItem(storageKey, JSON.stringify(settings));
     localStorage.setItem(DETAIL_STORAGE_KEY, JSON.stringify(pick(settings)));
@@ -271,6 +371,9 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
     let raf = 0;
     let lastUi = 0;
     let lastDraw = 0;
+    let lastTick = 0;
+    let slowStart = 0;
+    let slowFrames = 0;
     const tick = (now: number) => {
       const clock = clockRef.current;
       const stage = stageRef.current;
@@ -312,6 +415,17 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
           lastDraw = fpsCap && now - lastDraw < 2 * interval ? lastDraw + interval : now;
           stage.update(t); // draws the move-cue arrows through onPosed, after posing
         }
+        // Auto quality counts animation frames while playing (not draws, so a frame cap isn't slow);
+        // a gap of over a second (a hidden or throttled tab, not a slow frame) starts the window over
+        if (!autoQualityRef.current || clock.paused || busyRef.current || now - lastTick > 1000 || document.hidden) {
+          slowStart = now;
+          slowFrames = 0;
+        } else if (++slowFrames && now - slowStart >= SLOW_WINDOW_MS) {
+          if ((slowFrames * 1000) / (now - slowStart) < SLOW_FPS) stepDownRef.current();
+          slowStart = now;
+          slowFrames = 0;
+        }
+        lastTick = now;
         if (now - lastUi > 50) {
           lastUi = now;
           setTime(clock.time);
@@ -332,6 +446,7 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
             prev.length === pending.length && prev.every((n, i) => n === pending[i]) ? prev : pending,
           );
           setLoadingVenue(stage.stageLoading);
+          busyRef.current = !storeRef.current?.isReady(t) || pending.length > 0 || stage.stageLoading;
           const staged = stage.onStageMembers();
           setOnStage((prev) => (prev.size === staged.size && [...staged].every((c) => prev.has(c)) ? prev : staged));
         }
@@ -673,8 +788,13 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
     // Wide screens: header, stage beside the settings, transport along the bottom (a grid). Phones,
     // either way up: the stage full width at the top with the transport under it, then the settings,
     // and the page scrolls; in portrait the stage and transport stay pinned while it does.
-    <div className="min-h-dvh wide:grid wide:h-dvh wide:grid-cols-[minmax(0,1fr)_18rem] wide:grid-rows-[auto_minmax(0,1fr)_auto] wide:[grid-template-areas:'header_header'_'stage_panel'_'transport_transport']">
-      <header className="flex min-w-0 items-center gap-3 border-b border-slate-800 px-3 py-2 text-sm wide:px-4 wide:[grid-area:header]">
+    <div
+      ref={rootRef}
+      onPointerDown={fs ? pokeChrome : undefined}
+      onPointerMove={fs ? (e) => e.pointerType === "mouse" && pokeChrome() : undefined}
+      className={fs ? `fixed inset-0 z-50 bg-black ${chromeHidden ? "cursor-none" : ""}` : "min-h-dvh wide:grid wide:h-dvh wide:grid-cols-[minmax(0,1fr)_18rem] wide:grid-rows-[auto_minmax(0,1fr)_auto] wide:[grid-template-areas:'header_header'_'stage_panel'_'transport_transport']"}
+    >
+      <header className={`${fs ? "hidden" : "flex"} min-w-0 items-center gap-3 border-b border-slate-800 px-3 py-2 text-sm wide:px-4 wide:[grid-area:header]`}>
         <span className="hidden shrink-0 font-semibold text-amber-300 wide:inline">Fes×LIVE Choreo Viewer</span>
         <button
           onClick={() => {
@@ -703,8 +823,14 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
         </span>
       </header>
 
-      <div className="sticky top-0 z-20 bg-[#0b0e14] short:static wide:contents">
-        <div className="relative aspect-video max-h-[75dvh] w-full bg-black short:max-h-[calc(100dvh-9.5rem)] wide:aspect-auto wide:max-h-none wide:min-w-0 wide:[grid-area:stage]">
+      <div className={fs ? "absolute inset-0" : "sticky top-0 z-20 bg-[#0b0e14] short:static wide:contents"}>
+        <div
+          className={
+            fs
+              ? "absolute inset-0 bg-black"
+              : "relative aspect-video max-h-[75dvh] w-full bg-black short:max-h-[calc(100dvh-9.5rem)] wide:aspect-auto wide:max-h-none wide:min-w-0 wide:[grid-area:stage]"
+          }
+        >
           <div ref={containerRef} className="absolute inset-0" />
           {(!index || buffering) && (
             <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
@@ -774,7 +900,7 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
               stage={stageRef.current}
             />
           )}
-          <div className="absolute right-3 top-3 flex gap-1 text-xs">
+          <div className={`absolute right-3 top-3 flex gap-1 text-xs transition-opacity duration-300 ${chromeHidden ? "pointer-events-none opacity-0" : ""}`}>
             {CAMERAS.map((c, i) => (
               <button
                 key={c}
@@ -785,15 +911,69 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
                 {c}
               </button>
             ))}
+            <button
+              onClick={toggleFullscreen}
+              className="rounded bg-black/60 px-2 text-slate-200 hover:bg-black/80 touch:px-3"
+              title={fs ? "Exit full screen" : "Full screen"}
+              aria-label={fs ? "Exit full screen" : "Full screen"}
+            >
+              {fs ? <Minimize2 size={14} /> : <Maximize2 size={14} />}
+            </button>
           </div>
+          {(autoNote || (homeTip && fs === "fake")) && (
+            <div className="absolute left-1/2 top-14 z-10 flex w-max max-w-[90%] -translate-x-1/2 flex-col items-center gap-2 text-xs">
+              {autoNote && (
+                <div className="flex items-center gap-2 rounded-lg bg-slate-900/95 py-1 pl-3 pr-1 text-slate-200 shadow-lg ring-1 ring-slate-700">
+                  <span>Switched to {QUALITY[autoNote.to].label} quality for smoother playback</span>
+                  <button
+                    onClick={() => {
+                      updateDetail(QUALITY[autoNote.from].detail);
+                      setAutoNote(null);
+                    }}
+                    className="rounded px-2 py-1 font-medium text-amber-300 hover:bg-slate-800 touch:py-2"
+                  >
+                    Undo
+                  </button>
+                  <button onClick={() => setAutoNote(null)} className="p-1.5 text-slate-500 hover:text-slate-200" aria-label="Dismiss">
+                    <X size={13} />
+                  </button>
+                </div>
+              )}
+              {homeTip && fs === "fake" && (
+                <div className="flex items-center gap-2 rounded-lg bg-slate-900/95 py-1 pl-3 pr-1 text-slate-200 shadow-lg ring-1 ring-slate-700">
+                  <span>For true full screen, add this page to your Home Screen (Share → Add to Home Screen).</span>
+                  <button
+                    onClick={() => {
+                      setHomeTip(false);
+                      localStorage.setItem(HOME_TIP_STORAGE_KEY, "1");
+                    }}
+                    className="p-1.5 text-slate-500 hover:text-slate-200"
+                    aria-label="Dismiss"
+                  >
+                    <X size={13} />
+                  </button>
+                </div>
+              )}
+            </div>
+          )}
           {minimap && (
-            <div className="pointer-events-none absolute bottom-2 right-2 origin-bottom-right scale-50 wide:bottom-3 wide:right-3 wide:scale-100">
+            <div
+              className={`pointer-events-none absolute right-2 scale-50 wide:right-3 wide:scale-100 ${
+                fs ? "top-16 origin-top-right" : "bottom-2 origin-bottom-right wide:bottom-3"
+              }`}
+            >
               <Minimap stageRef={stageRef} iconBase={`${ASSET_BASE}/icons`} mirror={mirror} onPick={(cid) => setFollowMember(follow === cid ? null : cid)} />
             </div>
           )}
         </div>
 
-        <footer className="border-t border-slate-800 px-3 py-2 wide:px-4 wide:[grid-area:transport]">
+        <footer
+          className={
+            fs
+              ? `absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/90 via-black/60 to-transparent px-3 pb-2 pt-10 transition-opacity duration-300 wide:px-4 ${chromeHidden ? "pointer-events-none opacity-0" : ""}`
+              : "border-t border-slate-800 px-3 py-2 wide:px-4 wide:[grid-area:transport]"
+          }
+        >
           <div
             ref={scrubRef}
             className="relative h-7 cursor-pointer touch-none touch:h-10"
@@ -966,9 +1146,12 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
         </footer>
       </div>
 
-      <aside className="flex flex-col border-t border-slate-800 text-sm wide:min-h-0 wide:overflow-y-auto wide:border-l wide:border-t-0 wide:[grid-area:panel]">
+      <aside className={`${fs ? "hidden" : "flex"} flex-col border-t border-slate-800 text-sm wide:min-h-0 wide:overflow-y-auto wide:border-l wide:border-t-0 wide:[grid-area:panel]`}>
         <section className="border-b border-slate-800 px-3 py-2">
-          <div className="mb-1 font-medium text-slate-300">Members</div>
+          <div className="relative mb-1 flex items-center font-medium text-slate-300">
+            Members
+            <Help text="Eye: show or hide her. S: solo (hide everyone else). Crosshair: follow her with the camera. Camera: fan cam, a close-up that tracks her." />
+          </div>
           {index?.members.map((m) => {
             const off = hidden.includes(m.characterId);
             const away = !onStage.has(m.characterId);
@@ -1005,43 +1188,61 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
         </section>
         <section className="space-y-1.5 border-b border-slate-800 px-3 py-2 text-xs text-slate-300 touch:space-y-3 touch:py-3 touch:text-sm">
           <div className="text-sm font-medium text-slate-300">View</div>
-          <label className="flex items-center gap-2" title="Fade everyone except the member you follow (crosshair or fan cam)">
-            <span className="w-24 shrink-0">Others' opacity</span>
-            <input
-              type="range"
-              min={0}
-              max={1}
-              step={0.05}
-              value={othersOpacity}
-              onChange={(e) => update({ othersOpacity: Number(e.target.value) })}
-              className="min-w-0 flex-1 accent-amber-500"
-            />
-            <span className="w-8 text-right font-mono text-slate-400">{Math.round(othersOpacity * 100)}%</span>
-          </label>
+          <div className="relative flex items-center gap-2" title="Fade everyone except the member you follow (crosshair or fan cam)">
+            <label className="flex min-w-0 flex-1 items-center gap-2">
+              <span className="w-24 shrink-0">Others' opacity</span>
+              <input
+                type="range"
+                min={0}
+                max={1}
+                step={0.05}
+                value={othersOpacity}
+                onChange={(e) => update({ othersOpacity: Number(e.target.value) })}
+                className="min-w-0 flex-1 accent-amber-500"
+              />
+              <span className="w-8 text-right font-mono text-slate-400">{Math.round(othersOpacity * 100)}%</span>
+            </label>
+            <Help />
+          </div>
           {othersOpacity < 1 && follow === null && (
             <div className="text-[11px] text-slate-500">Follow a member to fade the others.</div>
           )}
-          <label className="flex items-center gap-2" title="Draw each member in one flat colour, without costume detail (P)">
-            <input type="checkbox" checked={plain} onChange={(e) => update({ plain: e.target.checked })} className="accent-amber-500 touch:h-5 touch:w-5" />
-            Plain colours (no costume detail)
-          </label>
-          <label className="flex items-center gap-2" title="The fan cam swings round to stay in front of her, instead of watching from the audience side">
-            <input type="checkbox" checked={fanFacing} onChange={(e) => update({ fanFacing: e.target.checked })} className="accent-amber-500 touch:h-5 touch:w-5" />
-            Fan cam stays in front of her
-          </label>
-          <label className="flex items-center gap-2" title="Front and back side by side: the right half always shows the left half's camera from behind (D)">
-            <input type="checkbox" checked={split} onChange={(e) => update({ split: e.target.checked })} className="accent-amber-500 touch:h-5 touch:w-5" />
-            Split view: front and back (D)
-          </label>
-          <label className="flex items-center gap-2" title="Top-down stage map with each member's next 2 s of movement; click a member to follow her (N)">
-            <input type="checkbox" checked={minimap} onChange={(e) => update({ minimap: e.target.checked })} className="accent-amber-500 touch:h-5 touch:w-5" />
-            Formation minimap (N)
-          </label>
-          {index?.stage && (
-            <label className="flex items-center gap-2" title="The venue as exported from the game, lit like each song and MC in the game (house lights, colour washes and moving lights). A ~33 MB download the first time (T)">
-              <input type="checkbox" checked={showStage} onChange={(e) => update({ stage: e.target.checked })} className="accent-amber-500 touch:h-5 touch:w-5" />
-              3D stage (T)
+          <div className="relative flex items-center gap-2" title="Draw each member in one flat colour, without costume detail (P)">
+            <label className="flex min-w-0 flex-1 items-center gap-2">
+              <input type="checkbox" checked={plain} onChange={(e) => update({ plain: e.target.checked })} className="accent-amber-500 touch:h-5 touch:w-5" />
+              Plain colours (no costume detail)
             </label>
+            <Help />
+          </div>
+          <div className="relative flex items-center gap-2" title="The fan cam swings round to stay in front of her, instead of watching from the audience side">
+            <label className="flex min-w-0 flex-1 items-center gap-2">
+              <input type="checkbox" checked={fanFacing} onChange={(e) => update({ fanFacing: e.target.checked })} className="accent-amber-500 touch:h-5 touch:w-5" />
+              Fan cam stays in front of her
+            </label>
+            <Help />
+          </div>
+          <div className="relative flex items-center gap-2" title="Front and back side by side: the right half always shows the left half's camera from behind (D)">
+            <label className="flex min-w-0 flex-1 items-center gap-2">
+              <input type="checkbox" checked={split} onChange={(e) => update({ split: e.target.checked })} className="accent-amber-500 touch:h-5 touch:w-5" />
+              Split view: front and back (D)
+            </label>
+            <Help />
+          </div>
+          <div className="relative flex items-center gap-2" title="Top-down stage map with each member's next 2 s of movement; click a member to follow her (N)">
+            <label className="flex min-w-0 flex-1 items-center gap-2">
+              <input type="checkbox" checked={minimap} onChange={(e) => update({ minimap: e.target.checked })} className="accent-amber-500 touch:h-5 touch:w-5" />
+              Formation minimap (N)
+            </label>
+            <Help />
+          </div>
+          {index?.stage && (
+            <div className="relative flex items-center gap-2" title="The venue as exported from the game, lit like each song and MC in the game (house lights, colour washes and moving lights). A ~33 MB download the first time (T)">
+              <label className="flex min-w-0 flex-1 items-center gap-2">
+                <input type="checkbox" checked={showStage} onChange={(e) => update({ stage: e.target.checked })} className="accent-amber-500 touch:h-5 touch:w-5" />
+                3D stage (T)
+              </label>
+              <Help />
+            </div>
           )}
           <LabeledSelect
             label="Quality"
@@ -1051,7 +1252,11 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
               ...(Object.keys(QUALITY) as Quality[]).map((q) => ({ value: q, label: QUALITY[q].label, title: QUALITY[q].title })),
               ...(quality === null ? [{ value: "custom" as const, label: "Custom" }] : []),
             ]}
-            onChange={(q) => q !== "custom" && update(QUALITY[q].detail)}
+            help={[
+              "How much of the game's detail to draw. Lighter settings keep scrubbing and playback smooth on slower devices; if playback stays slow it steps down by itself (until you choose one).",
+              ...(Object.keys(QUALITY) as Quality[]).map((q) => `${QUALITY[q].label}: ${QUALITY[q].title}.`),
+            ].join(" ")}
+            onChange={(q) => q !== "custom" && updateDetail(QUALITY[q].detail)}
           />
           <details className="rounded bg-slate-900/50 px-2 py-1">
             <summary className="cursor-pointer select-none text-slate-400 touch:py-2">Advanced</summary>
@@ -1061,43 +1266,52 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
                 title="The venue's moving lights (3D stage): beam cones, the light pools they cast on the floor, and string lights. 'Beams only' drops the floor pools, the costliest part"
                 value={lights}
                 options={[{ value: "full", label: "Full" }, { value: "beams", label: "Beams only" }, { value: "off", label: "Off" }]}
-                onChange={(v) => update({ lights: v })}
+                onChange={(v) => updateDetail({ lights: v })}
               />
-              <label className="flex items-center gap-2" title="The game's glow around bright lights (3D stage)">
-                <input type="checkbox" checked={bloom} onChange={(e) => update({ bloom: e.target.checked })} className="accent-amber-500 touch:h-5 touch:w-5" />
-                Bloom
-              </label>
+              <div className="relative flex items-center gap-2" title="The game's glow around bright lights (3D stage)">
+                <label className="flex min-w-0 flex-1 items-center gap-2">
+                  <input type="checkbox" checked={bloom} onChange={(e) => updateDetail({ bloom: e.target.checked })} className="accent-amber-500 touch:h-5 touch:w-5" />
+                  Bloom
+                </label>
+                <Help />
+              </div>
               <LabeledSelect
                 label="Faces"
                 title="Expressions, blinking and lip-sync. 'Readable size' animates only faces big enough on screen to read (close-ups, larger windows)"
                 value={faces}
                 options={[{ value: "all", label: "Everyone" }, { value: "near", label: "Readable size" }, { value: "off", label: "Off" }]}
-                onChange={(v) => update({ faces: v })}
+                onChange={(v) => updateDetail({ faces: v })}
               />
-              <label className="flex items-center gap-2" title="Skirt, hair and accessory sway recorded in the stream">
-                <input type="checkbox" checked={secondary} onChange={(e) => update({ secondary: e.target.checked })} className="accent-amber-500 touch:h-5 touch:w-5" />
-                Skirt &amp; hair motion
-              </label>
+              <div className="relative flex items-center gap-2" title="Skirt, hair and accessory sway recorded in the stream">
+                <label className="flex min-w-0 flex-1 items-center gap-2">
+                  <input type="checkbox" checked={secondary} onChange={(e) => updateDetail({ secondary: e.target.checked })} className="accent-amber-500 touch:h-5 touch:w-5" />
+                  Skirt &amp; hair motion
+                </label>
+                <Help />
+              </div>
               <LabeledSelect
                 label="Resolution"
                 title="Render at a fraction of the screen's resolution"
                 value={resolution}
                 options={[{ value: 1, label: "100%" }, { value: 0.75, label: "75%" }, { value: 0.5, label: "50%" }]}
-                onChange={(v) => update({ resolution: v })}
+                onChange={(v) => updateDetail({ resolution: v })}
               />
               <LabeledSelect
                 label="Frame rate"
                 title="Draw at most this many frames per second (saves battery and keeps the rest of the page responsive)"
                 value={fpsCap}
                 options={[{ value: 0, label: "Max" }, { value: 60, label: "60 fps" }, { value: 30, label: "30 fps" }]}
-                onChange={(v) => update({ fpsCap: v })}
+                onChange={(v) => updateDetail({ fpsCap: v })}
               />
             </div>
           </details>
-          <label className="flex items-center gap-2" title="Spin and walk markers on the timeline, plus a cue and a floor arrow shortly before each of the followed member's moves (W)">
-            <input type="checkbox" checked={moves} onChange={(e) => update({ moves: e.target.checked })} className="accent-amber-500 touch:h-5 touch:w-5" />
-            Spin &amp; walk cues
-          </label>
+          <div className="relative flex items-center gap-2" title="Spin and walk markers on the timeline, plus a cue and a floor arrow shortly before each of the followed member's moves (W)">
+            <label className="flex min-w-0 flex-1 items-center gap-2">
+              <input type="checkbox" checked={moves} onChange={(e) => update({ moves: e.target.checked })} className="accent-amber-500 touch:h-5 touch:w-5" />
+              Spin &amp; walk cues
+            </label>
+            <Help />
+          </div>
           {moves && !movesFile && <div className="text-[11px] text-slate-500">No move data (moves.json) for this live.</div>}
           {moves && movesFile && cueMember === null && (
             <div className="text-[11px] text-slate-500">Follow a member to get cues before her spins and walks.</div>
@@ -1190,25 +1404,70 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
 }
 
 /** A labelled select in the View panel; the value keeps its type (option values are matched by index). */
-function LabeledSelect<T extends string | number>({ label, title, value, options, onChange }: {
+function LabeledSelect<T extends string | number>({ label, title, help, value, options, onChange }: {
   label: string;
   title: string;
+  /** What the (i) button shows on touch screens, if not the title. */
+  help?: string;
   value: T;
   options: { value: T; label: string; title?: string }[];
   onChange: (value: T) => void;
 }) {
   return (
-    <label className="flex items-center gap-2" title={title}>
-      <span className="w-24 shrink-0">{label}</span>
-      <select
-        value={options.findIndex((o) => o.value === value)}
-        onChange={(e) => onChange(options[Number(e.target.value)].value)}
-        className="min-w-0 flex-1 rounded bg-slate-900 px-1 py-0.5 text-slate-200 ring-1 ring-slate-700 touch:py-2"
+    <div className="relative flex items-center gap-2" title={title}>
+      <label className="flex min-w-0 flex-1 items-center gap-2">
+        <span className="w-24 shrink-0">{label}</span>
+        <select
+          value={options.findIndex((o) => o.value === value)}
+          onChange={(e) => onChange(options[Number(e.target.value)].value)}
+          className="min-w-0 flex-1 rounded bg-slate-900 px-1 py-0.5 text-slate-200 ring-1 ring-slate-700 touch:py-2"
+        >
+          {options.map((o, i) => (
+            <option key={i} value={i} title={o.title}>{o.label}</option>
+          ))}
+        </select>
+      </label>
+      <Help text={help} />
+    </div>
+  );
+}
+
+/**
+ * Touch screens can't hover for a title: an (i) button that shows the text (default: the enclosing
+ * element's title) in a box under its row, until tapped again or anywhere else. Put it in a
+ * `relative` row, outside the row's label (or the label's control would be named after it).
+ */
+function Help({ text }: { text?: string }) {
+  const ref = useRef<HTMLSpanElement>(null);
+  const [shown, setShown] = useState<string | null>(null);
+  useEffect(() => {
+    if (shown === null) return;
+    const close = (e: PointerEvent) => !ref.current?.contains(e.target as Node) && setShown(null);
+    document.addEventListener("pointerdown", close);
+    return () => document.removeEventListener("pointerdown", close);
+  }, [shown]);
+  return (
+    <span ref={ref} className="hidden touch:contents">
+      <button
+        type="button"
+        onClick={() => {
+          const title = (ref.current?.parentElement?.closest("[title]") as HTMLElement | null)?.title ?? "";
+          setShown((s) => (s === null ? text ?? title : null));
+        }}
+        className={`-my-1.5 ml-auto shrink-0 p-1.5 ${shown !== null ? "text-amber-300" : "text-slate-500"}`}
+        aria-label="What's this?"
+        aria-expanded={shown !== null}
       >
-        {options.map((o, i) => (
-          <option key={i} value={i} title={o.title}>{o.label}</option>
-        ))}
-      </select>
-    </label>
+        <Info size={15} />
+      </button>
+      {shown !== null && (
+        <span
+          role="tooltip"
+          className="absolute inset-x-0 top-full z-30 mt-1 rounded bg-slate-800 px-2.5 py-2 text-xs font-normal leading-snug text-slate-200 shadow-lg ring-1 ring-slate-700"
+        >
+          {shown}
+        </span>
+      )}
+    </span>
   );
 }

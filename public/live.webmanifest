@@ -1,0 +1,8 @@
+{
+  "name": "Fes×LIVE Choreo Viewer",
+  "short_name": "Choreo Viewer",
+  "display": "standalone",
+  "background_color": "#000000",
+  "theme_color": "#0b0e14",
+  "icons": [{ "src": "icon.svg", "sizes": "any", "type": "image/svg+xml" }]
+}
