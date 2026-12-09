@@ -133,8 +133,15 @@ instances with dim 0 on the CPU (most fixtures are dark most of the time) and cu
 **Measured, set aside (2026-12-09).** In 竜胆祭 at 69:45 (92 beams, 73 pools) all their draws cost
 ~0.6 ms (front view: lights off 2.05 ms, beams only 2.30, full 2.64), so instancing would save ~0.4 ms.
 The pools' depth pass was the real cost (+3.1 ms per camera move for 37 draws), and that was the
-repeated matrix updates: fixed by #71 (K). Now that the pass is cheap, redrawing it when the moving
-lights move (their housings keep a stale pose in it today, a #64 follow-up) is affordable.
+repeated matrix updates: fixed by #71 (K).
+
+**Stale housings in the pools' depth: measured, left as is (2026-12-09).** The depth is redrawn only
+when a view's camera moves, so the 89 moving heads (of 156 fixtures in 竜胆祭) whose housings are
+receivers keep the pose they had then (a #64 follow-up). Redrawing it whenever one of them pans or
+tilts (tried on a branch, not merged) redraws it every frame during a song, +0.26–0.40 ms per frame,
+and changed nothing on screen: a second of playback with a still camera, stale depth vs a fresh
+redraw, was 0 px different in all 17 samples (BLAST!! front/back/top, then 14 moments across eight
+songs in four views). The housings hang at each light's source, where no floor pool lands.
 
 ### E. Bake the members' bone rotations offline
 
@@ -265,7 +272,7 @@ autoload small; Cache API layer medium. Depends on the Quality presets (PR #30).
 | 5 | ~~K. World matrices once per frame~~ **done (#71)** | high (camera moves, split view) | low | none |
 | 6 | ~~L. Posing without whole-model matrix updates~~ **done (#72, #73)** | medium (every frame, scales with members) | low | none |
 | 7 | ~~F. Skip unseen members, tiny members' outlines~~ **done in Light/Minimal (#67)** | high in close-ups | low–medium | outlines only |
-| 8 | Redraw the pools' depth when the moving lights move (#64 follow-up, affordable after K) | correctness | low | none (fixes a stale pose) |
+| 8 | ~~Redraw the pools' depth when the moving lights move~~ measured: invisible (0 px in 17 samples) for +0.3 ms per frame, left as is (D) | | | |
 | 9 | G. Skip bloom when nothing is bright | low–medium | low | none |
 | 10 | Lighting tracks: write only changed values (J) | low (0.4 ms) | low | none |
 | — | ~~E. Baked bone rotations~~ measured, not worth it; ~~D. Instanced beams/pools~~ measured, ~0.4 ms, set aside | | | |
