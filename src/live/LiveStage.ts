@@ -138,6 +138,12 @@ interface Rig {
   textureBytes: number;
   /** Loaded from <id>_astc.glb: the game's own ASTC textures (export_live_astc.py). */
   astc: boolean;
+  /**
+   * Drawn at least once, so its textures, buffers and programs are on the GPU. cullMembers never skips
+   * a rig before that: a costume that loaded out of view would upload all at once (~250 ms for eight)
+   * on the frame she comes into view.
+   */
+  warm?: boolean;
 }
 
 interface LookMesh {
@@ -709,9 +715,10 @@ export class LiveStage {
     for (const m of this.members.values()) {
       const model = m.active?.model;
       if (!model || m.drawnAlpha <= 0) continue;
-      const seen = !cull || m.bounds.radius <= 0 || TMP_FRUSTUM.intersectsSphere(m.bounds);
+      const seen = !cull || !m.active!.warm || m.bounds.radius <= 0 || TMP_FRUSTUM.intersectsSphere(m.bounds);
       if (!seen) culled.members++;
       model.visible = seen && !this.occludesFanCam(m, cam.position);
+      if (model.visible) m.active!.warm = true;
       // her outlines, unless she's too small in this view for them to show
       const thin = cull && model.visible && m.bounds.radius > 0 && this.pxTall(m.height, m.bounds.center, cam) < OUTLINE_MIN_PX;
       if (thin) culled.outlines++;
