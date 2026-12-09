@@ -66,6 +66,8 @@ Suggested presets:
 
 ### A. Don't redo work while paused (render on demand)
 
+**Done (#38).** `LiveStage.needsUpdate(t)` gates the update: the time, OrbitControls' `change`, a fingerprint of the settings the viewer assigns, `invalidate()` from loads, and the chunk stores' load counters. Measured at 47:32 (Game, 3D stage): paused and idle went from an update every frame to 0; an orbit redraws during the drag and its damping glide (~3 s), a seek or a setting change once, a far seek twice (the DMX catch-up). Follow-up: the settings fingerprint is a hand-kept list; accessors that call `invalidate()` would catch new fields automatically.
+
 When paused and nothing changed (time, camera, settings, a model finishing loading), skip
 `stage.update` and the render entirely. Track a `dirty` flag set by seeks, OrbitControls `change`,
 settings, resize and asset loads; while playing, render every frame as now. Practice is mostly
@@ -189,9 +191,9 @@ autoload small; Cache API layer medium. Depends on the Quality presets (PR #30).
 
 | # | Item | Impact | Effort | Fidelity risk |
 | --- | --- | --- | --- | --- |
-| 1 | A. Render on demand while paused | high (most practice time is paused) | low | none |
+| 1 | ~~A. Render on demand while paused~~ **done (#38)** | high (most practice time is paused) | low | none |
 | 2 | B. Scrub LOD | high for scrubbing | low–medium | none at rest |
-| 3 | Quality presets + Auto (section 1), starting with the switches that already exist | high on weak machines | medium | opt-in |
+| 3 | Quality presets + Auto (section 1): ~~presets~~ **done (#30)**; Auto not yet | high on weak machines | medium | opt-in |
 | 4 | C. Merged receiver mesh for the depth pass | medium (camera moves) | low | none |
 | 5 | E. Baked bone rotations | high (CPU, scrubbing) | medium–high (exporter + format) | none (same solve, offline) |
 | 6 | D. Instanced beams/pools | medium | medium | none |
