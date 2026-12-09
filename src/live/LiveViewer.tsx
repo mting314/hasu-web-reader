@@ -974,7 +974,7 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
           </div>
           {seekFlash && (
             <div
-              className={`pointer-events-none absolute top-1/2 z-10 -translate-y-1/2 ${seekFlash.amount < 0 ? "left-[12%]" : "right-[12%]"}`}
+              className={`pointer-events-none absolute top-1/2 z-10 -translate-y-1/2 ${seekFlash.amount < 0 ? "left-[4%]" : "right-[4%]"}`}
             >
               <div
                 key={seekFlash.n} // pops in again on every tap
