@@ -54,6 +54,21 @@ ROTATE_DEFS = ["ArmBendHalf", "ArmRoll", "ArmRollHalf", "ForeArmBendHalf", "Hand
 ROTATE_ORDER = [s + n for s in "LR" for n in ROTATE_DEFS] + ["LHandRollHalf2", "RHandRollHalf2"]
 
 
+def _half_turns() -> np.ndarray:
+    """The 9 half-turns among the rotations that map the coordinate axes onto each other (about an axis or
+    a face diagonal), as quaternions [9, 4] (x, y, z, w)."""
+    import itertools
+    out = []
+    for perm in itertools.permutations(range(3)):
+        for signs in itertools.product((1, -1), repeat=3):
+            m = np.zeros((3, 3))
+            for r, (c, sg) in enumerate(zip(perm, signs)):
+                m[r, c] = sg
+            if np.linalg.det(m) > 0 and np.allclose(m @ m, np.eye(3)) and not np.allclose(m, np.eye(3)):
+                out.append(_mat_to_quat(m))
+    return np.array(out)
+
+
 class Converter:
     """One costume: SyncMotionData frames -> (body position, body rotation, muscles x1000, sub-bones)."""
 
@@ -93,6 +108,8 @@ class Converter:
         sub = av["subBones"]
         self.rotate_slots = [ROTATE_ORDER.index(n.split("_", 1)[1]) for n in sub["rotate"]]
         self.move_rest = self._move_rest(costume_dir / costume / f"{costume}.glb", sub["move"])
+        self.costume = costume
+        self.float_fix: list[np.ndarray | None] | None = None  # see _float_frames
 
     @staticmethod
     def _move_rest(glb: Path, move: list[str]) -> np.ndarray:
@@ -133,6 +150,36 @@ class Converter:
         zy = qnorm(np.stack([x, y + x * z, z - x * y, np.ones_like(x)], -1))
         return qnorm(qmul(qmul(np.broadcast_to(pre, zy.shape), zy), np.broadcast_to(qconj(post), zy.shape)))
 
+    def _float_frames(self, k: int, node: int, q: np.ndarray) -> np.ndarray:
+        """Float-quaternion bone k's rotations in the current rig's frame. Some 2023 rigs differ from the
+        costume in the final dump: 103期10月度 第1部's Tsuzuri (3d_costume_3011102205) records both
+        shoulders and upper legs about 180 degrees from the rest pose (everyone else: 3 to 40 degrees),
+        a half-turn about a diagonal of the X-Z plane ((1, 0, -1) on the left, (1, 0, 1) on the right):
+        the old frame had X and Z swapped. When the median of conj(rest) * recorded is over 120 degrees
+        from identity (a real pose stays well under; a looser test could snap a 45-degree pose to a
+        90-degree change), the half-turn H that brings H * recorded closest to the rest pose is applied
+        on the left: that leaves the upper legs exactly twist-free, as everyone's are, where applying it
+        on the right leaves 2 to 5 degrees. Her shoulders still end 13 and 21 degrees from rest (others
+        3 to 15) and no rigid frame zeroes their twist, so some of that may be the old rig's shoulders.
+        Decided once per costume, from the first batch with 60 valid frames; identity for a matching rig."""
+        if self.float_fix is None:
+            self.float_fix = [None] * len(self.float_nodes)
+        c = self.float_fix[k]
+        if c is None:
+            rest = self.rest_r[node]
+            ok = q[np.isfinite(q).all(1)]  # an empty (zero) quaternion normalizes to NaN
+            B = lambda x: np.broadcast_to(x, ok.shape)  # noqa: E731
+            closeness = lambda c: np.median(np.abs(qmul(B(qconj(rest)), qmul(B(c), ok))[:, 3]))  # noqa: E731
+            c = np.array([0.0, 0.0, 0.0, 1.0])
+            if len(ok) and 2 * np.degrees(np.arccos(min(1.0, closeness(c)))) >= 120:
+                c = max(_half_turns(), key=closeness)  # a swapped pair of bone axes is a half-turn
+            if len(ok) >= 60:  # decide on enough frames; a short first batch is judged again next time
+                self.float_fix[k] = c
+                if abs(c[3]) < 0.999:
+                    bone = self.av["nodes"][node]["name"]
+                    print(f"  {self.costume} {bone}: recorded in another bone frame, applying {np.round(c, 3).tolist()}")
+        return q if abs(c[3]) >= 0.999 else qnorm(qmul(np.broadcast_to(c, q.shape), q))
+
     def convert(self, blobs: list[bytes]):
         """-> body position [F, 3] (/ humanScale, packet frame), body rotation [F, 4],
         muscles [F, 95] int16 x1000, sub-bone positions [F, 16, 3], sub-bone rotations [F, 26, 4]."""
@@ -153,7 +200,7 @@ class Converter:
             if node >= 0:
                 local[:, node] = packed[:, k]
         for k, node in enumerate(self.float_nodes):
-            local[:, node] = qnorm(floats[:, k + 1])
+            local[:, node] = self._float_frames(k, node, qnorm(floats[:, k + 1]))
 
         muscles = np.zeros((F, 95))
         model = local.copy()  # local rotations the viewer will rebuild from the muscles

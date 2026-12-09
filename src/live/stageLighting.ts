@@ -25,6 +25,7 @@
  * (memberToon.ts), vectors included (_MainLightOffset, set with Material.SetVector).
  */
 import * as THREE from "three";
+import { resolveSegments, type Segment } from "./segments";
 
 export interface RendererTrack {
   name: string;
@@ -48,7 +49,9 @@ export interface RendererTrack {
 export interface RenderersJson {
   format: string;
   textures: Record<string, string>;
-  timelines: Record<string, { tracks: RendererTrack[] }>;
+  timelines: Record<string, { tracks: RendererTrack[]; standIn?: string }>;
+  /** The timeline whose venue lighting segments without their own use (export_live_lighting.py --fallback). */
+  fallback?: string;
 }
 
 const VERT = /* glsl */ `
@@ -329,6 +332,7 @@ export class StageLighting {
   private avatarTracks = new Map<string, { track: RendererTrack; maxEnd: number[] }[]>();
   private textures = new Map<string, THREE.Texture>();
   private current: string | null = null;
+  private segments: Segment[];
 
   /**
    * @param materialsAt materials of the renderer at a scene path (one per submesh), or [] if the
@@ -338,12 +342,13 @@ export class StageLighting {
    */
   constructor(
     private data: RenderersJson,
-    private segments: { start: number; timeline: string }[],
+    segments: { start: number; timeline: string }[],
     private materialsAt: (path: string) => THREE.Material[],
     textureBase: string,
     private applyAvatar?: (track: RendererTrack, values: AvatarValues) => void,
     onLoad?: () => void, // each texture finishing, so a paused viewer redraws with it
   ) {
+    this.segments = resolveSegments(segments, (tl) => tl in data.timelines, data.fallback);
     const loader = new THREE.TextureLoader();
     for (const [name, file] of Object.entries(data.textures)) {
       const t = loader.load(`${textureBase}/${file}`, () => onLoad?.());
@@ -368,21 +373,28 @@ export class StageLighting {
     return b;
   }
 
+  /** The lighting at video time t: the active segment's timeline and the time into it (segments.ts). */
+  private source(t: number): { timeline: string; local: number; venueOnly: boolean } | null {
+    let seg: Segment | null = null;
+    for (const s of this.segments) if (s.start <= t) seg = s;
+    return seg ? { timeline: seg.timeline, local: t - seg.start, venueOnly: !!seg.fallback } : null;
+  }
+
   /** Set the materials for video time t. */
   update(t: number) {
-    let seg: { start: number; timeline: string } | null = null;
-    for (const s of this.segments) if (s.start <= t) seg = s;
-    const tl = seg?.timeline ?? null;
+    const src = this.source(t);
+    const tl = src?.timeline ?? null;
     if (tl !== this.current) {
       if (this.current) for (const b of this.bind(this.current)) this.reset(b);
       this.current = tl;
     }
-    if (!tl || !seg) return;
-    const local = t - seg.start;
+    if (!tl || !src) return;
+    const local = src.local;
     const tracks = this.bind(tl);
     for (const b of tracks) this.reset(b);
     for (const b of tracks) this.apply(b, local);
-    if (this.applyAvatar) for (const a of this.avatars(tl)) this.applyAvatarTrack(a.track, a.maxEnd, local);
+    // a fallback's member lighting (who is spotlit in that talk) says nothing about this segment
+    if (this.applyAvatar && !src.venueOnly) for (const a of this.avatars(tl)) this.applyAvatarTrack(a.track, a.maxEnd, local);
   }
 
   private avatars(timeline: string) {

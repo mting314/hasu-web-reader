@@ -29,6 +29,9 @@ Writes <out>/renderers.json:
       "colors": [property names], "floats": [...], "textures": [...], "vectors": [...] (optional),
       "clips": [[start, end, [[r, g, b, a], ...], [floats], [texture names], [[x, y, z, w], ...]]]}]}}}
 A timeline read from another hall stage (--stand-in-stages, see stand_in) also has "standIn": its id.
+With --fallback, "fallback" names a timeline (exported under that key) whose venue tracks the viewer
+applies to segments without their own (a house-lights state; without it the hall's stage floor, lit
+only by its timeline _BaseColor, draws black there).
 Times are seconds from the segment's start (the timeline's start in index.json), clips sorted by
 start. Textures that tracks assign are written to <out>/renderers/<name>.png.
 Avatar tracks pick member materials one of two ways (AvatarRendererTrack.useAvatarPartsSelector):
@@ -214,13 +217,13 @@ def export_timeline(index: UA.BundleIndex, container: str, textures: dict) -> di
     return {"tracks": tracks}
 
 
-HALL_STAGES = {35, 37, 38, 39}  # one hall scene (Sc_bg026_Hall_2); every other venue is its own
+HALL_STAGES = {26, 35, 37, 38, 39}  # one hall scene (Sc_bg026_Hall_2); every other venue is its own
 
 
 def stand_in(index, tl: str, stages: list[int]) -> str | None:
     """The bundle to export for timeline tl: itself, or when the dump lacks it, the same timeline made for
     one of the stand-in stages, in order. Ids are 3d_timeline_<7-digit program><2-digit stage><variant>,
-    e.g. 0031036 35 1 = talk program 31036 on 3d_stage_35. Stages 35, 37, 38 and 39 are one hall (same
+    e.g. 0031036 35 1 = talk program 31036 on 3d_stage_35. Stages 26, 35, 37, 38 and 39 are one hall (same
     hall scene paths; fixture ids mostly shared, stage 38's rig the least: its Overture puts 23% of its
     cue entries on fixtures stage 35 lacks, stage 39's 3%), so 撫子祭's missing timelines can be read from
     竜胆祭's. Only between hall stages. A stand-in's renderer tracks still name the source stage's own
@@ -245,7 +248,7 @@ def stand_in_stages(value: str) -> list[int]:
     return stages
 
 
-STAND_IN_HELP = ("comma-separated hall stages (35, 37, 38, 39) whose copy of a timeline to use when the dump "
+STAND_IN_HELP = ("comma-separated hall stages (26, 35, 37, 38, 39) whose copy of a timeline to use when the dump "
                  "lacks a hall live's own, in order; 37,39,38 suits 撫子祭 (stage 38's rig differs the most)")
 
 
@@ -253,6 +256,9 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("live_dir", type=Path, help="live folder with index.json (renderers.json is written here)")
     ap.add_argument("--stand-in-stages", type=stand_in_stages, default=[], metavar="NN,NN", help=STAND_IN_HELP)
+    ap.add_argument("--fallback", metavar="TIMELINE",
+                    help="timeline whose venue lighting the viewer uses for segments without their own, e.g. "
+                         "the hall's pre-show house lights 3d_timeline_0031049371 (stand-in stages apply to it too)")
     a = ap.parse_args()
     here = Path(__file__).resolve().parent
     for p in [here.parent, *here.parents]:
@@ -277,6 +283,16 @@ def main():
         stats.update(kinds)
         print(f"  {tl}{f' (from {src})' if src != tl else ''}: {kinds.get('renderer', 0)} renderer tracks, "
               f"{kinds.get('avatar', 0)} avatar tracks, {sum(len(t['clips']) for t in data['tracks'])} clips")
+    if a.fallback:
+        src = stand_in(index, a.fallback, a.stand_in_stages)
+        if src is None:
+            raise SystemExit(f"--fallback {a.fallback}: not in the bundle index")
+        if a.fallback not in out["timelines"]:
+            out["timelines"][a.fallback] = data = export_timeline(index, src, textures)
+            if src != a.fallback:
+                data["standIn"] = src
+        out["fallback"] = a.fallback
+        print(f"  fallback for segments without lighting: {a.fallback}")
     tex_dir = a.live_dir / "renderers"
     tex_dir.mkdir(parents=True, exist_ok=True)
     for name, t in sorted(textures.items()):
