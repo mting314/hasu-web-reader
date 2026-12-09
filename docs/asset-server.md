@@ -62,8 +62,10 @@ has to be added there and redeployed.
 
 ```
 3d/
-  costume/<costumeId>/            483 objects, one folder per costume (475 costumes)
+  costume/<costumeId>/            one folder per costume (475 costumes)
     <costumeId>.glb                 body + face model (scripts/export_costume.py)
+    <costumeId>_astc.glb            the same model with the game's ASTC 6x6 textures as KTX2
+                                    (export_astc.py), loaded where WebGL has ASTC
     <costumeId>_materials.json      toon material values
     SCSch0NN<Chr>_Eye_highlightmain.png
   ppadv/<propId>/                 571 story props and sets: <propId>.glb, plus extra GLBs and
@@ -103,7 +105,7 @@ live/
   costume/<costumeId>/     203 live costumes shared by every live:
     <costumeId>.glb, <costumeId>_avatar.json, <costumeId>_materials.json
     <costumeId>_astc.glb     the same model with the game's own ASTC 6x6 textures as KTX2
-                             (export_live_astc.py), loaded where the GPU has ASTC
+                             (export_astc.py), loaded where the GPU has ASTC
   face/<costumeId>_face.json     face rig data (export_live_face.py)
   cloth/<costumeId>_cloth.json   MagicaCloth parameters
   stage/3d_stage_NN.glb (+ _report.json)   venue models and With×MEETS rooms (export_live_stage.py)
@@ -125,9 +127,11 @@ The viewer URL is `live.html?live=<folder>` (e.g. `live=fes-20251031`). Costumes
 `live/costume/` rather than per live, so a new live only needs its own folder plus any costumes
 not already there. Where WebGL has `WEBGL_compressed_texture_astc` (iPhones, Android, Apple Silicon
 Macs) the viewer loads `<costumeId>_astc.glb` (~22 MB of GPU textures instead of 100-200 MB decoded)
-and falls back to `<costumeId>.glb` on a 404; `?astc=0` forces the plain one. A new or re-exported
-costume needs its `_astc.glb` regenerated from the new `.glb`
-(`export_live_astc.py <costumeId> --src <dir with <id>/<id>.glb>`). Bloom Garden Party (`fes-20260330`) has extra files from older work
+and falls back to `<costumeId>.glb` on a 404; `?astc=0` forces the plain one. The story reader does
+the same with `3d/costume/` (astcSupport.ts). `export_live_costume.py` and `export_costume.py` write
+the `_astc.glb` next to each costume they export (`--no-astc` skips it), so upload both files; for a
+`.glb` exported some other way, run `export_astc.py <costumeId> --src <dir with <id>/<id>.glb>`.
+Bloom Garden Party (`fes-20260330`) has extra files from older work
 (`lighting/`, `beats.json`, `keyposes.json`); keep them (see CLAUDE.md, Bucket section).
 
 ### Project Sekai models (`pjsk/`)

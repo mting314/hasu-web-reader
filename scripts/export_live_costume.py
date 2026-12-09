@@ -754,6 +754,8 @@ def main():
     ap.add_argument("--no-morphs", action="store_true", help="skip blendshapes")
     ap.add_argument("--check", action="store_true", help="verify counts and bind poses after writing")
     ap.add_argument("--render", metavar="DIR", help="render the rest pose of each costume to DIR/<id>.png")
+    ap.add_argument("--no-astc", action="store_true",
+                    help="don't write <id>_astc.glb (the game's ASTC textures, export_astc.py) beside the GLB")
     args = ap.parse_args()
 
     index = UA.BundleIndex(args.index)
@@ -768,6 +770,11 @@ def main():
               f"{mats.name} ({len(ex.toon)} toon)")
         if missing:
             print(f"  missing dependency bundles: {missing}")
+        if not args.no_astc:
+            import export_astc  # noqa: PLC0415  (it imports this module)
+            r = export_astc.convert(cid, index, Path(args.out), Path(args.out), False, env)
+            print(f"  {Path(r['out']).name}: {len(r['textures'])} textures, GPU {r['gpu'] / 1e6:.1f} MB "
+                  f"(RGBA {r['rgba'] / 1e6:.0f} MB)")
         for n in ex.notes:
             print(f"  note: {n}")
         if args.check:

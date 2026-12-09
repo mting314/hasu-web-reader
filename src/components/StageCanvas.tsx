@@ -10,6 +10,7 @@ import {
   ToonMaterialParams,
 } from "../engine/UberToonMaterial";
 import { isGameCostume, prepareGameCostume, setToonLighting, setToonTime } from "../engine/gameToonMaterial";
+import { astcSupported, costumeKtx2Loader } from "../engine/astcSupport";
 import { createFaceBonesCopier } from "../engine/faceBonesCopier";
 import { EmotionData, StoryEmotion } from "../engine/storyEmotion";
 import { FaceFlush } from "../engine/faceFlush";
@@ -218,6 +219,17 @@ const NO_EMOTION_DATA: EmotionData = {
 const VOICE_AUDIBLE_LEVEL = 0.08;
 
 const sharedGltfLoader = new GLTFLoader();
+
+/**
+ * A costume GLB: its ASTC version (`<id>_astc.glb`, the game's own compressed textures; astcSupport.ts)
+ * where WebGL takes ASTC, else, or if that fails (not exported, a texture that won't load), the plain one.
+ */
+function loadCostumeGltfCached(loader: GLTFLoader, glbUrl: string): Promise<any> {
+  if (!astcSupported()) return loadGltfCached(loader, glbUrl);
+  loader.setKTX2Loader(costumeKtx2Loader());
+  const astcUrl = glbUrl.replace(/\.glb(\?|$)/, "_astc.glb$1"); // same directory, so the same ?v=
+  return loadGltfCached(loader, astcUrl).catch(() => loadGltfCached(loader, glbUrl));
+}
 const sharedTexLoader = new THREE.TextureLoader();
 
 /** Game material values for a costume GLB (`<name>_materials.json` beside it); empty if absent. */
@@ -309,7 +321,7 @@ function prewarmAudioAsync(url: string): Promise<void> {
 
 export async function prewarmCharacterAsset(c: ManifestCharacterAsset): Promise<void> {
   await Promise.all([
-    loadGltfCached(sharedGltfLoader, c.glbUrl).catch(() => null),
+    loadCostumeGltfCached(sharedGltfLoader, c.glbUrl).catch(() => null),
     c.emotionDataUrl ? loadEmotionDataCached(c.emotionDataUrl) : Promise.resolve(),
     loadToonParamsCached(c.glbUrl),
     c.eyeHighlightUrl ? prewarmTextureAsync(c.eyeHighlightUrl, false) : Promise.resolve(),
@@ -1176,7 +1188,7 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
       }
       try {
         const [gltf, emotionData, toonParams] = await Promise.all([
-          loadGltfCached(gltfLoaderRef.current, cState.glbUrl),
+          loadCostumeGltfCached(gltfLoaderRef.current, cState.glbUrl),
           loadEmotionDataCached(cState.emotionDataUrl),
           loadToonParamsCached(cState.glbUrl),
         ]);
@@ -1191,8 +1203,8 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
           modelScene.userData.__toonReady = prepareGameCostume(
             modelScene,
             (index) => gltf.parser.getDependency("texture", index),
-            (tex, unity) =>
-              createEyeHighlightMaterial(tex, { clip: unity.floats._AlphaClipThreshold ?? 0.5 })
+            (tex, unity, unityRows) =>
+              createEyeHighlightMaterial(tex, { clip: unity.floats._AlphaClipThreshold ?? 0.5, unityRows })
           );
         }
         await modelScene.userData.__toonReady;

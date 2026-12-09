@@ -494,6 +494,8 @@ def main() -> None:
     ap.add_argument("costumes", nargs="+")
     ap.add_argument("--index", default=str(DEFAULT_INDEX))
     ap.add_argument("--out", default=str(DEFAULT_OUT))
+    ap.add_argument("--no-astc", action="store_true",
+                    help="don't write <id>_astc.glb for costumes (the game's ASTC textures, export_astc.py)")
     ap.add_argument("--replace", action="store_true",
                     help="write into a folder that holds hamproductions' GLBs (their extra GLBs stay; "
                          "see CLAUDE.md before using this for a prop)")
@@ -518,6 +520,12 @@ def main() -> None:
         g = glb.gltf
         print(f"{cid}: {len(g['nodes'])} nodes, {len(g.get('meshes', []))} meshes, {len(g.get('materials', []))} materials, "
               f"{len(g.get('textures', []))} textures -> {out} ({out.stat().st_size / 1e6:.1f} MB)")
+        # costumes get their ASTC version too (props aren't loaded that way)
+        if cid.startswith("3d_costume_") and not args.no_astc:
+            import export_astc  # noqa: PLC0415
+            r = export_astc.convert(cid, index, Path(args.out), Path(args.out), False, env)
+            print(f"  {Path(r['out']).name}: {len(r['textures'])} textures, GPU {r['gpu'] / 1e6:.1f} MB "
+                  f"(RGBA {r['rgba'] / 1e6:.0f} MB)")
 
 
 if __name__ == "__main__":
