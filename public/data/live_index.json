@@ -168,6 +168,8 @@
    ],
    "recording": "mrs",
    "video": true,
+   "stage": 19,
+   "venue": "音楽堂ライブステージ(ハロウィン)",
    "viewer": {
     "id": "fes-20231030",
     "songs": 5,
@@ -190,6 +192,8 @@
    ],
    "recording": "mrs",
    "video": true,
+   "stage": 18,
+   "venue": "音楽堂ライブステージ(秋装飾Ver)",
    "viewer": {
     "id": "fes-20231030-2",
     "songs": 3,
@@ -212,6 +216,8 @@
    ],
    "recording": "mrs",
    "video": true,
+   "stage": 21,
+   "venue": "金沢城公園特設ステージ",
    "viewer": {
     "id": "fes-20231129",
     "songs": 5,
@@ -234,6 +240,8 @@
    ],
    "recording": "mrs",
    "video": true,
+   "stage": 1,
+   "venue": "音楽堂ライブステージ",
    "viewer": {
     "id": "fes-20231228",
     "songs": 4,
@@ -256,6 +264,8 @@
    ],
    "recording": "mrs",
    "video": true,
+   "stage": 23,
+   "venue": "石川県立図書館特設ステージ",
    "viewer": {
     "id": "fes-20240131",
     "songs": 6,
@@ -278,6 +288,8 @@
    ],
    "recording": "mrs",
    "video": true,
+   "stage": 25,
+   "venue": "音楽堂ライブステージ(冬装飾Ver)",
    "viewer": {
     "id": "fes-20240229",
     "songs": 5,
@@ -300,6 +312,8 @@
    ],
    "recording": "mrs",
    "video": true,
+   "stage": 22,
+   "venue": "音楽堂ライブステージ(プロジェクションマッピング)",
    "viewer": {
     "id": "fes-20240328",
     "songs": 4,
@@ -325,6 +339,8 @@
    ],
    "recording": "mrs",
    "video": true,
+   "stage": 4,
+   "venue": "卯辰山公園ふれあい広場ステージ",
    "viewer": {
     "id": "fes-20240429",
     "songs": 6,

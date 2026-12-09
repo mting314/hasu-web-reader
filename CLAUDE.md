@@ -103,8 +103,13 @@ recordings: the show timelines (`3d_timeline_*`) hold stage and camera clips, no
 - **Venue.** The archive details' `live_location_id` is the stage number (`3d_stage_<n>`, names in
   masterdata `livelocations`), exported with `export_live_stage.py` and set as `index.json` `stage`:
   BGP 39, The Buds 38, 竜胆祭 37, A Day in Summer Light 36, 撫子祭 35, 105期OPENING 33, the 2025-01
-  play-offs 30, AUTUMN LINKED CARNIVAL and 蓮華祭 26. TWINKLE STAR's stage 2 isn't in the iOS dump and
-  the 2023 to early-2024 concerts have no location id, so those show the placeholder floor. Stages
+  play-offs 30, AUTUMN LINKED CARNIVAL and 蓮華祭 26, TWINKLE STAR 2. Scene names are zero-padded
+  (`3d_stage_02`). The 2023 to 2024-04 concerts have location id 0; their venues were matched by eye
+  (archive video frames against the exported scenes; names from masterdata `livelocations`) and set
+  with `mrs_export.py --stage`: 10月度 第1部 19 (Halloween), 第2部 18 (autumn decoration), 11月度 21
+  (金沢城公園), 12月度 01, 1月度 23 (石川県立図書館, the "Special Thanks LIVE!" banner), 2月度 25
+  (winter decoration), 3月度 22 (projection mapping), 104期OPENING 04 (卯辰山公園). 第2部 and 12月度
+  are the least certain (dark frames). Stages
   35, 37, 38 and 39 have identical character lighting and bloom (ChLight white ×1 at euler
   (45, 180, 0), the same `m_AmbientProbe`, InspixBloomVolume 4 / 1 / 1.5 / 0.75, the values
   `memberToon.ts` `LIVE_LIGHTING` and `bloom.ts` `VENUE_BLOOM` use; `.inspect-tmp/tools/venue_lighting.py`
@@ -627,6 +632,9 @@ the formats are in `scripts/mrs_export.py`'s docstring. In short:
   `scripts/mrs_smd.py` inverts them through each costume's Avatar, so run the exporter with
   `--avatars <costume dir>` after exporting those costumes; its docstring has the layout and checks.
   Their lip-sync is a CommandPacket; no expressions were recorded.
+- **103期2月度 packs muscles as (value + 1) × 10000** instead of value × 1000 (every other MRS
+  recording, even 3月度, uses ALST's packing). `mrs_export.py` spots it by the raw median (≈10000 at
+  rest instead of ≈0) and re-packs; decoded the plain way the members fold over with their legs up.
 - Some archive videos start minutes into the recording (about 9 min for the 2023 lives); the exporter
   drops what was recorded before the video, and `mrs_audio_sync.py` searches ±15 min when needed.
   Segments missing from the mirror become index.json `gaps`, drawn red on the timeline.
