@@ -1514,6 +1514,7 @@ export class LiveStage {
     // her largest extent, so a kneeling or lying member (or one seen from above) isn't taken for a far one
     TMP_BOX.getSize(TMP_V);
     m.height = Math.max(TMP_V.x, TMP_V.y, TMP_V.z) + HEAD_TOP;
+    model.updateWorldMatrix(true, false); // posing leaves world matrices to render()
     for (const h of m.heldItems) {
       const local = h.userData.sphere as THREE.Sphere | undefined; // prepared on load (itemHolder)
       if (h.visible && local) m.bounds.union(TMP_SPHERE.copy(local).applyMatrix4(TMP_MAT.multiplyMatrices(model.matrixWorld, h.matrix)));
@@ -1616,6 +1617,12 @@ export class LiveStage {
     return out;
   }
 
+  /**
+   * Write a solved pose into the rig's bones (local transforms) and copy the body's spine/neck/head onto
+   * the face rig. It leaves the model's world matrices for render() to work out (once per frame), so
+   * code that reads a bone's matrixWorld before then updates that bone's chain itself (placeItems,
+   * placeShadow, memberBounds).
+   */
   private applyPose(rig: Rig, pose: Pose) {
     const { solver, nodes } = rig;
     for (const i of solver.hipsAncestors) {
