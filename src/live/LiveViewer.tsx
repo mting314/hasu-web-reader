@@ -366,8 +366,8 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
     window.clearTimeout(chromeTimerRef.current);
     setChromeShown(false);
   }, []);
-  /** A finger's tap on the stage (stageTaps.ts), at client x, y; set below, once seekBy exists. */
-  const tapRef = useRef<(x: number, y: number) => void>(() => {});
+  /** A finger's tap on the stage (stageTaps.ts), at client x, y, lifted at t; set below, once seekBy exists. */
+  const tapRef = useRef<(x: number, y: number, t: number) => void>(() => {});
   /** The last tap: when, which third of the stage (-1 left, 0 middle, 1 right), whether the controls were
    * hidden before it, and whether it skipped. */
   const lastTapRef = useRef<{ t: number; side: -1 | 0 | 1; wasHidden: boolean; skipped: boolean } | null>(null);
@@ -488,7 +488,7 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
     window.addEventListener("resize", onResize);
     const ro = new ResizeObserver(onResize);
     ro.observe(containerRef.current);
-    const taps = new StageTaps(containerRef.current, stage.renderer.domElement, (x, y) => tapRef.current(x, y));
+    const taps = new StageTaps(containerRef.current, stage.renderer.domElement, stage.controls, (x, y, t) => tapRef.current(x, y, t));
 
     const song = params.get("song");
     const startT = Number(params.get("t") ?? NaN);
@@ -744,12 +744,11 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
   // them if they're up; a double tap on the left or right third skips back or forward by the skip
   // buttons' 5 s (and puts the controls back the way they were before its first tap), each further tap
   // there adding 5 more
-  tapRef.current = (x, y) => {
+  tapRef.current = (x, y, now) => {
     const r = containerRef.current?.getBoundingClientRect();
     if (!r) return;
     const f = (x - r.left) / r.width;
     const side = f < 1 / 3 ? -1 : f > 2 / 3 ? 1 : 0;
-    const now = performance.now();
     const last = lastTapRef.current;
     if (side && last && last.side === side && now - last.t < DOUBLE_TAP_MS) {
       lastTapRef.current = { ...last, t: now, skipped: true };
@@ -1125,7 +1124,8 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
     // and the page scrolls; in portrait the stage and transport stay pinned while it does.
     <div
       ref={rootRef}
-      onPointerDown={fs ? pokeChrome : undefined}
+      // a finger on the stage shows or hides the controls when it lifts as a tap (tapRef), not here
+      onPointerDown={fs ? (e) => (e.pointerType !== "touch" || e.target !== stageRef.current?.renderer.domElement) && pokeChrome() : undefined}
       onPointerMove={fs ? (e) => e.pointerType === "mouse" && pokeChrome() : undefined}
       className={fs ? `fixed inset-0 z-50 bg-black ${chromeHidden ? "cursor-none" : ""}` : "min-h-dvh wide:grid wide:h-dvh wide:grid-cols-[minmax(0,1fr)_18rem] wide:grid-rows-[auto_minmax(0,1fr)_auto] wide:[grid-template-areas:'header_header'_'stage_panel'_'transport_transport']"}
     >

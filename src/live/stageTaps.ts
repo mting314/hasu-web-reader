@@ -8,7 +8,9 @@
  * ViewConfiguration.TOUCH_SLOP is 8 dp.
  *
  * Mouse and pen pass straight through. Listens in the capture phase on the canvas's container, so it
- * runs before OrbitControls' own listeners on the canvas in every browser.
+ * runs before OrbitControls' own listeners on the canvas in every browser. A tap's events aren't
+ * stopped (the page's "tap elsewhere to close" listeners, like the share menu's, still see them); the
+ * controls are switched off for its pointerdown instead, which they ignore while disabled.
  */
 const TAP_SLOP_PX = 10;
 /** Held longer than this without moving: a press, not a tap. */
@@ -25,8 +27,11 @@ export class StageTaps {
   constructor(
     private container: HTMLElement,
     private canvas: HTMLElement,
-    /** A tap at client coordinates x, y. */
-    private onTap: (x: number, y: number) => void,
+    /** The OrbitControls (their enabled flag), kept out of a touch until it's a drag. */
+    private controls: { enabled: boolean },
+    /** A tap at client coordinates x, y, lifted at time t (the event's timeStamp: a double tap is timed
+     * by when the fingers lifted, not by when a slow frame let the handler run). */
+    private onTap: (x: number, y: number, t: number) => void,
   ) {
     container.addEventListener("pointerdown", this.down, true);
     container.addEventListener("pointermove", this.move, true);
@@ -56,7 +61,12 @@ export class StageTaps {
     this.pending = { id: e.pointerId, x0: e.clientX, y0: e.clientY, t0: e.timeStamp, last: e };
     // keep getting this finger's moves if it slides off the canvas before it counts as a drag
     this.canvas.setPointerCapture(e.pointerId);
-    e.stopImmediatePropagation(); // nothing else (the controls, the page's own pointerdown) sees a tap
+    // the controls don't start a gesture from this pointerdown; back on once it has been dispatched (a
+    // timeout: a microtask could run between listeners, before the controls')
+    if (this.controls.enabled) {
+      this.controls.enabled = false;
+      window.setTimeout(() => (this.controls.enabled = true));
+    }
   };
 
   private move = (e: PointerEvent) => {
@@ -71,8 +81,7 @@ export class StageTaps {
     const p = this.pending;
     if (!p || e.pointerId !== p.id) return;
     this.pending = null;
-    e.stopImmediatePropagation();
-    if (e.type === "pointerup" && e.timeStamp - p.t0 <= TAP_MAX_MS) this.onTap(e.clientX, e.clientY);
+    if (e.type === "pointerup" && e.timeStamp - p.t0 <= TAP_MAX_MS) this.onTap(e.clientX, e.clientY, e.timeStamp);
   };
 
   /** The pending touch is a drag: replay its pointerdown where the finger is now, so the controls start
