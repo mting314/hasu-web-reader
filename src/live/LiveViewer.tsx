@@ -816,8 +816,9 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
       if (k === " ") togglePlay();
       else if (k === ",") step(-1);
       else if (k === ".") step(1);
-      else if (k === "arrowleft") seekBy(-(e.shiftKey ? 5 : 1), e.repeat);
-      else if (k === "arrowright") seekBy(e.shiftKey ? 5 : 1, e.repeat);
+      // ±5 s like a video player (and the touch screens' buttons); Shift for 1 s
+      else if (k === "arrowleft") seekBy(-(e.shiftKey ? 1 : 5), e.repeat);
+      else if (k === "arrowright") seekBy(e.shiftKey ? 1 : 5, e.repeat);
       else if (k === "[" || k === "]") {
         const i = RATES.findIndex((r) => r >= rate - 1e-6);
         const j = Math.min(Math.max((i < 0 ? RATES.length - 1 : i) + (k === "]" ? 1 : -1), 0), RATES.length - 1);
@@ -1471,7 +1472,7 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
         </section>
         <section className="px-3 py-2 text-xs leading-5 text-slate-500">
           <div className="touch:hidden">
-            <div><kbd>Space</kbd> play · <kbd>,</kbd>/<kbd>.</kbd> frame · <kbd>←</kbd>/<kbd>→</kbd> ±1s</div>
+            <div><kbd>Space</kbd> play · <kbd>,</kbd>/<kbd>.</kbd> frame · <kbd>←</kbd>/<kbd>→</kbd> ±5s (<kbd>Shift</kbd> ±1s)</div>
           <div><kbd>[</kbd>/<kbd>]</kbd> speed · <kbd>A</kbd>/<kbd>B</kbd>/<kbd>L</kbd>/<kbd>C</kbd> loop · <kbd>S</kbd> save loop</div>
           <div><kbd>M</kbd> mirror · <kbd>K</kbd> skeleton · <kbd>P</kbd> plain · <kbd>N</kbd> minimap · <kbd>1</kbd>–<kbd>5</kbd> cameras · <kbd>F</kbd> unfollow · <kbd>V</kbd> fan cam · <kbd>D</kbd> split</div>
           <div><kbd>W</kbd> spin &amp; walk cues · <kbd>T</kbd> 3D stage · <kbd>R</kbd> record</div>
