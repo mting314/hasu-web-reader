@@ -7,7 +7,7 @@ around each probe time, cross-correlates its 10 ms loudness envelope with the vi
 same span (± --search seconds), and prints "timeline s:video - timeline s" per probe and the --sync
 argument. Probes whose correlation peak is weak (< 0.5) are reported and dropped.
 
-MusicBroadcaster record payload: u8 | u32 owner | u16 | u16 object id | u32 length, then the header
+MusicBroadcaster record payload: u8 | u32 owner | u16 | u16 object id | u32 | u32 length, then the header
 82 85 08 02 00 11 0a <w> <sequence, w bytes> 09 02 80 bb 05 02 47, then 74 <u16 len> or 73 <u8 len>
 and the Opus packet.
 
@@ -126,6 +126,10 @@ def main() -> None:
         pairs = max(groups, key=len) if groups else []
         if len(pairs) >= 2:
             break
+    if not pairs:
+        sys.exit("no probe correlated with the video's audio (peak >= 0.5): sync it by hand")
+    if len(pairs) < 2:
+        print(f"warning: only one probe matched; the offset isn't cross-checked", file=sys.stderr)
     print("--sync " + ",".join(f"{t:g}:{o:.3f}" for t, o in pairs))
 
 

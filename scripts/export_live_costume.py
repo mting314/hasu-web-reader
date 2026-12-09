@@ -338,6 +338,9 @@ class CostumeExporter:
         target = W[face]
         if face_spine is not None and body_spine is not None:
             target = W[body_spine] @ np.linalg.inv(np.linalg.inv(W[face]) @ W[face_spine])
+        else:
+            self.notes.append("face rig placed at its prefab rest transform (no body UpperChest/Chest or "
+                              "face Spine_03 to align); check the face sits on the head")
         t, r, s = decompose(np.linalg.inv(W[head]) @ target)
         self.rest[face] = [t, r / np.linalg.norm(r), s]
         self.parent[face] = head
@@ -659,7 +662,7 @@ class CostumeExporter:
     def run(self, out_dir: Path) -> tuple[Path, Path]:
         self.build_nodes()
         hum = self.humanoid()
-        attached = self.attach_face(hum.get("Head"), hum.get("UpperChest"))
+        attached = self.attach_face(hum.get("Head"), hum.get("UpperChest") or hum.get("Chest"))
         g = self.out.g
         g.samplers = [G.Sampler(magFilter=9729, minFilter=9987, wrapS=10497, wrapT=10497)]
         self.mesh_categories()

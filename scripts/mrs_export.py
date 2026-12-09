@@ -41,6 +41,7 @@ Usage:
 from __future__ import annotations
 
 import argparse
+import bisect
 import json
 import re
 import statistics
@@ -67,10 +68,12 @@ INIT_SPAWN = re.compile(
 
 def records(data: bytes) -> tuple[int, list[tuple[int, int, bytes]]]:
     """-> (offset of the timeline, [(time_ms, payload type, payload)]). The timeline is found from
-    its first motion record (ReceiveMotion, or the 2023 recordings' SyncMotionData), then followed back
+    its first motion record (ReceiveMotion, or the 2023 recordings' SyncMotionData) or heartbeat (sent
+    twice a second, so segments without motion keep their spawns and commands), then followed back
     while the record before ends exactly there."""
     first = None
-    for m in re.finditer(rb"\x0d\x00\x00\x00ReceiveMotion|\x0e\x00\x00\x00SyncMotionData", data):
+    for m in re.finditer(rb"\x0d\x00\x00\x00ReceiveMotion|\x0e\x00\x00\x00SyncMotionData|"
+                         rb"\x10\x00\x00\x00receiveHeartBeat", data):
         if m.start() >= 17 and data[m.start() - 13] == RPC:
             first = m.start() - 17
             break
@@ -196,8 +199,10 @@ def missing_spans(mrs_dir: Path, clock: Clock, motion: dict) -> list[list[float]
     spans = []
     for n in missing:
         lo, hi = clock.video(10.0 * (n - 1)), clock.video(10.0 * n)
-        before = [t for t in times if t <= lo + GAP_SECONDS][-1:] or [lo]
-        after = [t for t in times if t >= hi - GAP_SECONDS][:1] or [hi]
+        k = bisect.bisect_right(times, lo + GAP_SECONDS)
+        before = times[k - 1:k] or [lo]
+        k = bisect.bisect_left(times, hi - GAP_SECONDS)
+        after = times[k:k + 1] or [hi]
         span = [round(before[0], 3), round(after[0], 3)]
         if spans and span[0] <= spans[-1][1]:
             spans[-1][1] = max(spans[-1][1], span[1])
@@ -259,6 +264,8 @@ def main() -> None:
                 sent = rpc(body)[3]
                 if sent is not None:
                     diffs.append(sent - t)
+    if len(diffs) < 2:
+        sys.exit("no motion packets with a send time in the sampled segments: is this an MRS recording?")
     send_offset = statistics.median(diffs)
     spread = statistics.quantiles(diffs, n=20)
     print(f"{len(segments)} segments; send - timeline = {send_offset:.0f} ms "
@@ -275,6 +282,7 @@ def main() -> None:
     items: dict = {"open": {}, "all": []}
     timelines = []
     pre_video: dict[int, tuple[float, bool]] = {}  # last visibility change before the video starts
+    pre_expr: dict[int, tuple[float, tuple]] = {}  # last expression before the video starts
     last_t = 0.0
     converters: dict = {}  # costume -> mrs_smd.Converter
 
@@ -343,7 +351,7 @@ def main() -> None:
                         faces["lip"].setdefault(cid, {})[t] = [x / 100 for x in mouth] + [0.0]
                     continue
                 j = tail.find(b"\xc0\x02\x00\x00\x00\x86")
-                if j >= 0:
+                if j >= 0 and len(body) == 102:
                     tl_id = struct.unpack_from("<q", tail, j + 6)[0]
                     timelines.append({"start": round(clock.at(t_ms, None), 3), "timeline": f"3d_timeline_{tl_id:010d}"})
             elif pt == RPC and len(body) >= 13:
@@ -353,23 +361,31 @@ def main() -> None:
                     continue
                 t = clock.at(t_ms, sent)
                 v = vals[0]
-                if t < -1.0:  # recorded before the archive video starts: keep only who is on stage
+                if t < -1.0:  # recorded before the archive video starts: keep the state at its start
                     if name == "UpdateAvatarVisibility" and prefab == "VisibleCommunicator":
                         if t >= pre_video.get(cid, (-1e9, None))[0]:
                             pre_video[cid] = (t, bool(v))
+                    elif name == "ReceiveExpression" and len(v) == 4:
+                        if t >= pre_expr.get(cid, (-1e9, None))[0]:
+                            pre_expr[cid] = (t, (v[0], v[1], v[2] / 100, bool(v[3])))
+                    elif name == "ReceiveItemVisible" and uid in items["open"]:
+                        vis = items["open"][uid]["visible"]
+                        if vis[-1][0] <= 0:
+                            vis[-1][1] = int(bool(v))
                     continue
+                key = (cid, sent if sent is not None else -t_ms)  # segments overlap; bursts share t_ms
                 if name == "ReceiveMotion" and prefab == "MotionCommunicator" and len(v) == MOTION_BYTES:
-                    if (cid, t_ms) in seen:
+                    if key in seen:
                         continue
-                    seen.add((cid, t_ms))
+                    seen.add(key)
                     p = A.decode_motion_packet(v + struct.pack("<d", t))
                     fr = (t, p["body_position"], p["body_rotation"], v[16:206], v[206:542])
                     motion.setdefault(max(0, int(t // a.chunk_seconds)), {}).setdefault(cid, []).append(fr)
                     last_t = max(last_t, t)
                 elif name == "SyncMotionData" and prefab.startswith("3d_costume_") and len(v) == SMD_BYTES:
-                    if (cid, t_ms) in seen:
+                    if key in seen:
                         continue
-                    seen.add((cid, t_ms))
+                    seen.add(key)
                     smd.setdefault((cid, prefab), []).append((t, v))
                 elif name == "ReceiveLipSync" and len(v) == 6:
                     faces["lip"].setdefault(cid, {})[t] = [x / 100 for x in v]
@@ -388,6 +404,10 @@ def main() -> None:
 
     for cid, (_, vis) in pre_video.items():
         visibility.setdefault(cid, set()).add((0.0, vis))
+    for cid, (_, e) in pre_expr.items():
+        faces["expr"].setdefault(cid, {}).setdefault(0.0, e)
+    # setlist: each (timeline, start) once, in time order (retransmitted commands repeat)
+    timelines = [dict(start=s, timeline=tl) for s, tl in sorted({(t["start"], t["timeline"]) for t in timelines})]
     (a.out_dir / "motion").mkdir(parents=True, exist_ok=True)
     (a.out_dir / "sub").mkdir(parents=True, exist_ok=True)
     chunks, total, frames = [], 0, {}
@@ -465,7 +485,8 @@ def main() -> None:
         notes = {(t["timeline"], round(t["start"], 1)): t for t in prev.get("timelines", [])}
         for t in index["timelines"]:
             old_t = notes.get((t["timeline"], round(t["start"], 1)), {})
-            t.update({k: v for k, v in old_t.items() if k not in ("start", "timeline")})
+            keep = ("start", "timeline") + (("label", "kind") if a.details else ())
+            t.update({k: v for k, v in old_t.items() if k not in keep})
     prev_path.write_text(json.dumps(index, indent=1, ensure_ascii=False))
     print(f"wrote {len(chunks)} chunks ({total / 1e6:.1f} MB), {len(frames)} members "
           f"({ {A.CHARACTERS[c]: n for c, n in frames.items()} }), {fps} fps, duration {last_t:.0f}s -> {a.out_dir}")
