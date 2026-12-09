@@ -3,10 +3,10 @@
  * the viewer's own work, and plain-language hints from those. Shown in the `?debug=1` panel, copied by
  * its "Copy report" button, logged once to the console, and kept in crash reports (diagnostics.ts).
  *
- * Frame timing: `work` is the time update() takes on the main thread (posing, faces, lighting, issuing
- * the draw calls); `interval` is the time between consecutive drawn frames, which also contains the
- * GPU (or software rasterizer) finishing the previous frame and the browser compositing it. A frame
- * much longer than its work means the GPU or browser is the bottleneck, not the viewer's code.
+ * Frame timing: `work` is the viewer's render-loop tick on the main thread (posing, faces, lighting,
+ * issuing the draw calls, UI state); `interval` is the time between consecutive drawn frames, which also
+ * contains the GPU (or software rasterizer) finishing the previous frame, the browser compositing it and
+ * React re-rendering. A frame much longer than its work means the GPU or browser is the bottleneck.
  */
 import type * as THREE from "three";
 
@@ -109,20 +109,19 @@ export class FrameStats {
   summary(): FrameSummary | null {
     const n = this.intervals.length;
     if (n < 30) return null; // about half a second of playback at 60 fps
-    const pct = (xs: number[], p: number) => {
-      const s = [...xs].sort((a, b) => a - b);
-      return s[Math.min(s.length - 1, Math.floor(p * s.length))];
-    };
+    const iv = [...this.intervals].sort((a, b) => a - b);
+    const wk = [...this.work].sort((a, b) => a - b);
+    const at = (s: number[], p: number) => s[Math.min(s.length - 1, Math.floor(p * s.length))];
     const total = this.intervals.reduce((a, b) => a + b, 0);
     const r = (x: number) => Math.round(x * 10) / 10;
     return {
       frames: n,
       fps: r((n * 1000) / total),
-      intervalP50: r(pct(this.intervals, 0.5)),
-      intervalP95: r(pct(this.intervals, 0.95)),
-      intervalMax: r(Math.max(...this.intervals)),
-      workP50: r(pct(this.work, 0.5)),
-      workP95: r(pct(this.work, 0.95)),
+      intervalP50: r(at(iv, 0.5)),
+      intervalP95: r(at(iv, 0.95)),
+      intervalMax: r(iv[n - 1]),
+      workP50: r(at(wk, 0.5)),
+      workP95: r(at(wk, 0.95)),
       long: this.intervals.filter((x) => x > LONG_FRAME_MS).length,
     };
   }
@@ -135,24 +134,35 @@ export interface PerfSnapshot {
   hints: string[];
 }
 
-/** What the numbers point at, most important first. */
+/**
+ * What the numbers point at, most important first. fpsCap is the viewer's frame-rate setting (0 = none):
+ * a frame rate at the cap isn't slow. The resolution and ASTC hints only come with slow frames.
+ */
 export function perfHints(
   d: DeviceInfo,
   f: FrameSummary | null,
-  canvas: { width: number; height: number },
-  stats: { textureMB: number; rigs: number },
+  canvas: { width: number; height: number; pixelRatio: number },
+  stats: { textureMB: number; rigs: number; astcRigs: number },
+  fpsCap: number,
 ): string[] {
   const out: string[] = [];
   if (d.software) {
     out.push(
       `No GPU: WebGL runs on the CPU (${d.gpu?.match(SOFTWARE)?.[0] ?? "software renderer"}), so every pixel is drawn in software. ` +
-        "On an Android emulator, start it with -gpu host (or Graphics: Hardware); a real phone has a GPU.",
+        "On an Android emulator, start it with -gpu host -feature -Vulkan (plain -gpu host can leave WebGL blank); a real phone has a GPU.",
     );
   }
+  let slow = false;
   if (f) {
-    const slow = f.fps < 45;
+    const target = fpsCap || 60;
     const share = f.workP50 / Math.max(f.intervalP50, 0.001);
-    if (slow && share < 0.4) {
+    // steady frames at a common refresh rate with little work: the browser or display caps the rate
+    // (iOS Low Power Mode, a 30/50 Hz screen), the device isn't struggling
+    const steady = f.intervalP95 < f.intervalP50 * 1.1 && share < 0.4;
+    slow = f.fps < target * 0.75 && !steady;
+    if (f.fps < target * 0.75 && steady) {
+      out.push(`Frames are a steady ${f.fps} fps with little work: the browser or display caps the frame rate (e.g. Low Power Mode).`);
+    } else if (slow && share < 0.4) {
       out.push(
         `Frames take ${f.intervalP50} ms (${f.fps} fps) but the viewer's own work is ${f.workP50} ms of that: the GPU or ` +
           "browser is the bottleneck. A lower resolution or quality preset helps most.",
@@ -166,11 +176,16 @@ export function perfHints(
     if (f.long > f.frames / 10) out.push(`${f.long} of the last ${f.frames} frames took over ${LONG_FRAME_MS} ms (stutter).`);
   }
   const px = canvas.width * canvas.height;
-  if (px > 2_000_000) {
-    out.push(`Drawing ${canvas.width}×${canvas.height} px (${(px / 1e6).toFixed(1)} M) at DPR ${d.devicePixelRatio}: a lower resolution setting cuts that.`);
+  if (slow && px > 2_000_000) {
+    out.push(
+      `Drawing ${canvas.width}×${canvas.height} px (${(px / 1e6).toFixed(1)} M, pixel ratio ${canvas.pixelRatio})` +
+        (canvas.pixelRatio > 1 ? ": a lower resolution setting cuts that." : "."),
+    );
   }
-  if (!d.astc && stats.textureMB > 400) {
-    out.push(`No ASTC on this GPU: costumes use ${Math.round(stats.textureMB)} MB of uncompressed textures.`);
+  if (slow && stats.astcRigs < stats.rigs && stats.textureMB > 400) {
+    out.push(
+      `${d.astc ? "Costumes loaded without ASTC" : "No ASTC on this GPU"}: ${Math.round(stats.textureMB)} MB of uncompressed textures.`,
+    );
   }
   return out;
 }

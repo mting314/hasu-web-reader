@@ -326,11 +326,14 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
   const framesRef = useRef(new FrameStats());
   const [perf, setPerf] = useState<PerfSnapshot | null>(null);
   const perfSnapshot = (d: StageDiagnostics): PerfSnapshot => {
-    const device = deviceRef.current;
+    // the window can be rotated or resized after load: its size and DPR as they are now
+    const device = deviceRef.current && { ...deviceRef.current, screen: `${innerWidth}×${innerHeight}`, devicePixelRatio: Math.round(devicePixelRatio * 1000) / 1000 };
     const frames = framesRef.current.summary();
     const [w, h] = d.canvas.split("×").map(Number);
-    return { device, frames, hints: device ? perfHints(device, frames, { width: w, height: h }, d) : [] };
+    const pixelRatio = Math.round((stageRef.current?.renderer.getPixelRatio() ?? 1) * 100) / 100;
+    return { device, frames, hints: device ? perfHints(device, frames, { width: w, height: h, pixelRatio }, d, fpsCapRef.current) : [] };
   };
+  const fpsCapRef = useRef(0);
   /** Everything about this visit's performance, for "Copy report" and window.__liveReport(). */
   const reportRef = useRef(() => ({}) as object);
   const qualityRef = useRef(quality);
@@ -557,6 +560,8 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
     let slowStart = 0;
     let slowFrames = 0;
     const tick = (now: number) => {
+      const tickStart = performance.now();
+      let drewPlayback = false;
       const clock = clockRef.current;
       const stage = stageRef.current;
       // nothing to draw under the Fes×LIVE browser (it covers the stage); the clock is paused
@@ -595,12 +600,11 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
         // finishing) the update and render are skipped; the cap only paces frames that change
         if (stage.needsUpdate(t) && (!fpsCap || now - lastDraw >= interval - 1)) {
           lastDraw = fpsCap && now - lastDraw < 2 * interval ? lastDraw + interval : now;
-          const work = performance.now();
           stage.update(t); // draws the move-cue arrows through onPosed, after posing
-          // playback frames only: a paused view draws on demand, and loading frames (costume setup) aren't
-          // what playback costs
-          if (!clock.paused && !busyRef.current) framesRef.current.record(now, performance.now() - work);
-          else framesRef.current.gap();
+          // playback frames only: a paused view draws on demand, and loading frames (costume setup, a
+          // chunk not there yet) aren't what playback costs; recorded at the end of the tick
+          drewPlayback = !clock.paused && !busyRef.current && !!storeRef.current?.isReady(t);
+          if (!drewPlayback) framesRef.current.gap();
           drawsSinceDiag++;
         }
         // Auto quality counts animation frames while playing (not draws, so a frame cap isn't slow);
@@ -669,6 +673,9 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
           }
         }
       }
+      // the viewer's main-thread work for the frame: the whole tick (update, UI state, diagnostics). React
+      // renders the state set here later, outside it, so slow re-renders show in the interval instead
+      if (drewPlayback) framesRef.current.record(now, performance.now() - tickStart);
       raf = requestAnimationFrame(tick);
     };
     raf = requestAnimationFrame(tick);
@@ -713,7 +720,10 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
     stage.subBones = secondary;
     stage.cullMembers = cull;
     stage.setResolution(resolution);
+    // frame timings and hints describe the settings they were measured with
+    framesRef.current = new FrameStats();
   }, [lights, bloom, faces, secondary, resolution, cull, index]);
+  fpsCapRef.current = fpsCap;
 
   const seek = useCallback(
     (t: number) => {
@@ -1943,10 +1953,27 @@ function DiagnosticsPanel({ diag, perf, history, report, onClose }: {
 }) {
   const [reports, setReports] = useState(crashReports);
   const [copied, setCopied] = useState(false);
+  /** The report as text, shown for manual copying when the browser won't copy (plain http, no permission). */
+  const [shown, setShown] = useState<string | null>(null);
   const copy = () => {
     const text = JSON.stringify(report(), null, 1);
-    navigator.clipboard?.writeText(text).then(() => setCopied(true)).catch(() => console.info(text));
-    setTimeout(() => setCopied(false), 2000);
+    const done = () => {
+      setCopied(true);
+      setTimeout(() => setCopied(false), 2000);
+    };
+    // the clipboard API needs a secure context (not http://192.168.x.x from a phone): try the old way, then show it
+    const fallback = () => {
+      const ta = document.createElement("textarea");
+      ta.value = text;
+      document.body.appendChild(ta);
+      ta.select();
+      const ok = document.execCommand("copy");
+      ta.remove();
+      if (ok) done();
+      else setShown(text);
+    };
+    if (navigator.clipboard) navigator.clipboard.writeText(text).then(done, fallback);
+    else fallback();
   };
   const f = perf?.frames;
   const hasHeap = history.some((s) => s.heapMB !== null);
@@ -1977,7 +2004,7 @@ function DiagnosticsPanel({ diag, perf, history, report, onClose }: {
       <div className="mb-1.5 text-slate-300">
         frames:{" "}
         {f
-          ? `${f.fps} fps · frame ${f.intervalP50} ms (95%: ${f.intervalP95}, worst ${f.intervalMax}) · viewer work ${f.workP50} ms (95%: ${f.workP95}) · ${f.long} over 50 ms`
+          ? `${f.fps} fps · frame ${f.intervalP50} ms (95%: ${f.intervalP95}, worst ${f.intervalMax}) · viewer JS ${f.workP50} ms (95%: ${f.workP95}) · ${f.long} over 50 ms`
           : "play for a few seconds to measure"}
       </div>
       <div className="mb-1.5 grid gap-y-1.5 font-sans">
@@ -2049,6 +2076,15 @@ function DiagnosticsPanel({ diag, perf, history, report, onClose }: {
           </button>
         )}
       </div>
+      {shown && (
+        <textarea
+          readOnly
+          value={shown}
+          onFocus={(e) => e.currentTarget.select()}
+          className="mt-1.5 h-32 w-full rounded bg-slate-900 p-1 text-[10px] text-slate-300"
+          aria-label="Report (select and copy)"
+        />
+      )}
     </div>
   );
 }
