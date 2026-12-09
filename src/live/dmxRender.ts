@@ -449,8 +449,6 @@ export class DmxRenderer {
     const before = this.alphaReceivers.length;
     this.alphaReceivers = this.alphaReceivers.filter((m) => !gone.has(m));
     if (this.alphaReceivers.length < before) this.alphaReceivers.push(batch);
-    for (const m of meshes) this.receivers.delete(m);
-    this.receivers.add(batch);
     this.depthKeys.length = 0; // redraw the depth with the batch
   }
 

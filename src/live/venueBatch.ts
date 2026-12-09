@@ -20,38 +20,40 @@ const TMP_M = new THREE.Matrix4();
 const TMP_INV = new THREE.Matrix4();
 
 class VenueBatch extends THREE.BatchedMesh {
-  /** The world matrices last copied from the sources, to skip the ones that didn't move. */
+  /** The matrices (in the batch's space) last written per source, to skip the ones that didn't move.
+   *  Relative, not world: the mirrored view scales the whole scene for its draw. */
   private seen: Float64Array;
+  private shown: boolean[];
 
   constructor(private sources: THREE.Mesh[], material: THREE.Material) {
+    const geometries = [...new Set(sources.map((m) => m.geometry))];
     let vertices = 0, indices = 0;
-    for (const m of sources) {
-      vertices += m.geometry.attributes.position.count;
-      indices += m.geometry.index?.count ?? 0;
+    for (const g of geometries) {
+      vertices += g.attributes.position.count;
+      indices += g.index?.count ?? 0;
     }
     super(sources.length, vertices, indices, material);
     this.seen = new Float64Array(sources.length * 16).fill(NaN);
-    const geometries = new Map<THREE.BufferGeometry, number>();
-    for (const m of sources) {
-      let g = geometries.get(m.geometry);
-      if (g === undefined) geometries.set(m.geometry, (g = this.addGeometry(m.geometry)));
-      this.addInstance(g);
-    }
+    this.shown = sources.map(() => true);
+    const ids = new Map(geometries.map((g) => [g, this.addGeometry(g)]));
+    for (const m of sources) this.addInstance(ids.get(m.geometry)!);
     // culled per renderer in onBeforeRender; the batch's own bounds would go stale as fixtures move
     this.frustumCulled = false;
   }
 
-  /** Copy the sources' world matrices (in the batch's space) that changed since the last draw. */
+  /** Copy the sources' matrices (in the batch's space) and visibility that changed since the last draw. */
   sync() {
     TMP_INV.copy(this.matrixWorld).invert();
     const seen = this.seen;
     this.sources.forEach((src, i) => {
-      const e = src.matrixWorld.elements;
+      const visible = shown(src, this.parent);
+      if (visible !== this.shown[i]) this.setVisibleAt(i, (this.shown[i] = visible));
+      const e = TMP_M.multiplyMatrices(TMP_INV, src.matrixWorld).elements;
       let same = true;
       for (let k = 0; k < 16 && same; k++) same = seen[i * 16 + k] === e[k];
       if (same) return;
       seen.set(e, i * 16);
-      this.setMatrixAt(i, TMP_M.multiplyMatrices(TMP_INV, src.matrixWorld));
+      this.setMatrixAt(i, TMP_M);
     });
   }
 
@@ -87,14 +89,14 @@ function layoutKey(g: THREE.BufferGeometry): string {
 }
 
 /** Visible up to (not including) the root, which the stage toggle hides and shows. */
-function shown(o: THREE.Object3D, root: THREE.Object3D): boolean {
+function shown(o: THREE.Object3D, root: THREE.Object3D | null): boolean {
   for (let p: THREE.Object3D | null = o; p && p !== root; p = p.parent) if (!p.visible) return false;
   return true;
 }
 
 /**
  * Batch the venue GLB's `meshes` under `venue`. Run once its materials, DMX setup and lighting are in
- * place. Returns how many renderers went into how many batches.
+ * place.
  */
 export function batchVenue(venue: THREE.Object3D, meshes: THREE.Mesh[], opts: VenueBatchOptions) {
   venue.updateMatrixWorld(true);
@@ -118,7 +120,8 @@ export function batchVenue(venue: THREE.Object3D, meshes: THREE.Mesh[], opts: Ve
     if (!g) groups.set(key, (g = []));
     g.push(m);
   }
-  let batched = 0, batches = 0;
+  const batchedMeshes = new Set([...groups.values()].filter((g) => g.length > 1).flat());
+  const stillDrawn = new Set(meshes.filter((m) => !batchedMeshes.has(m)).map((m) => m.geometry));
   for (const group of groups.values()) {
     if (group.length < 2) continue;
     const first = group[0];
@@ -132,11 +135,8 @@ export function batchVenue(venue: THREE.Object3D, meshes: THREE.Mesh[], opts: Ve
     batch.sync();
     for (const m of group) {
       m.layers.disableAll(); // drawn by the batch from now on (still posed in the scene graph)
-      m.geometry.dispose(); // its GPU buffers; a copy of the data is in the batch
+      if (!stillDrawn.has(m.geometry)) m.geometry.dispose(); // its GPU buffers; the batch has a copy
     }
     opts.onBatch?.(batch, group);
-    batched += group.length;
-    batches++;
   }
-  return { batched, batches };
 }

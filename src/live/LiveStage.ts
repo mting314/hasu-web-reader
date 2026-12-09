@@ -1032,7 +1032,10 @@ export class LiveStage {
             if (!this.onAir && this.follow === null && !this.cameraTouched) this.setCamera(this.lastPreset);
           }
           // batch once the lighting tracks (which materials stay apart) and DMX setup (layers) are in
-          void Promise.allSettled([this.loadStageLighting(), this.loadDmx(gltf.scene)]).then(() => this.batchVenue(gltf.scene));
+          void Promise.allSettled([this.loadStageLighting(), this.loadDmx(gltf.scene)]).then((loads) => {
+            for (const l of loads) if (l.status === "rejected") console.warn(`[live] stage ${id}:`, l.reason);
+            this.batchVenue(gltf.scene);
+          });
           void this.loadProps(gltf.scene);
           void this.loadTimed(id);
         })
@@ -1265,12 +1268,19 @@ export class LiveStage {
   /** Draw the venue's like renderers as batches (venueBatch.ts). */
   private batchVenue(venue: THREE.Object3D) {
     if (this.disposed) return;
-    this.venueBatched = batchVenue(venue, this.venueMeshes, {
-      sourceOf: (m) => this.venueSources.get(m),
-      driven: this.lighting?.drivenMaterials() ?? new Set(),
-      skipLayer: DMX_LAYER,
-      onBatch: (batch, meshes) => this.dmxRender?.replaceReceivers(batch, meshes),
-    });
+    try {
+      batchVenue(venue, this.venueMeshes, {
+        sourceOf: (m) => this.venueSources.get(m),
+        driven: this.lighting?.drivenMaterials() ?? new Set(),
+        skipLayer: DMX_LAYER,
+        onBatch: (batch, meshes) => {
+          this.dmxRender?.replaceReceivers(batch, meshes);
+          this.venueBatched = { batched: this.venueBatched.batched + meshes.length, batches: this.venueBatched.batches + 1 };
+        },
+      });
+    } catch (e) {
+      console.warn("[live] venue batching:", e); // the batches made so far stand; the rest draw as before
+    }
     this.invalidate();
   }
 
