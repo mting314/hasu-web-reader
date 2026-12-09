@@ -25,6 +25,7 @@
  * - Flushing calls the setter (FixturePropertyLayer.InitPropertySetters, 0x4FBEBE4), whose state is
  *   what is drawn: FixturePropertySetter caches it and applies it in LateUpdate (0x4FC3C30).
  */
+import { resolveSegments } from "./segments";
 
 export type Ranged = [number, number, number]; // [normalized value, min, length]
 
@@ -820,7 +821,8 @@ export class DmxEngine {
 
   constructor(data: DmxJson, segments: DmxSegment[], load: (path: string) => Promise<DmxTimelineJson | null>) {
     this.data = data;
-    this.segments = segments;
+    // a timeline absent from dmx.json (not in the dump) plays the fallback; null = exported, no sequences
+    this.segments = resolveSegments(segments, (tl) => tl in data.timelines, data.fallback);
     this.load = load;
     for (const f of data.fixtures) if (f.kind !== "other") this.fixtures.set(f.id, new Fixture(f));
   }
@@ -831,17 +833,12 @@ export class DmxEngine {
     return s;
   }
 
-  /**
-   * The timeline data of segment i: loaded, null (none), or undefined while loading. A segment whose
-   * timeline wasn't exported plays the export's fallback timeline (a house-lights state), if any.
-   */
+  /** The timeline data of segment i: loaded, null (none), or undefined while loading. */
   private timeline(i: number): DmxTimelineJson | null | undefined {
-    const own = this.segments[i]?.timeline;
-    if (!own) return null;
-    const fb = this.data.fallback;
-    const name = this.data.timelines[own] ? own : fb && this.data.timelines[fb] ? fb : null;
+    const name = this.segments[i]?.timeline;
     if (!name) return null;
-    const path = this.data.timelines[name]!;
+    const path = this.data.timelines[name];
+    if (!path) return null;
     const cached = this.timelines.get(name);
     if (cached === "loading") return undefined;
     if (cached !== undefined) return cached;

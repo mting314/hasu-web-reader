@@ -25,6 +25,7 @@
  * (memberToon.ts), vectors included (_MainLightOffset, set with Material.SetVector).
  */
 import * as THREE from "three";
+import { resolveSegments, type Segment } from "./segments";
 
 export interface RendererTrack {
   name: string;
@@ -331,6 +332,7 @@ export class StageLighting {
   private avatarTracks = new Map<string, { track: RendererTrack; maxEnd: number[] }[]>();
   private textures = new Map<string, THREE.Texture>();
   private current: string | null = null;
+  private segments: Segment[];
 
   /**
    * @param materialsAt materials of the renderer at a scene path (one per submesh), or [] if the
@@ -340,12 +342,13 @@ export class StageLighting {
    */
   constructor(
     private data: RenderersJson,
-    private segments: { start: number; timeline: string }[],
+    segments: { start: number; timeline: string }[],
     private materialsAt: (path: string) => THREE.Material[],
     textureBase: string,
     private applyAvatar?: (track: RendererTrack, values: AvatarValues) => void,
     onLoad?: () => void, // each texture finishing, so a paused viewer redraws with it
   ) {
+    this.segments = resolveSegments(segments, (tl) => tl in data.timelines, data.fallback);
     const loader = new THREE.TextureLoader();
     for (const [name, file] of Object.entries(data.textures)) {
       const t = loader.load(`${textureBase}/${file}`, () => onLoad?.());
@@ -370,19 +373,11 @@ export class StageLighting {
     return b;
   }
 
-  /**
-   * The lighting at video time t: the active segment's timeline and the time into it. A segment whose
-   * timeline isn't in the export (gone from the dump, no stand-in) uses the export's `fallback`
-   * timeline (a house-lights state) for the venue only, when it names one; otherwise the venue keeps
-   * the scene's unlit values, at which the hall's stage floor draws black.
-   */
+  /** The lighting at video time t: the active segment's timeline and the time into it (segments.ts). */
   private source(t: number): { timeline: string; local: number; venueOnly: boolean } | null {
-    let seg: { start: number; timeline: string } | null = null;
+    let seg: Segment | null = null;
     for (const s of this.segments) if (s.start <= t) seg = s;
-    if (!seg) return null;
-    if (this.data.timelines[seg.timeline]) return { timeline: seg.timeline, local: t - seg.start, venueOnly: false };
-    const fb = this.data.fallback;
-    return fb && this.data.timelines[fb] ? { timeline: fb, local: t - seg.start, venueOnly: true } : null;
+    return seg ? { timeline: seg.timeline, local: t - seg.start, venueOnly: !!seg.fallback } : null;
   }
 
   /** Set the materials for video time t. */

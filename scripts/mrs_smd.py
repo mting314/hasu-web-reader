@@ -161,20 +161,23 @@ class Converter:
         on the left: that leaves the upper legs exactly twist-free, as everyone's are, where applying it
         on the right leaves 2 to 5 degrees. Her shoulders still end 13 and 21 degrees from rest (others
         3 to 15) and no rigid frame zeroes their twist, so some of that may be the old rig's shoulders.
-        Decided once per costume, from the first batch of frames; identity for a matching rig."""
+        Decided once per costume, from the first batch with 60 valid frames; identity for a matching rig."""
         if self.float_fix is None:
             self.float_fix = [None] * len(self.float_nodes)
-        if self.float_fix[k] is None:
-            rest = self.rest_r[node]
-            B = lambda x: np.broadcast_to(x, q.shape)  # noqa: E731
-            closeness = lambda c: np.median(np.abs(qmul(B(qconj(rest)), qmul(B(c), q))[:, 3]))  # noqa: E731
-            c = np.array([0.0, 0.0, 0.0, 1.0])
-            if 2 * np.degrees(np.arccos(min(1.0, closeness(c)))) >= 120:
-                c = max(_half_turns(), key=closeness)  # a swapped pair of bone axes is a half-turn
-                bone = self.av["nodes"][node]["name"]
-                print(f"  {self.costume} {bone}: recorded in another bone frame, applying {np.round(c, 3).tolist()}")
-            self.float_fix[k] = c
         c = self.float_fix[k]
+        if c is None:
+            rest = self.rest_r[node]
+            ok = q[np.isfinite(q).all(1)]  # an empty (zero) quaternion normalizes to NaN
+            B = lambda x: np.broadcast_to(x, ok.shape)  # noqa: E731
+            closeness = lambda c: np.median(np.abs(qmul(B(qconj(rest)), qmul(B(c), ok))[:, 3]))  # noqa: E731
+            c = np.array([0.0, 0.0, 0.0, 1.0])
+            if len(ok) and 2 * np.degrees(np.arccos(min(1.0, closeness(c)))) >= 120:
+                c = max(_half_turns(), key=closeness)  # a swapped pair of bone axes is a half-turn
+            if len(ok) >= 60:  # decide on enough frames; a short first batch is judged again next time
+                self.float_fix[k] = c
+                if abs(c[3]) < 0.999:
+                    bone = self.av["nodes"][node]["name"]
+                    print(f"  {self.costume} {bone}: recorded in another bone frame, applying {np.round(c, 3).tolist()}")
         return q if abs(c[3]) >= 0.999 else qnorm(qmul(np.broadcast_to(c, q.shape), q))
 
     def convert(self, blobs: list[bytes]):

@@ -223,7 +223,7 @@ HALL_STAGES = {26, 35, 37, 38, 39}  # one hall scene (Sc_bg026_Hall_2); every ot
 def stand_in(index, tl: str, stages: list[int]) -> str | None:
     """The bundle to export for timeline tl: itself, or when the dump lacks it, the same timeline made for
     one of the stand-in stages, in order. Ids are 3d_timeline_<7-digit program><2-digit stage><variant>,
-    e.g. 0031036 35 1 = talk program 31036 on 3d_stage_35. Stages 35, 37, 38 and 39 are one hall (same
+    e.g. 0031036 35 1 = talk program 31036 on 3d_stage_35. Stages 26, 35, 37, 38 and 39 are one hall (same
     hall scene paths; fixture ids mostly shared, stage 38's rig the least: its Overture puts 23% of its
     cue entries on fixtures stage 35 lacks, stage 39's 3%), so 撫子祭's missing timelines can be read from
     竜胆祭's. Only between hall stages. A stand-in's renderer tracks still name the source stage's own
@@ -248,7 +248,7 @@ def stand_in_stages(value: str) -> list[int]:
     return stages
 
 
-STAND_IN_HELP = ("comma-separated hall stages (35, 37, 38, 39) whose copy of a timeline to use when the dump "
+STAND_IN_HELP = ("comma-separated hall stages (26, 35, 37, 38, 39) whose copy of a timeline to use when the dump "
                  "lacks a hall live's own, in order; 37,39,38 suits 撫子祭 (stage 38's rig differs the most)")
 
 
