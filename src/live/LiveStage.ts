@@ -28,7 +28,9 @@ import { toonGlobals } from "../engine/gameToonMaterial";
 import { DmxEngine, type DmxJson, type DmxTimelineJson } from "./dmx";
 import { DMX_LAYER, DmxRenderer } from "./dmxRender";
 import { humanBoneName, itemAssetId, itemsAt, prepareItem, type ItemTable, type ItemsJson } from "./items";
-import { BUILTIN_UNLIT_TEXTURE, placeProp, prepareProp, propAssetId, type PropEntry, type PropsJson } from "./props";
+import { BUILTIN_UNLIT_TEXTURE, TvScreens, imagesAt, placeProp, prepareProp, propAssetId, type PropEntry, type PropsJson } from "./props";
+import { FootShadow, footShadowOn } from "./footShadow";
+import { broadcastPose, type CameraJson } from "./broadcastCamera";
 
 import { MEMBER_COLORS } from "./memberColors";
 import { TextureCapper } from "./textureCap";
@@ -270,9 +272,15 @@ interface Member {
   drawnAlpha: number;
   /** The props she was holding at the last update, hidden when they aren't held any more. */
   heldItems: Set<THREE.Object3D>;
+  /** Her foot shadow and its on/off commands (index.json footShadow; absent in older exports: no shadow). */
+  shadow: FootShadow | null;
+  shadowChanges?: [number, number][];
 }
 
 const UNLIT = /^(Face|Eye|Brow|EyeHi|EyeShadow|EyeLens)/i;
+/** The viewer's own vertical field of view (the on-air camera brings the stream's). */
+const DEFAULT_FOV = 32;
+const SHADOW_POINTS = [0, 1, 2, 3, 4].map(() => new THREE.Vector3());
 const _pos = new THREE.Vector3();
 const _quat = new THREE.Quaternion();
 const _scale = new THREE.Vector3();
@@ -288,7 +296,7 @@ const LEGACY_ROOT: Vec3 = [100, 0, 0];
 export class LiveStage {
   readonly renderer: THREE.WebGLRenderer;
   readonly scene = new THREE.Scene();
-  readonly camera = new THREE.PerspectiveCamera(32, 1, 0.05, 200);
+  readonly camera = new THREE.PerspectiveCamera(DEFAULT_FOV, 1, 0.05, 200);
   readonly controls: OrbitControls;
   readonly members = new Map<number, Member>();
   showSkeleton = false;
@@ -382,11 +390,16 @@ export class LiveStage {
   /** The props each member is given in the recording (items.json), and the props' records. */
   private items: ItemsJson["members"] = {};
   private itemTable: ItemTable["items"] = {};
+  /** Showing the stream's own camera (setOnAir) and its track (camera.json), once loaded. */
+  private onAir = false;
+  private cameraTrack: CameraJson | null = null;
   /** The venue's bounds when it is a room (see setCamera), and the last camera preset chosen. */
   private roomBox: THREE.Box3 | null = null;
   private lastPreset: CameraPreset = "front";
   /** A With×MEETS room's props (props.json): each spawn's prefab root, placed under the venue. */
-  private roomProps: { entry: PropEntry; root: THREE.Object3D; rest: { position: THREE.Vector3; quaternion: THREE.Quaternion } }[] = [];
+  private roomProps: {
+    entry: PropEntry; root: THREE.Object3D; rest: { position: THREE.Vector3; quaternion: THREE.Quaternion }; screens: TvScreens | null;
+  }[] = [];
   /** One placed holder per member and prop id ("cid:item"), its model added once loaded. */
   private itemHolders = new Map<string, THREE.Object3D>();
   /** Load costumes only as needed and free idle ones (phones/tablets; see RIG_IDLE_MS). */
@@ -422,6 +435,15 @@ export class LiveStage {
         this.invalidate();
       })
       .catch(() => undefined);
+    if (index.camera) {
+      fetch(`${liveBase}/camera.json`)
+        .then((r) => (r.ok ? (r.json() as Promise<CameraJson>) : null))
+        .then((j) => {
+          this.cameraTrack = j;
+          this.invalidate();
+        })
+        .catch(() => undefined);
+    }
     fetch(`${assetBase}/item/items.json`)
       .then((r) => (r.ok ? (r.json() as Promise<ItemTable>) : null))
       .then((j) => {
@@ -473,12 +495,16 @@ export class LiveStage {
       );
       skeleton.renderOrder = 1000; // after the ghosts, whose render order goes up with their count
       this.scene.add(skeleton);
+      // the recording's FootShadowManipulator (exports before it was decoded have none: no shadow)
+      const shadow = m.footShadow ? new FootShadow() : null;
+      if (shadow) this.scene.add(shadow.mesh);
       this.members.set(m.characterId, {
         cid: m.characterId, name: m.name, scales: new Map(),
         costumes: m.costumes.map((c) => ({ ...c, root: c.root ?? LEGACY_ROOT, rootRotation: c.rootRotation ?? [0, 0, 0, 1] })),
         visibility: m.visibility ?? [], onStage: true, rigs: new Map(), ready: new Map(), failed: new Set(),
         active: null, skeleton, hips: new THREE.Vector3(), facing: new THREE.Vector3(0, 0, 1),
         visible: true, present: false, drawnAlpha: 0, heldItems: new Set(),
+        shadow, shadowChanges: m.footShadow,
       });
     }
     this.resize();
@@ -490,6 +516,7 @@ export class LiveStage {
     this.controls.dispose();
     for (const b of this.bloomViews) b.dispose();
     this.capper?.dispose();
+    for (const m of this.members.values()) m.shadow?.dispose();
     this.renderer.dispose();
     this.renderer.domElement.remove();
   }
@@ -641,6 +668,7 @@ export class LiveStage {
   }
 
   setCamera(preset: CameraPreset) {
+    if (this.onAir) this.setOnAir(false); // a preset takes the view back from the stream's camera
     this.lastPreset = preset;
     const target = new THREE.Vector3(0, 1.0, 0);
     const a = this.audience.clone().setY(0).normalize();
@@ -1083,7 +1111,8 @@ export class LiveStage {
       used.add(entry.prop);
       const root = scene.children[0] ?? scene; // the prefab root: what WorldPosition/WorldRotation move
       venue.add(scene);
-      this.roomProps.push({ entry, root, rest: { position: root.position.clone(), quaternion: root.quaternion.clone() } });
+      const screens = entry.images?.length ? new TvScreens(scene, this.assetBase, () => this.invalidate()) : null;
+      this.roomProps.push({ entry, root, rest: { position: root.position.clone(), quaternion: root.quaternion.clone() }, screens });
     }
     this.invalidate();
   }
@@ -1513,6 +1542,23 @@ export class LiveStage {
     this.freedRigs++;
   }
 
+  /** Her MetaballShadow from the posed hips, feet and toes (footShadow.ts), at the avatar root's height. */
+  private placeShadow(m: Member, rig: Rig, entry: Member["costumes"][number]) {
+    const bone = (name: string, out: THREE.Vector3) => {
+      const n = rig.nodes[rig.solver.av.bones[name] ?? -1];
+      if (!n) return false;
+      n.updateWorldMatrix(true, false);
+      out.setFromMatrixPosition(n.matrixWorld);
+      return true;
+    };
+    const p = SHADOW_POINTS;
+    if (!(bone("Hips", p[0]) && bone("LeftFoot", p[1]) && bone("RightFoot", p[3]))) return;
+    if (!bone("LeftToes", p[2])) p[2].copy(p[1]);
+    if (!bone("RightToes", p[4])) p[4].copy(p[3]);
+    m.shadow!.place(p[0], p[1], p[2], p[3], p[4], entry.root[1]);
+    m.shadow!.mesh.visible = true;
+  }
+
   /** Start loading the props member m is given anywhere in the live (a few small GLBs each). */
   private preloadItems(m: Member) {
     for (const e of this.items[String(m.cid)] ?? []) this.itemHolder(m.cid, e.item);
@@ -1656,6 +1702,7 @@ export class LiveStage {
       const rig = m.ready.get(costume) ?? null;
       if (rig && needed.current) rig.lastUsed = performance.now();
       for (const r of m.ready.values()) if (r !== rig && r.model) r.model.visible = false;
+      if (m.shadow) m.shadow.mesh.visible = false; // shown below once she's posed
       const s = m.onStage ? this.store.sample(m.cid, t, this.muscles) : null;
       m.present = !!s;
       if (!rig || !s) {
@@ -1700,6 +1747,7 @@ export class LiveStage {
           }
         }
         this.placeItems(m, rig, t, shown && alpha > 0.999);
+        if (m.shadow && shown && footShadowOn(m.shadowChanges, t)) this.placeShadow(m, rig, entry);
       }
       this.drawSkeleton(m, rig, pose, m.visible && (this.showSkeleton || !rig.model));
       m.active = rig;
@@ -1708,7 +1756,10 @@ export class LiveStage {
     // each member's active rig). Without the venue the members keep their own material values.
     this.avatarWriter.reset();
     if (this.venue?.visible) {
-      for (const p of this.roomProps) p.root.visible = placeProp(p.root, p.rest, p.entry, t);
+      for (const p of this.roomProps) {
+        p.root.visible = placeProp(p.root, p.rest, p.entry, t);
+        p.screens?.show(imagesAt(p.entry, t));
+      }
       this.lighting?.update(t);
       if (this.dmxRender) this.dmxRender.pools = this.movingLights === "full";
       if (this.movingLights === "off") this.dmxRender?.hide();
@@ -1739,7 +1790,42 @@ export class LiveStage {
         if (swinging || delta.lengthSq() > 1e-8) this.dirty = true;
       }
     }
-    this.controls.update();
+    if (this.onAir && this.cameraTrack) this.applyBroadcastCamera(t);
+    else this.controls.update();
     this.render();
+  }
+
+  /**
+   * Follow the stream's own camera (camera.json: whichever camera its switcher had on air; see
+   * broadcastCamera.ts). Orbiting is off meanwhile; setOnAir(false) or a preset hands the view back.
+   */
+  setOnAir(on: boolean) {
+    if (on === this.onAir) return;
+    this.onAir = on;
+    this.controls.enabled = !on;
+    if (!on) {
+      this.camera.fov = DEFAULT_FOV;
+      this.camera.up.set(0, 1, 0);
+      this.camera.updateProjectionMatrix();
+      this.setCamera(this.lastPreset);
+    }
+    this.invalidate();
+  }
+
+  private applyBroadcastCamera(t: number) {
+    const pose = broadcastPose(this.cameraTrack!, this.index.cameras ?? [], t);
+    if (!pose) return; // a camera type camera.json doesn't have: hold the last view
+    const pos = toGltfT(pose.position);
+    const fwd = toGltfT(qrot(pose.rotation, [0, 0, 1]));
+    const up = toGltfT(qrot(pose.rotation, [0, 1, 0]));
+    this.camera.position.set(pos[0], pos[1], pos[2]);
+    this.camera.up.set(up[0], up[1], up[2]);
+    this.camera.lookAt(pos[0] + fwd[0], pos[1] + fwd[1], pos[2] + fwd[2]);
+    // keep the orbit target ahead of the camera, so handing the view back doesn't jump
+    this.controls.target.set(pos[0] + fwd[0] * 3, pos[1] + fwd[1] * 3, pos[2] + fwd[2] * 3);
+    if (this.camera.fov !== pose.fov) {
+      this.camera.fov = pose.fov;
+      this.camera.updateProjectionMatrix();
+    }
   }
 }

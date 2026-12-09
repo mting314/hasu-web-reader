@@ -22,6 +22,8 @@ export interface PropEntry {
   position: [number, Vec3][];
   rotation: [number, Quat][];
   trigger: [number, string][];
+  /** The pictures on its screens (AlstTvScreenReceiver.JoinedImageFileName: comma-separated, one per screen). */
+  images?: [number, string][];
 }
 
 export interface PropsJson {
@@ -52,6 +54,69 @@ export function propStateAt(e: PropEntry, t: number): { visible: boolean; positi
     position: valueAt(e.position, t),
     rotation: valueAt(e.rotation, t),
   };
+}
+
+/**
+ * A prop's picture screens (the TvScreenObjects' image renderers: the meshes named `*screen*`), in
+ * TvScreenObject.Sort order (left to right as seen from the front: glTF x falls as Unity x rises). The game
+ * downloads each picture from the asset server's wiht_fes_images/, which is gone; the ones recovered from the
+ * archive videos (scripts/withmeets_tv_images.py) are live/tv/<name>.webp. A screen without a picture keeps
+ * its own material.
+ */
+export class TvScreens {
+  private readonly screens: { mesh: THREE.Mesh; own: THREE.Material }[] = [];
+  private shown = "";
+  private static cache = new Map<string, Promise<THREE.Texture | null>>();
+
+  constructor(root: THREE.Object3D, private readonly assetBase: string, private readonly invalidate: () => void) {
+    const found: { mesh: THREE.Mesh; x: number }[] = [];
+    root.traverse((o) => {
+      const m = o as THREE.Mesh;
+      if (m.isMesh && /screen/i.test(m.name)) {
+        m.geometry.computeBoundingBox();
+        const c = m.geometry.boundingBox!.getCenter(new THREE.Vector3());
+        found.push({ mesh: m, x: m.localToWorld(c).x });
+      }
+    });
+    found.sort((a, b) => b.x - a.x);
+    for (const f of found) this.screens.push({ mesh: f.mesh, own: f.mesh.material as THREE.Material });
+  }
+
+  get count() {
+    return this.screens.length;
+  }
+
+  /** Show the pictures named at t ("" = none). */
+  show(joined: string) {
+    if (joined === this.shown) return;
+    this.shown = joined;
+    const names = joined ? joined.split(",") : [];
+    this.screens.forEach((s, i) => {
+      const name = names[i];
+      s.mesh.material = s.own;
+      if (!name) return;
+      const stem = name.replace(/\.[^.]+$/, "");
+      let tex = TvScreens.cache.get(stem);
+      if (!tex) {
+        tex = new THREE.TextureLoader().loadAsync(`${this.assetBase}/tv/${stem}.webp`).then((t) => {
+          t.colorSpace = THREE.SRGBColorSpace;
+          t.flipY = false; // the export flips v (v' = 1 - v): the picture's top row is v' = 0
+          return t;
+        }).catch(() => null);
+        TvScreens.cache.set(stem, tex);
+      }
+      tex.then((t) => {
+        if (!t || this.shown !== joined) return;
+        s.mesh.material = new THREE.MeshBasicMaterial({ map: t, side: (s.own as THREE.MeshBasicMaterial).side });
+        this.invalidate();
+      });
+    });
+  }
+}
+
+/** The pictures a prop's screens show at t. */
+export function imagesAt(e: PropEntry, t: number): string {
+  return valueAt(e.images ?? [], t) ?? "";
 }
 
 /** Place a prop's root (the prefab root under the GLB scene) at its pose at t. */

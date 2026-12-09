@@ -143,6 +143,9 @@ def main() -> None:
     ap.add_argument("--out", type=Path, default=ROOT / "public" / "assets" / "live")
     ap.add_argument("--skip-assets", action="store_true", help="only the live folders (no rooms, props, costumes)")
     ap.add_argument("--force", action="store_true", help="redo lives and assets that exist")
+    ap.add_argument("--reindex", action="store_true",
+                    help="only rebuild finished lives' index.json, props.json, items.json and camera.json (alst_export.py "
+                         "--index-only, keeping the measured video offset and the motion, faces and sub-bones)")
     a = ap.parse_args()
 
     archives = json.loads(ARCHIVE_LIST.read_text(encoding="utf-8"))
@@ -166,7 +169,12 @@ def main() -> None:
         out.mkdir(parents=True, exist_ok=True)
         audio(details, out, a.force)
         sync = ""
-        if a.force or not complete(out):
+        if a.reindex and complete(out):
+            old = json.loads((out / "index.json").read_text())
+            py("alst_export.py", rec, out, "--live-start", arc["live_start_time"], "--video-offset", f"{old.get('videoOffset', 0):.3f}",
+               "--title", arc["name"], "--video", details["video_url"].split("link-like-lovelive.app")[-1],
+               "--details", details_path, "--index-only")
+        elif a.force or not complete(out):
             offset, how = video_offset(rec, out, arc, details)
             sync = f", video starts {offset:.2f} s in ({how})"
             common = ["--live-start", arc["live_start_time"], "--video-offset", f"{offset:.3f}", "--title", arc["name"],

@@ -30,6 +30,8 @@ export interface LiveIndex {
     costumes: { from: number; costume: string; root?: Vec3; rootRotation?: Quat }[];
     /** On-stage state changes (VisibleCommunicator), video time. */
     visibility?: { t: number; visible: boolean }[];
+    /** Her foot shadow's on/off commands (FootShadowManipulator, alst_export.py): [[t, 0|1]], video time. */
+    footShadow?: [number, number][];
     frames: number;
   }[];
   timelines: { start: number; timeline: string }[];
@@ -44,6 +46,8 @@ export interface LiveIndex {
    * vertical fov): a With×MEETS room's broadcast framing, used as its front view.
    */
   cameras?: { name: string; position: Vec3; euler: Vec3; fov: number; index: number }[];
+  /** camera.json is written: the broadcast's switcher and camera tracks (alst_export.py). */
+  camera?: boolean;
   /** Number of room props in props.json (alst_export.py; With×MEETS only), absent when there is none. */
   props?: number;
   /** [start, end] video seconds with no motion: segments missing from the recording (MRS exports). */

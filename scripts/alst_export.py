@@ -141,7 +141,7 @@ def track_item(items: dict, kind: int, tid, fields: dict, t: float) -> None:
         open_[tid] = entry
         items.setdefault("all", []).append(entry)
     elif kind == 129 and tid in open_:
-        for method, blob in zip(fields.get(9, []), fields.get(10, [])):
+        for method, blob in zip(fields.get(9) or [0] * len(fields.get(10, [])), fields.get(10, [])):  # RpcId 0 is left out
             vis = open_[tid]["visible"]
             if method == 2 and blob[:1] in (b"\0", b"\1") and vis[-1][1] != blob[0]:
                 vis.append([t, blob[0]])
@@ -186,12 +186,12 @@ def track_prop(items: dict, kind: int, tid, fields: dict, t: float) -> None:
         if tid in open_ or len(init.get(0, b"")) < 4:
             return
         entry = {"prop": struct.unpack_from("<i", init[0])[0], "from": t, "until": None,
-                 "visible": [], "position": [], "rotation": [], "trigger": []}
+                 "visible": [], "position": [], "rotation": [], "trigger": [], "images": []}
         open_[tid] = entry
         props.setdefault("all", []).append(entry)
     elif kind == 129 and tid in open_:
         e = open_[tid]
-        for method, blob in zip(fields.get(9, []), fields.get(10, [])):
+        for method, blob in zip(fields.get(9) or [0] * len(fields.get(10, [])), fields.get(10, [])):  # RpcId 0 is left out
             if method == 1 and len(blob) >= 12:
                 key, val = "position", [round(v, 4) for v in struct.unpack_from("<3f", blob)]
             elif method == 2 and len(blob) >= 16:
@@ -201,12 +201,108 @@ def track_prop(items: dict, kind: int, tid, fields: dict, t: float) -> None:
             elif method == 4 and len(blob) >= 4:
                 (n,) = struct.unpack_from("<i", blob)
                 key, val = "trigger", blob[4:4 + max(0, n)].decode("utf-8", "replace")
+            elif method == 10 and len(blob) >= 8:
+                # AlstTvScreenReceiver.JoinedImageFileName on the same object: the whiteboard / TV
+                # pictures, comma-separated, one per TvScreenObject (MemoryPack string: i32 ~chars,
+                # i32 bytes, UTF-8), downloaded from the asset server's wiht_fes_images/ (gone)
+                (n,) = struct.unpack_from("<i", blob, 4)
+                key, val = "images", blob[8:8 + max(0, n)].decode("utf-8", "replace")
             else:
-                continue  # RpcId 10 = an image name for the whiteboard / TV (AlstTvScreenReceiver)
+                continue
             if not e[key] or e[key][-1][1] != val:
                 e[key].append([t, val])
     elif kind == 130 and tid in open_:
         open_.pop(tid)["until"] = t
+
+
+def unity_euler_quat(deg) -> list[float]:
+    """Quaternion.Euler (Unity's ZXY order) from euler degrees -> x, y, z, w."""
+    return [round(v, 6) for v in A.euler_to_quat(deg)]
+
+
+def track_cameras(items: dict, kind: int, tid, fields: dict, t: float) -> None:
+    """The broadcast's camera switching (5.1.0 dump.cs):
+    - SwitchReceiver: a 36-byte SwitcherPacket (raw struct): i32 ProgramPassCameraType, i32 ProgramPassCameraId,
+      i32 PresetPassCameraType, i32 PresetPassCameraId, f32 ProgramPassAlpha, f32 FadeTime, ... -> the camera on
+      air (CameraType: 1 Fixed, 2 Target, 3 Virtual, 4 CameraMan, 10 Timeline, 11 LookAt). Re-sent every segment.
+    - Prefabs/Camera/Cameraman: 36-byte MoveHandyCameraPacket (Vector3 Position, Quaternion Rotation, f32 ViewSize,
+      bool IsOrthographic) at 30 Hz; in the With×MEETS it moves only before the video starts.
+    - VirtualCameraContainer: RpcId 0 VirtualCameraSyncParameter (long CompressedPosition, long CompressedRotation
+      in MotionDataPacking, double SyncTime), RpcId 1 Fov (byte, degrees).
+    Fixed cameras are index.json cameras (their Index = the switcher's id). items["cam"] collects changes."""
+    cam = items.setdefault("cam", {"names": {}, "switch": [], "man": [], "virtual": [], "fov": []})
+    if kind == 128:
+        cam["names"][tid] = A.spawn_name(fields.get(10, [b""])[0])
+        return
+    if kind != 129 or tid not in cam["names"]:
+        return
+    name = cam["names"][tid]
+    for method, blob in zip(fields.get(9) or [0] * len(fields.get(10, [])), fields.get(10, [])):
+        if name == "SwitchReceiver" and len(blob) >= 24:
+            ptype, pid = struct.unpack_from("<ii", blob)
+            if not cam["switch"] or cam["switch"][-1][1:] != [ptype, pid]:
+                cam["switch"].append([t, ptype, pid])
+        elif name == "Prefabs/Camera/Cameraman" and len(blob) >= 32:
+            v = [round(x, 4) for x in struct.unpack_from("<3f4ff", blob)]
+            if not cam["man"] or cam["man"][-1][1:] != v:
+                cam["man"].append([t, *v])
+        elif name == "VirtualCameraContainer" and method == 0 and len(blob) >= 16:
+            pos, rot = struct.unpack_from("<qq", blob)
+            v = [round(x, 4) for x in A.unpack_position(pos)] + unity_euler_quat(A.unpack_euler(rot))
+            if not cam["virtual"] or cam["virtual"][-1][1:] != v:
+                cam["virtual"].append([t, *v])
+        elif name == "VirtualCameraContainer" and method == 1 and blob:
+            if not cam["fov"] or cam["fov"][-1][1] != blob[0]:
+                cam["fov"].append([t, blob[0]])
+
+
+def write_cameras(items: dict, out_dir: Path) -> bool:
+    """<out>/camera.json: {"format", "switch": [[t, program camera type, id]], "cameraman": [[t, x, y, z, qx, qy,
+    qz, qw, fov]], "virtual": [[t, x, y, z, qx, qy, qz, qw]], "virtualFov": [[t, degrees]]}: changes only, video
+    seconds (state from before the video start at 0), Unity world space. -> whether it was written."""
+    cam = items.get("cam")
+    if not cam or not cam["switch"]:
+        return False
+    def from_zero(rows):  # the state at the video's start, then the changes after it
+        before = [r for r in rows if r[0] <= 0]
+        return ([[0.0, *before[-1][1:]]] if before else []) + [[round(r[0], 3), *r[1:]] for r in rows if r[0] > 0]
+    # the virtual camera streams at 30 Hz with millimetre jitter whether it's on air or not: keep it only while
+    # on air (CameraType 3) and only moves of 2 mm or 0.2 degrees
+    on_air = [(a[0] - 1, (b[0] if b else 1e9) + 1) for a, b in zip(cam["switch"], cam["switch"][1:] + [None]) if a[1] == 3]
+    virtual, last = [], None
+    for r in cam["virtual"]:
+        if not any(lo <= r[0] <= hi for lo, hi in on_air):
+            continue
+        if last is not None:
+            moved = max(abs(r[i] - last[i]) for i in (1, 2, 3))
+            dot = abs(sum(r[i] * last[i] for i in (4, 5, 6, 7)))
+            if moved < 0.002 and dot > 0.9999985:  # cos(0.1 degree): half the 0.2 degree rotation
+                continue
+        virtual.append(r)
+        last = r
+    (out_dir / "camera.json").write_text(json.dumps({
+        "format": "live-camera/1", "switch": from_zero(cam["switch"]), "cameraman": from_zero(cam["man"]),
+        "virtual": from_zero(virtual), "virtualFov": from_zero(cam["fov"])}, separators=(",", ":")))
+    print(f"wrote camera.json: {len(cam['switch'])} switcher states, {len(cam['man'])} cameraman poses, "
+          f"{len(virtual)} virtual camera poses on air")
+    return True
+
+
+def track_foot_shadow(items: dict, kind: int, tid, fields: dict, t: float) -> None:
+    """FootShadowManipulator (5.1.0 dump.cs): SyncProperties 0 characterId, 1 isVisible, a 16-byte
+    FootShadowActivateCommand (bool IsActive, 7 bytes padding, double SyncTime). The shadow is a MetaballShadow
+    under the member (src/live/footShadow.ts). items["shadow"]: {object id: character id}, {character id: changes}."""
+    sh = items.setdefault("shadow", {"owners": {}, "changes": {}})
+    if kind == 128 and A.spawn_name(fields.get(10, [b""])[0]) == "FootShadowManipulator":
+        cid = A.spawn_character(fields.get(11, [b""])[0])
+        if cid:
+            sh["owners"][tid] = cid
+    elif kind == 129 and tid in sh["owners"]:
+        for method, blob in zip(fields.get(9) or [0] * len(fields.get(10, [])), fields.get(10, [])):
+            if method == 1 and len(blob) >= 1 and blob[0] in (0, 1):
+                ch = sh["changes"].setdefault(sh["owners"][tid], [])
+                if not ch or ch[-1][1] != blob[0]:
+                    ch.append([round(t, 3), blob[0]])
 
 
 def write_props(items: dict, out_dir: Path) -> None:
@@ -265,6 +361,8 @@ def scan_segment(path: Path, live_start_us: int, owners: dict, costumes: dict, o
                 if items is not None:
                     track_item(items, kind, tid, fields, (rec_ts - live_start_us) / 1e6)
                     track_prop(items, kind, tid, fields, (rec_ts - live_start_us) / 1e6)
+                    track_cameras(items, kind, tid, fields, (rec_ts - live_start_us) / 1e6)
+                    track_foot_shadow(items, kind, tid, fields, (rec_ts - live_start_us) / 1e6)
                 if kind == 128:
                     name = A.spawn_name(fields.get(10, [b""])[0])
                     extra = fields.get(11, [b""])[0]
@@ -476,6 +574,7 @@ def main() -> None:
             scan_segment(seg, live_start_us, {}, {}, [], items=items)
         write_items(items, a.out_dir)
         write_props(items, a.out_dir)
+        write_cameras(items, a.out_dir)
         return
     (a.out_dir / "motion").mkdir(parents=True, exist_ok=True)
 
@@ -610,6 +709,8 @@ def main() -> None:
         **({"videoOffset": a.video_offset} if a.video_offset else {}),
         # the director's fixed cameras the stream created (a With×MEETS room's broadcast framing)
         **({"cameras": items["cameras"]} if items and items.get("cameras") else {}),
+        # camera.json is written (the broadcast's camera switching)
+        **({"camera": True} if items and items.get("cam", {}).get("switch") else {}),
         # props.json is written (room props; the viewer fetches it only then)
         **({"props": len(items["props"]["all"])} if items and items.get("props", {}).get("all") else {}),
         "packetClockOffset": offset,
@@ -620,6 +721,8 @@ def main() -> None:
                      "costumes": [costume_entry(cid, c, t)
                                   for c, t in sorted(costumes.get(cid, {}).items(), key=lambda kv: kv[1])],
                      "visibility": changes(visibility.get(cid, set())),
+                     # FootShadowManipulator's isVisible changes: [[t, 0|1]] (video seconds)
+                     **({"footShadow": shadow[cid]} if (shadow := (items or {}).get("shadow", {}).get("changes", {})).get(cid) else {}),
                      "frames": n_frames.get(cid, 0)} for cid in sorted(sums)],
         "timelines": timelines,
         "chunks": sorted(chunks, key=lambda c: c["start"]),
@@ -646,6 +749,7 @@ def main() -> None:
     (a.out_dir / "index.json").write_text(json.dumps(index, indent=1, ensure_ascii=False))
     write_items(items or {}, a.out_dir)
     write_props(items or {}, a.out_dir)
+    write_cameras(items or {}, a.out_dir)
     print(f"wrote {len(chunks)} chunks ({total_bytes / 1e6:.1f} MB), {len(index['members'])} members, "
           f"duration {last_t:.0f}s -> {a.out_dir}")
 

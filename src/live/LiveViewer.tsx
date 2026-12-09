@@ -215,6 +215,8 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
   const [follow, setFollow] = useState<number | null>(null);
   const [fanCam, setFanCam] = useState(false);
   const [camera, setCameraState] = useState<CameraPreset>("front");
+  /** Showing the stream's own camera (camera.json), instead of a preset or orbiting. */
+  const [onAir, setOnAirState] = useState(false);
   const [settings, setSettings] = useState<Settings>(() => {
     try {
       migrateSavedSettings();
@@ -757,13 +759,23 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
 
   const setCamera = useCallback((p: CameraPreset) => {
     setCameraState(p);
+    setOnAirState(false);
     stageRef.current?.setCamera(p);
+  }, []);
+
+  const setOnAir = useCallback((on: boolean) => {
+    setOnAirState(on);
+    stageRef.current?.setOnAir(on);
   }, []);
 
   const setFollowMember = useCallback((cid: number | null) => {
     setFollow(cid);
     setFanCam(false);
     const stage = stageRef.current;
+    if (cid !== null) {
+      setOnAirState(false); // following her is the viewer's camera, not the stream's
+      stage?.setOnAir(false);
+    }
     if (stage) {
       stage.follow = cid;
       stage.fanCamActive = false;
@@ -775,6 +787,10 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
   const startFanCam = useCallback((cid: number | null) => {
     setFollow(cid);
     setFanCam(cid !== null);
+    if (cid !== null) {
+      setOnAirState(false);
+      stageRef.current?.setOnAir(false);
+    }
     stageRef.current?.fanCam(cid);
   }, []);
 
@@ -977,6 +993,7 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
       else if (k === "k") update({ skeleton: !skeleton });
       else if (k === "n") update({ minimap: !minimap });
       else if (/^[1-5]$/.test(k)) setCamera(CAMERAS[Number(k) - 1]);
+      else if (k === "6" && index?.camera) setOnAir(!onAir);
       else if (k === "f") setFollowMember(null);
       else if (k === "v" && follow !== null) startFanCam(fanCam ? null : follow);
       else if (k === "w") update({ moves: !moves });
@@ -1153,12 +1170,21 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
               <button
                 key={c}
                 onClick={() => setCamera(c)}
-                className={`rounded px-2 py-0.5 capitalize touch:px-3 touch:py-2 ${camera === c ? "bg-amber-500 text-black" : "bg-black/60 text-slate-200 hover:bg-black/80"}`}
+                className={`rounded px-2 py-0.5 capitalize touch:px-3 touch:py-2 ${camera === c && !onAir ? "bg-amber-500 text-black" : "bg-black/60 text-slate-200 hover:bg-black/80"}`}
                 title={`Camera: ${c} (${i + 1})`}
               >
                 {c}
               </button>
             ))}
+            {index?.camera && (
+              <button
+                onClick={() => setOnAir(!onAir)}
+                className={`rounded px-2 py-0.5 touch:px-3 touch:py-2 ${onAir ? "bg-rose-500 text-white" : "bg-black/60 text-slate-200 hover:bg-black/80"}`}
+                title="The stream's own camera: whichever camera its switcher had on air (6)"
+              >
+                On air
+              </button>
+            )}
             <button
               onClick={toggleFullscreen}
               className="rounded bg-black/60 px-2 text-slate-200 hover:bg-black/80 touch:px-3"
@@ -1646,7 +1672,7 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
           <div className="touch:hidden">
             <div><kbd>Space</kbd> play · <kbd>,</kbd>/<kbd>.</kbd> frame · <kbd>←</kbd>/<kbd>→</kbd> ±5s (<kbd>Shift</kbd> ±1s)</div>
           <div><kbd>[</kbd>/<kbd>]</kbd> speed · hold <kbd>Z</kbd> 0.5× (<kbd>Shift</kbd> 0.25×) · <kbd>A</kbd>/<kbd>B</kbd>/<kbd>L</kbd>/<kbd>C</kbd> loop · <kbd>S</kbd> save loop</div>
-          <div><kbd>M</kbd> mirror · <kbd>K</kbd> skeleton · <kbd>P</kbd> plain · <kbd>N</kbd> minimap · <kbd>1</kbd>–<kbd>5</kbd> cameras · <kbd>F</kbd> unfollow · <kbd>V</kbd> fan cam · <kbd>D</kbd> split</div>
+          <div><kbd>M</kbd> mirror · <kbd>K</kbd> skeleton · <kbd>P</kbd> plain · <kbd>N</kbd> minimap · <kbd>1</kbd>–<kbd>5</kbd> cameras{index?.camera ? <> · <kbd>6</kbd> on air</> : null} · <kbd>F</kbd> unfollow · <kbd>V</kbd> fan cam · <kbd>D</kbd> split</div>
           <div><kbd>W</kbd> spin &amp; walk cues · <kbd>T</kbd> 3D stage · <kbd>R</kbd> record</div>
           <div>Drag to orbit, right-drag to pan, wheel to zoom.</div>
             </div>
