@@ -32,6 +32,14 @@ import type { StageDiagnostics } from "./LiveStage";
  */
 
 const ASSET_BASE = assetUrl("/assets/live");
+
+/** English for the archive's chapter names (the Japanese stays as the subtitle). */
+function chapterLabel(name: string): string {
+  if (name === "本編開始") return "Main stream";
+  const after = /^(?:With×MEETS|Fes×LIVE) AFTER\s*(開場|開演)?$/.exec(name);
+  if (after) return after[1] === "開場" ? "AFTER: doors open" : "AFTER";
+  return name;
+}
 const RATES = [0.1, 0.25, 0.5, 0.75, 1, 1.25, 1.5, 2];
 const CAMERAS: CameraPreset[] = ["front", "back", "left", "right", "top"];
 const FRAME = 1 / 30;
@@ -78,6 +86,8 @@ type Settings = {
   moves: boolean;
   /** The venue model (index.stage) instead of the placeholder floor; off by default (~26 MB). */
   stage: boolean;
+  /** The stream's full-screen stills over the stage while it showed them (index.covers; With×MEETS). */
+  covers: boolean;
 } & Detail;
 
 /**
@@ -147,7 +157,7 @@ const DEFAULTS: Settings = {
   rate: 1, mirror: false, offsetMs: 0, hidden: [], skeleton: false, volume: 1, muted: false,
   othersOpacity: 1, fanFacing: false, loopGap: 0, segments: [],
   split: false, minimap: true,
-  moves: false, stage: false,
+  moves: false, stage: false, covers: true,
   ...QUALITY.game.detail,
 };
 /**
@@ -207,6 +217,8 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
   const [follow, setFollow] = useState<number | null>(null);
   const [fanCam, setFanCam] = useState(false);
   const [camera, setCameraState] = useState<CameraPreset>("front");
+  /** Showing the stream's own camera (camera.json), instead of a preset or orbiting. */
+  const [onAir, setOnAirState] = useState(false);
   const [settings, setSettings] = useState<Settings>(() => {
     try {
       migrateSavedSettings();
@@ -215,13 +227,15 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
       const device = JSON.parse(localStorage.getItem(DETAIL_STORAGE_KEY) ?? "null");
       // a first visit on a phone or tablet starts on Light rather than everything the game draws
       const first = device === null && isTouch() ? QUALITY.light.detail : {};
-      return { ...DEFAULTS, ...first, ...live, ...device };
+      // a With×MEETS opens in its room: the stream is the members in it, not a choreography on a floor
+      const room = liveId.startsWith("wm-") ? { stage: true } : {};
+      return { ...DEFAULTS, ...room, ...first, ...live, ...device };
     } catch {
-      return DEFAULTS;
+      return liveId.startsWith("wm-") ? { ...DEFAULTS, stage: true } : DEFAULTS;
     }
   });
   const { rate, mirror, offsetMs, hidden, skeleton, volume, muted, othersOpacity, plain, fanFacing, loopGap, segments } = settings;
-  const { split, minimap, stage: showStage } = settings;
+  const { split, minimap, stage: showStage, covers: showCovers } = settings;
   const { lights, bloom, faces, secondary, resolution, fpsCap } = settings;
   const quality = qualityOf(settings);
   /** Wall-clock time (performance.now) when a paused loop repeat resumes, during a loop gap. */
@@ -385,7 +399,7 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
       label?: string; kind?: string; titleEn?: string; titleJa?: string;
     })[];
     const pretty = (s: string) => s.replace(/_\d{4}$/, "").replace(/^\w/, (c) => c.toUpperCase());
-    return tl
+    const list = tl
       .map((t, i) => ({ ...t, end: tl[i + 1]?.start ?? index.duration }))
       .filter((t) => t.kind === "song")
       .map((t) => ({
@@ -394,7 +408,12 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
         start: Math.max(0, t.start),
         end: t.end,
       }));
+    if (list.length || !index.chapters?.length) return list;
+    // no songs (a With×MEETS): the archive's chapters instead
+    const ch = index.chapters;
+    return ch.map((c, i) => ({ label: chapterLabel(c.name), sub: c.name, start: c.start, end: ch[i + 1]?.start ?? index.duration }));
   }, [index]);
+  const byChapter = !!index?.chapters?.length && !(index.timelines as { kind?: string }[]).some((t) => t.kind === "song");
 
   // load the live index
   useEffect(() => {
@@ -743,13 +762,31 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
 
   const setCamera = useCallback((p: CameraPreset) => {
     setCameraState(p);
+    setOnAirState(false);
     stageRef.current?.setCamera(p);
+  }, []);
+
+  const setOnAir = useCallback((on: boolean) => {
+    setOnAirState(on);
+    const stage = stageRef.current;
+    if (on) {
+      // the stream's camera replaces following a member (follow easing and fan-cam occluder hiding
+      // would work against it)
+      setFollow(null);
+      setFanCam(false);
+      stage?.fanCam(null);
+    }
+    stage?.setOnAir(on);
   }, []);
 
   const setFollowMember = useCallback((cid: number | null) => {
     setFollow(cid);
     setFanCam(false);
     const stage = stageRef.current;
+    if (cid !== null) {
+      setOnAirState(false); // following her is the viewer's camera, not the stream's
+      stage?.setOnAir(false);
+    }
     if (stage) {
       stage.follow = cid;
       stage.fanCamActive = false;
@@ -761,6 +798,10 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
   const startFanCam = useCallback((cid: number | null) => {
     setFollow(cid);
     setFanCam(cid !== null);
+    if (cid !== null) {
+      setOnAirState(false);
+      stageRef.current?.setOnAir(false);
+    }
     stageRef.current?.fanCam(cid);
   }, []);
 
@@ -963,6 +1004,7 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
       else if (k === "k") update({ skeleton: !skeleton });
       else if (k === "n") update({ minimap: !minimap });
       else if (/^[1-5]$/.test(k)) setCamera(CAMERAS[Number(k) - 1]);
+      else if (k === "6" && index?.camera) setOnAir(!onAir);
       else if (k === "f") setFollowMember(null);
       else if (k === "v" && follow !== null) startFanCam(fanCam ? null : follow);
       else if (k === "w") update({ moves: !moves });
@@ -987,6 +1029,14 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
     seek(((x - r.left) / r.width) * duration);
   };
   const currentSong = songs.find((s) => time >= s.start && time < s.end);
+  const currentCover = useMemo(() => {
+    let name = "";
+    for (const [at, n] of index?.covers ?? []) {
+      if (at > time) break;
+      name = n;
+    }
+    return name;
+  }, [index, time]);
 
   if (error) {
     return (
@@ -1026,7 +1076,7 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
         <span className="truncate text-slate-400">{index?.title ?? "Loading…"}</span>
         {currentSong && (
           <span className="hidden rounded bg-amber-500/15 px-2 py-0.5 text-amber-200 wide:inline">
-            ♪ {currentSong.label}
+            {byChapter ? "" : "♪ "}{currentSong.label}
             {currentSong.sub && <span className="ml-1.5 font-jp text-amber-200/70">{currentSong.sub}</span>}
           </span>
         )}
@@ -1048,6 +1098,17 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
           }
         >
           <div ref={containerRef} className="absolute inset-0" />
+          {showCovers && currentCover && (
+            // the stream showed this still instead of the 3D view (CoverImageReceiver; recovered from the
+            // archive video by withmeets_tv_images.py --covers)
+            <img
+              src={`${ASSET_BASE}/cover/${currentCover.replace(/\.[^.]+$/, "")}.webp`}
+              alt=""
+              className="pointer-events-none absolute inset-0 h-full w-full bg-black object-contain"
+              onError={(e) => ((e.currentTarget as HTMLImageElement).style.display = "none")}
+              onLoad={(e) => ((e.currentTarget as HTMLImageElement).style.display = "")}
+            />
+          )}
           {(!index || buffering) && (
             <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
               <div className="flex items-center gap-2.5 rounded-full border border-slate-700/80 bg-slate-950/85 px-4 py-2 text-xs text-slate-200 shadow-lg backdrop-blur-sm">
@@ -1139,12 +1200,21 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
               <button
                 key={c}
                 onClick={() => setCamera(c)}
-                className={`rounded px-2 py-0.5 capitalize touch:px-3 touch:py-2 ${camera === c ? "bg-amber-500 text-black" : "bg-black/60 text-slate-200 hover:bg-black/80"}`}
+                className={`rounded px-2 py-0.5 capitalize touch:px-3 touch:py-2 ${camera === c && !onAir ? "bg-amber-500 text-black" : "bg-black/60 text-slate-200 hover:bg-black/80"}`}
                 title={`Camera: ${c} (${i + 1})`}
               >
                 {c}
               </button>
             ))}
+            {index?.camera && (
+              <button
+                onClick={() => setOnAir(!onAir)}
+                className={`rounded px-2 py-0.5 touch:px-3 touch:py-2 ${onAir ? "bg-rose-500 text-white" : "bg-black/60 text-slate-200 hover:bg-black/80"}`}
+                title="The stream's own camera: whichever camera its switcher had on air (6)"
+              >
+                On air
+              </button>
+            )}
             <button
               onClick={toggleFullscreen}
               className="rounded bg-black/60 px-2 text-slate-200 hover:bg-black/80 touch:px-3"
@@ -1415,6 +1485,11 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
             Members
             <Help text="Eye: show or hide her. S: solo (hide everyone else). Crosshair: follow her with the camera. Camera: fan cam, a close-up that tracks her." />
           </div>
+          {index && index.members.length === 0 && (
+            <div className="text-xs text-slate-500">
+              Nobody was on screen in 3D: this stream showed a still image the whole time. The room and its sound are here.
+            </div>
+          )}
           {index?.members.map((m) => {
             const off = hidden.includes(m.characterId);
             const away = !onStage.has(m.characterId);
@@ -1469,6 +1544,14 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
           </div>
           {othersOpacity < 1 && follow === null && (
             <div className="text-[11px] text-slate-500">Follow a member to fade the others.</div>
+          )}
+          {!!index?.covers?.length && (
+            <LabeledCheckbox
+              label="The stream's still images"
+              title="Show the full-screen images the stream put up instead of the 3D view (waiting screens, title cards, slides)"
+              checked={showCovers}
+              onChange={(v) => update({ covers: v })}
+            />
           )}
           <LabeledCheckbox
             label="Plain colours (no costume detail)"
@@ -1573,7 +1656,7 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
           )}
         </section>
         <section className="border-b border-slate-800 px-3 py-2">
-          <div className="mb-1 font-medium text-slate-300">Setlist</div>
+          <div className="mb-1 font-medium text-slate-300">{byChapter ? "Chapters" : "Setlist"}</div>
           {songs.map((s) => (
             <div key={s.start} className={`flex items-center gap-2 py-0.5 touch:py-1.5 ${currentSong?.start === s.start ? "text-amber-200" : "text-slate-300"}`}>
               <button onClick={() => seek(s.start)} className="w-12 shrink-0 text-left font-mono text-xs text-slate-500 hover:text-white touch:py-2">
@@ -1583,7 +1666,7 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
                 <span className="block truncate">{s.label}</span>
                 {s.sub && <span className="block truncate font-jp text-xs text-slate-500">{s.sub}</span>}
               </button>
-              <button onClick={() => loopSong(s)} className="text-slate-500 hover:text-emerald-300 touch:p-2.5" title="Loop this song">
+              <button onClick={() => loopSong(s)} className="text-slate-500 hover:text-emerald-300 touch:p-2.5" title={byChapter ? "Loop this chapter" : "Loop this song"}>
                 <Repeat size={13} />
               </button>
             </div>
@@ -1627,7 +1710,7 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
           <div className="touch:hidden">
             <div><kbd>Space</kbd> play · <kbd>,</kbd>/<kbd>.</kbd> frame · <kbd>←</kbd>/<kbd>→</kbd> ±5s (<kbd>Shift</kbd> ±1s)</div>
           <div><kbd>[</kbd>/<kbd>]</kbd> speed · hold <kbd>Z</kbd> 0.5× (<kbd>Shift</kbd> 0.25×) · <kbd>A</kbd>/<kbd>B</kbd>/<kbd>L</kbd>/<kbd>C</kbd> loop · <kbd>S</kbd> save loop</div>
-          <div><kbd>M</kbd> mirror · <kbd>K</kbd> skeleton · <kbd>P</kbd> plain · <kbd>N</kbd> minimap · <kbd>1</kbd>–<kbd>5</kbd> cameras · <kbd>F</kbd> unfollow · <kbd>V</kbd> fan cam · <kbd>D</kbd> split</div>
+          <div><kbd>M</kbd> mirror · <kbd>K</kbd> skeleton · <kbd>P</kbd> plain · <kbd>N</kbd> minimap · <kbd>1</kbd>–<kbd>5</kbd> cameras{index?.camera ? <> · <kbd>6</kbd> on air</> : null} · <kbd>F</kbd> unfollow · <kbd>V</kbd> fan cam · <kbd>D</kbd> split</div>
           <div><kbd>W</kbd> spin &amp; walk cues · <kbd>T</kbd> 3D stage · <kbd>R</kbd> record</div>
           <div>Drag to orbit, right-drag to pan, wheel to zoom.</div>
             </div>

@@ -1,5 +1,5 @@
 {
- "source": "get_archive_list (live_type 1 = Fes×LIVE) + get_fes_archive_data; see scripts/build_live_index.py",
+ "source": "get_archive_list (live_type 1 = Fes×LIVE, 2 = With×MEETS) + get_fes_archive_data; see scripts/build_live_index.py",
  "filterableCharacters": [
   {
    "characterId": 1052,
@@ -58,6 +58,99 @@
  ],
  "lives": [
   {
+   "archiveId": "115870b0-dd49-44bb-ba68-ffd300e94e58",
+   "name": "新入生紹介配信",
+   "liveStart": "2023-04-17T11:25:00Z",
+   "playingTime": 1380,
+   "thumbnail": "live/thumbnails/b4700cde-34a8-4586-bc9d-392a457f491b.webp",
+   "characters": [
+    1031,
+    1032,
+    1021,
+    1022
+   ],
+   "recording": null,
+   "liveType": 2,
+   "hasAfter": false,
+   "video": true
+  },
+  {
+   "archiveId": "001245d9-1c78-4ab3-a91d-030e9d34c227",
+   "name": "梢センパイを紹介します！",
+   "liveStart": "2023-04-20T11:20:54.254Z",
+   "playingTime": 945,
+   "thumbnail": "live/thumbnails/6c6cfeff-725b-44a0-8d35-f8b339a5c7c9.webp",
+   "characters": [
+    1031,
+    1021
+   ],
+   "recording": null,
+   "liveType": 2,
+   "hasAfter": false,
+   "video": true
+  },
+  {
+   "archiveId": "69df5771-56ae-4321-9655-9b16397e6582",
+   "name": "綴理先輩を紹介させてください",
+   "liveStart": "2023-04-22T11:20:00.226Z",
+   "playingTime": 980,
+   "thumbnail": "live/thumbnails/66148a0d-a0be-4417-bb3b-387bdca6529e.webp",
+   "characters": [
+    1032,
+    1022
+   ],
+   "recording": null,
+   "liveType": 2,
+   "hasAfter": false,
+   "video": true
+  },
+  {
+   "archiveId": "eda59d3d-daf7-4268-9681-0659483ff78f",
+   "name": "日野下花帆の個人配信！",
+   "liveStart": "2023-04-23T11:19:59.68Z",
+   "playingTime": 1290,
+   "thumbnail": "live/thumbnails/123fe6dd-ffea-4b4e-8b48-fcecbb217829.webp",
+   "characters": [
+    1031
+   ],
+   "recording": null,
+   "liveType": 2,
+   "hasAfter": false,
+   "video": true
+  },
+  {
+   "archiveId": "66d7f978-dc91-404a-a6e2-21974f09b164",
+   "name": "個人配信に挑戦します。",
+   "liveStart": "2023-04-27T11:20:09.766Z",
+   "playingTime": 1170,
+   "thumbnail": "live/thumbnails/31e12cca-25e8-4182-ae34-1b0f61050454.webp",
+   "characters": [
+    1031,
+    1032
+   ],
+   "recording": null,
+   "liveType": 2,
+   "hasAfter": false,
+   "video": true
+  },
+  {
+   "archiveId": "353e1474-1e52-44f5-b81e-9bd039eec829",
+   "name": "4月度Fes×LIVE直前配信",
+   "liveStart": "2023-04-29T11:20:08.816Z",
+   "playingTime": 1020,
+   "thumbnail": "live/thumbnails/c4fd49ff-2180-4d5f-b1ee-b34544445cc6.webp",
+   "characters": [
+    1031,
+    1032,
+    1021,
+    1022
+   ],
+   "recording": null,
+   "liveType": 2,
+   "hasAfter": false,
+   "video": true
+  },
+  {
    "archiveId": "aa2474fa-b9f9-4039-914c-509116fb8f1d",
    "name": "103期4月度Fes×LIVE",
    "liveStart": "2023-05-01T09:50:02.675Z",
@@ -70,6 +163,173 @@
     1022
    ],
    "recording": null,
+   "liveType": 1,
+   "video": true
+  },
+  {
+   "archiveId": "d8931631-3f5c-465d-9576-7186d96dc50a",
+   "name": "4月度Fes×LIVEありがとう配信！",
+   "liveStart": "2023-05-04T11:20:15.263Z",
+   "playingTime": 1470,
+   "thumbnail": "live/thumbnails/98668f9c-038c-430a-ae26-4e009e6026dd.webp",
+   "characters": [
+    1031,
+    1032,
+    1021,
+    1022
+   ],
+   "recording": null,
+   "liveType": 2,
+   "hasAfter": false,
+   "video": true
+  },
+  {
+   "archiveId": "b4745f55-55d7-4298-9381-512a6ca3c1a3",
+   "name": "入学一ヶ月記念雑談！",
+   "liveStart": "2023-05-06T11:50:05.45Z",
+   "playingTime": 1020,
+   "thumbnail": "live/thumbnails/d401ea52-7fb2-4b98-b050-d198fc0674cf.webp",
+   "characters": [
+    1031
+   ],
+   "recording": null,
+   "liveType": 2,
+   "hasAfter": false,
+   "video": true
+  },
+  {
+   "archiveId": "f3960e83-1daa-49f4-acf1-4fe5c61a7b56",
+   "name": "あそぼ。",
+   "liveStart": "2023-05-08T11:20:02.13Z",
+   "playingTime": 780,
+   "thumbnail": "live/thumbnails/de206336-070e-40ea-8e1f-4400fd18e7e9.webp",
+   "characters": [
+    1022
+   ],
+   "recording": null,
+   "liveType": 2,
+   "hasAfter": false,
+   "video": true
+  },
+  {
+   "archiveId": "16d9ed4f-1dd5-4a0e-a8cf-848c3f86d90e",
+   "name": "もうすぐ中間試験です",
+   "liveStart": "2023-05-11T11:20:12.69Z",
+   "playingTime": 1080,
+   "thumbnail": "live/thumbnails/d6307a36-fc84-42dc-8c68-df7191093f39.webp",
+   "characters": [
+    1032
+   ],
+   "recording": null,
+   "liveType": 2,
+   "hasAfter": false,
+   "video": true
+  },
+  {
+   "archiveId": "2f78b787-d5a9-4146-9076-ebad13abdad1",
+   "name": "お悩み相談室",
+   "liveStart": "2023-05-13T11:50:10.67Z",
+   "playingTime": 1080,
+   "thumbnail": "live/thumbnails/cc62621b-966f-476b-8bf7-d52dbcb46702.webp",
+   "characters": [
+    1021
+   ],
+   "recording": null,
+   "liveType": 2,
+   "hasAfter": false,
+   "video": true
+  },
+  {
+   "archiveId": "0ac9f772-1c4f-4ae1-8d84-04f2bc0b2dcd",
+   "name": "中間テスト前にみんなに会いたい配信！",
+   "liveStart": "2023-05-15T11:20:09.021Z",
+   "playingTime": 870,
+   "thumbnail": "live/thumbnails/e76ebc01-2b90-45e3-94d5-433abd8dbea4.webp",
+   "characters": [
+    1031,
+    1021
+   ],
+   "recording": null,
+   "liveType": 2,
+   "hasAfter": false,
+   "video": true
+  },
+  {
+   "archiveId": "ceef002d-8735-4f2e-af85-733f68e8ed83",
+   "name": "中間テスト終了！念願のだらだら配信！",
+   "liveStart": "2023-05-21T11:20:03.333Z",
+   "playingTime": 1140,
+   "thumbnail": "live/thumbnails/51fc4ef0-b1c9-4eb7-8deb-59e02ff43667.webp",
+   "characters": [
+    1031,
+    1022
+   ],
+   "recording": null,
+   "liveType": 2,
+   "hasAfter": false,
+   "video": true
+  },
+  {
+   "archiveId": "3c2fd1c2-69ce-4509-8b64-ce109612e7da",
+   "name": "日野下 花帆生誕祭！",
+   "liveStart": "2023-05-22T10:20:02.741Z",
+   "playingTime": 1350,
+   "thumbnail": "live/thumbnails/955492ea-ff01-4ffc-b702-e09cce74ade2.webp",
+   "characters": [
+    1031,
+    1032,
+    1021,
+    1022
+   ],
+   "recording": null,
+   "liveType": 2,
+   "hasAfter": false,
+   "video": true
+  },
+  {
+   "archiveId": "4597b335-31ba-4661-b1bb-7a3f1af265dc",
+   "name": "スリーズブーケ、Fesに向かってがんばるよ",
+   "liveStart": "2023-05-25T11:20:12.625Z",
+   "playingTime": 1350,
+   "thumbnail": "live/thumbnails/97c4734f-f5cd-4efa-a631-a28eb4d31836.webp",
+   "characters": [
+    1031
+   ],
+   "recording": null,
+   "liveType": 2,
+   "hasAfter": false,
+   "video": true
+  },
+  {
+   "archiveId": "74ef56f6-00a6-44a5-bdf5-eb98e6e0a866",
+   "name": "DOLLCHESTRA、練習します",
+   "liveStart": "2023-05-27T11:20:03.201Z",
+   "playingTime": 1288,
+   "thumbnail": "live/thumbnails/7f73adc9-c044-4a17-a8e5-b8bfb086bebe.webp",
+   "characters": [
+    1032,
+    1022
+   ],
+   "recording": null,
+   "liveType": 2,
+   "hasAfter": false,
+   "video": true
+  },
+  {
+   "archiveId": "3dca7d96-6790-4b90-9400-1c28ac8e1e7a",
+   "name": "5月度Fes×LIVE直前配信",
+   "liveStart": "2023-05-29T11:20:02.209Z",
+   "playingTime": 960,
+   "thumbnail": "live/thumbnails/26503537-328c-495e-b715-23481f2b6254.webp",
+   "characters": [
+    1031,
+    1032,
+    1021,
+    1022
+   ],
+   "recording": null,
+   "liveType": 2,
+   "hasAfter": false,
    "video": true
   },
   {
@@ -85,6 +345,172 @@
     1022
    ],
    "recording": null,
+   "liveType": 1,
+   "video": true
+  },
+  {
+   "archiveId": "2c77fef5-cb48-4d44-81ae-93b14a1370c0",
+   "name": "5月度Fes×LIVEありがとう配信！",
+   "liveStart": "2023-06-01T11:20:06.483Z",
+   "playingTime": 1740,
+   "thumbnail": "live/thumbnails/0c53c9e0-9389-4889-b4c7-a623c43820ed.webp",
+   "characters": [
+    1031,
+    1032,
+    1021,
+    1022
+   ],
+   "recording": null,
+   "liveType": 2,
+   "hasAfter": true,
+   "video": true
+  },
+  {
+   "archiveId": "7ffd142e-2652-43c9-8d54-7b6198c3b6d6",
+   "name": "村野さやかのラジオ",
+   "liveStart": "2023-06-03T11:50:00.876Z",
+   "playingTime": 1680,
+   "thumbnail": "live/thumbnails/4e1142c0-61c0-4fb5-9b56-182cd4e3ece1.webp",
+   "characters": [
+    1032
+   ],
+   "recording": null,
+   "liveType": 2,
+   "hasAfter": true,
+   "video": true
+  },
+  {
+   "archiveId": "e0f6189a-d015-42e0-b497-a5261f6e995f",
+   "name": "衣替えということは・・・？",
+   "liveStart": "2023-06-05T11:20:09.236Z",
+   "playingTime": 1620,
+   "thumbnail": "live/thumbnails/1fdfb31a-267c-4bcd-b242-5b5fd5d8c24d.webp",
+   "characters": [
+    1031,
+    1032
+   ],
+   "recording": null,
+   "liveType": 2,
+   "hasAfter": true,
+   "video": true
+  },
+  {
+   "archiveId": "58067421-598b-4d54-b367-f51355cccbc2",
+   "name": "蓮ノ空の魅力を語りたい！",
+   "liveStart": "2023-06-08T11:19:59.794Z",
+   "playingTime": 1770,
+   "thumbnail": "live/thumbnails/8b64aa5c-1402-4876-a02f-784e5f400f0b.webp",
+   "characters": [
+    1031
+   ],
+   "recording": null,
+   "liveType": 2,
+   "hasAfter": true,
+   "video": true
+  },
+  {
+   "archiveId": "81fa8a53-c1bf-4167-9ad2-6016b1c51794",
+   "name": "入学して２ヶ月経ちました",
+   "liveStart": "2023-06-10T11:20:03.867Z",
+   "playingTime": 1500,
+   "thumbnail": "live/thumbnails/bff38f13-6894-4971-b4e8-7afb7908ba7b.webp",
+   "characters": [
+    1031,
+    1032
+   ],
+   "recording": null,
+   "liveType": 2,
+   "hasAfter": true,
+   "video": true
+  },
+  {
+   "archiveId": "6a756fcb-056a-492b-b49e-041980fb33be",
+   "name": "ジェスチャークイズ",
+   "liveStart": "2023-06-12T11:20:15.713Z",
+   "playingTime": 1740,
+   "thumbnail": "live/thumbnails/51479c3d-f2f7-4df8-86cc-99ecf0bb2ccb.webp",
+   "characters": [
+    1022
+   ],
+   "recording": null,
+   "liveType": 2,
+   "hasAfter": true,
+   "video": true
+  },
+  {
+   "archiveId": "5ae88f8e-7940-47fa-a929-9bc04fcca336",
+   "name": "乙宗 梢生誕祭",
+   "liveStart": "2023-06-15T11:20:01.797Z",
+   "playingTime": 1920,
+   "thumbnail": "live/thumbnails/32e014b7-7c84-49c3-a436-0fac5dce30ba.webp",
+   "characters": [
+    1031,
+    1032,
+    1021,
+    1022
+   ],
+   "recording": null,
+   "liveType": 2,
+   "hasAfter": true,
+   "video": true
+  },
+  {
+   "archiveId": "eab9cc7e-6e92-41a1-9756-fd0f03d3a2a2",
+   "name": "部活動報告",
+   "liveStart": "2023-06-17T11:20:03.606Z",
+   "playingTime": 1620,
+   "thumbnail": "live/thumbnails/75564ea1-30c7-4370-9548-55df4d53829d.webp",
+   "characters": [
+    1021
+   ],
+   "recording": null,
+   "liveType": 2,
+   "hasAfter": true,
+   "video": true
+  },
+  {
+   "archiveId": "88ebb905-a48e-4154-8d57-dd18b1663250",
+   "name": "村野さやかのラジオ 第２回",
+   "liveStart": "2023-06-19T11:20:07.013Z",
+   "playingTime": 1770,
+   "thumbnail": "live/thumbnails/fdb4383a-d39a-456c-8b5b-54d67b459802.webp",
+   "characters": [
+    1032
+   ],
+   "recording": null,
+   "liveType": 2,
+   "hasAfter": true,
+   "video": true
+  },
+  {
+   "archiveId": "dad07812-758a-4d7b-8e48-06d8cc2ce6df",
+   "name": "撫子祭まであと少し！DOLLCHESTRA配信",
+   "liveStart": "2023-06-22T11:20:01.846Z",
+   "playingTime": 1680,
+   "thumbnail": "live/thumbnails/507546ea-ac3f-449b-afc7-e26f2c6137cf.webp",
+   "characters": [
+    1032,
+    1022
+   ],
+   "recording": null,
+   "liveType": 2,
+   "hasAfter": true,
+   "video": true
+  },
+  {
+   "archiveId": "531fd413-b45f-444c-8ae6-833c2f306c36",
+   "name": "撫子祭直前配信",
+   "liveStart": "2023-06-26T11:20:18.253Z",
+   "playingTime": 1680,
+   "thumbnail": "live/thumbnails/ee0150c5-cbbc-4796-93da-f6e8512b8c1d.webp",
+   "characters": [
+    1032,
+    1021,
+    1022
+   ],
+   "recording": null,
+   "liveType": 2,
+   "hasAfter": true,
    "video": true
   },
   {
@@ -100,6 +526,176 @@
     1022
    ],
    "recording": null,
+   "liveType": 1,
+   "video": true
+  },
+  {
+   "archiveId": "9ddf375d-05c2-428a-98ed-9a911c143d0c",
+   "name": "撫子祭ありがとう配信！",
+   "liveStart": "2023-07-01T11:50:01.283Z",
+   "playingTime": 1680,
+   "thumbnail": "live/thumbnails/a759a380-5108-4123-843a-b953181b7f93.webp",
+   "characters": [
+    1031,
+    1032,
+    1021,
+    1022
+   ],
+   "recording": null,
+   "liveType": 2,
+   "hasAfter": true,
+   "video": true
+  },
+  {
+   "archiveId": "46a7ba1e-214e-4ea7-8048-a752e34a0bd9",
+   "name": "パジャマでお話しよう！",
+   "liveStart": "2023-07-03T11:20:01.96Z",
+   "playingTime": 1200,
+   "thumbnail": "live/thumbnails/466269f4-f4fc-4683-9830-1f97d1095fab.webp",
+   "characters": [
+    1031
+   ],
+   "recording": null,
+   "liveType": 2,
+   "hasAfter": false,
+   "video": true
+  },
+  {
+   "archiveId": "eb586150-573e-4d87-b532-5ccb1fda4d1b",
+   "name": "蓮ノ空２年生の会",
+   "liveStart": "2023-07-06T11:20:03.682Z",
+   "playingTime": 1560,
+   "thumbnail": "live/thumbnails/2b381d03-5950-4c02-ae20-8d687d42f248.webp",
+   "characters": [
+    1021,
+    1022
+   ],
+   "recording": null,
+   "liveType": 2,
+   "hasAfter": true,
+   "video": true
+  },
+  {
+   "archiveId": "218048f1-8dbe-4890-9874-d40bd2335831",
+   "name": "もうすぐ１学期が終わりますね",
+   "liveStart": "2023-07-08T11:20:09.254Z",
+   "playingTime": 1560,
+   "thumbnail": "live/thumbnails/f9b1bb19-d6a9-4fb1-9fa7-df275cdd7ea6.webp",
+   "characters": [
+    1032
+   ],
+   "recording": null,
+   "liveType": 2,
+   "hasAfter": true,
+   "video": true
+  },
+  {
+   "archiveId": "1c89fe44-14db-4ab3-8afc-b0059c22c1db",
+   "name": "７月度 部活動報告",
+   "liveStart": "2023-07-13T11:20:16.105Z",
+   "playingTime": 1470,
+   "thumbnail": "live/thumbnails/0951d9d6-c74a-4967-8f18-6ad3c239a942.webp",
+   "characters": [
+    1021
+   ],
+   "recording": null,
+   "liveType": 2,
+   "hasAfter": true,
+   "video": true
+  },
+  {
+   "archiveId": "57c3dc3a-df80-4cc6-bd9c-efaf04e46a5e",
+   "name": "蓮ノ空の配信に出たい人がいるらしい…!?",
+   "liveStart": "2023-07-15T11:20:03.483Z",
+   "playingTime": 1290,
+   "thumbnail": "live/thumbnails/d0f85398-28b8-4582-99ee-533b1f9bf4c3.webp",
+   "characters": [
+    1031,
+    1032,
+    1021,
+    1022
+   ],
+   "recording": null,
+   "liveType": 2,
+   "hasAfter": true,
+   "video": true
+  },
+  {
+   "archiveId": "f0a74012-7518-4ca4-846c-e87365623e97",
+   "name": "ボクも雑談してみたい。",
+   "liveStart": "2023-07-17T11:20:00.955Z",
+   "playingTime": 1380,
+   "thumbnail": "live/thumbnails/e9812941-f9df-414d-86e7-fb08575e2ea1.webp",
+   "characters": [
+    1022
+   ],
+   "recording": null,
+   "liveType": 2,
+   "hasAfter": true,
+   "video": true
+  },
+  {
+   "archiveId": "615a91f9-70aa-4ec8-8aef-fa7b2c6e7118",
+   "name": "スクールアイドルクラブからご報告です。",
+   "liveStart": "2023-07-22T11:20:16.613Z",
+   "playingTime": 990,
+   "thumbnail": "live/thumbnails/cf1fba62-f5f8-4f27-a98a-2252eef929c9.webp",
+   "characters": [
+    1031,
+    1032,
+    1021,
+    1022
+   ],
+   "recording": null,
+   "liveType": 2,
+   "hasAfter": false,
+   "video": true
+  },
+  {
+   "archiveId": "e246fb40-32f5-42b7-a64f-bc33e270321b",
+   "name": "蓮ノ空１年生の会！",
+   "liveStart": "2023-07-24T11:23:02.869Z",
+   "playingTime": 1650,
+   "thumbnail": "live/thumbnails/392ae20d-b96b-4a57-b0f8-ffefef71237b.webp",
+   "characters": [
+    1031,
+    1032
+   ],
+   "recording": null,
+   "liveType": 2,
+   "hasAfter": true,
+   "video": true
+  },
+  {
+   "archiveId": "5d58333c-8552-46b4-9e21-a48395c27f3b",
+   "name": "大沢瑠璃乃の個人配信だ！",
+   "liveStart": "2023-07-27T11:20:06.46Z",
+   "playingTime": 1950,
+   "thumbnail": "live/thumbnails/4c93a2bd-9d84-48df-ba4e-ad15d0d00f36.webp",
+   "characters": [
+    1033
+   ],
+   "recording": null,
+   "liveType": 2,
+   "hasAfter": true,
+   "video": true
+  },
+  {
+   "archiveId": "304f0202-5136-4ad8-9db4-0d483a27d26d",
+   "name": "7月度Fes×LIVE直前配信",
+   "liveStart": "2023-07-28T11:50:04.981Z",
+   "playingTime": 1790,
+   "thumbnail": "live/thumbnails/fec92649-fddd-4c8c-9959-917a3d522159.webp",
+   "characters": [
+    1031,
+    1032,
+    1033,
+    1021,
+    1022
+   ],
+   "recording": null,
+   "liveType": 2,
+   "hasAfter": true,
    "video": true
   },
   {
@@ -116,6 +712,117 @@
     1022
    ],
    "recording": null,
+   "liveType": 1,
+   "video": true
+  },
+  {
+   "archiveId": "abd48442-c86a-41cf-a3d2-559bbc2e2bb6",
+   "name": "合宿ラジオ",
+   "liveStart": "2023-08-12T11:20:11.363Z",
+   "playingTime": 1200,
+   "thumbnail": "live/thumbnails/2a758d5c-2328-49c3-82a0-f7a282434e28.webp",
+   "characters": [
+    1032,
+    1033,
+    1021,
+    1022
+   ],
+   "recording": null,
+   "liveType": 2,
+   "hasAfter": false,
+   "video": true
+  },
+  {
+   "archiveId": "b348a193-a387-401e-ace0-a0d2441d06d8",
+   "name": "村野さやかのラジオ 第３回",
+   "liveStart": "2023-08-16T11:20:04.786Z",
+   "playingTime": 1680,
+   "thumbnail": "live/thumbnails/93cb8953-9900-44ac-bbd4-7bf3c02b812c.webp",
+   "characters": [
+    1032,
+    1022
+   ],
+   "recording": null,
+   "liveType": 2,
+   "hasAfter": true,
+   "video": true
+  },
+  {
+   "archiveId": "8fc32cc6-784b-4deb-b433-be5402a38a60",
+   "name": "朗読をしたいと思います。",
+   "liveStart": "2023-08-17T11:50:05.803Z",
+   "playingTime": 1530,
+   "thumbnail": "live/thumbnails/2a557dac-f361-48f9-bf4f-7e5382606c15.webp",
+   "characters": [
+    1021
+   ],
+   "recording": null,
+   "liveType": 2,
+   "hasAfter": true,
+   "video": true
+  },
+  {
+   "archiveId": "8eb1c418-1db0-4c00-abe2-5fbdd117bb57",
+   "name": "誰が一番猫語を理解できるの？",
+   "liveStart": "2023-08-19T11:50:06.287Z",
+   "playingTime": 2100,
+   "thumbnail": "live/thumbnails/2e5734ad-02a4-4f9e-bd90-6d50e0b3439a.webp",
+   "characters": [
+    1031,
+    1032,
+    1033
+   ],
+   "recording": null,
+   "liveType": 2,
+   "hasAfter": true,
+   "video": true
+  },
+  {
+   "archiveId": "f82c8781-99e7-45d8-ba1a-e62ccd82f0bc",
+   "name": "梢センパイの意外な趣味・・・？",
+   "liveStart": "2023-08-21T11:20:00.448Z",
+   "playingTime": 1830,
+   "thumbnail": "live/thumbnails/9501e3e7-974d-4f90-a0e6-95e3fc7fed70.webp",
+   "characters": [
+    1031,
+    1021
+   ],
+   "recording": null,
+   "liveType": 2,
+   "hasAfter": true,
+   "video": true
+  },
+  {
+   "archiveId": "7d44d6d7-daac-42af-8fb9-f4396a57dff8",
+   "name": "ちょっと聞いてほしい話！",
+   "liveStart": "2023-08-24T11:20:05.521Z",
+   "playingTime": 780,
+   "thumbnail": "live/thumbnails/6b34c3fa-7d7e-42d7-aaf6-94f4c5f7fea9.webp",
+   "characters": [
+    1033
+   ],
+   "recording": null,
+   "liveType": 2,
+   "hasAfter": false,
+   "video": true
+  },
+  {
+   "archiveId": "4ae94617-36fb-4278-93f2-4c4e530f553a",
+   "name": "藤島 慈、スクールアイドルに復帰します！",
+   "liveStart": "2023-08-28T11:20:06.073Z",
+   "playingTime": 1680,
+   "thumbnail": "live/thumbnails/6ef05499-d4af-49e7-9efd-c11f0535d7af.webp",
+   "characters": [
+    1031,
+    1032,
+    1033,
+    1021,
+    1022,
+    1023
+   ],
+   "recording": null,
+   "liveType": 2,
+   "hasAfter": true,
    "video": true
   },
   {
@@ -133,6 +840,192 @@
     1023
    ],
    "recording": null,
+   "liveType": 1,
+   "video": true
+  },
+  {
+   "archiveId": "0db9a9a1-4969-42b2-a228-cc7b606a655f",
+   "name": "大沢 瑠璃乃生誕祭！",
+   "liveStart": "2023-08-31T11:20:04.127Z",
+   "playingTime": 1980,
+   "thumbnail": "live/thumbnails/86d7e552-72dc-4da1-8036-271e95703f78.webp",
+   "characters": [
+    1031,
+    1032,
+    1033,
+    1021,
+    1022,
+    1023
+   ],
+   "recording": null,
+   "liveType": 2,
+   "hasAfter": true,
+   "video": true
+  },
+  {
+   "archiveId": "2fa47308-58a1-4ed6-b876-905688e49826",
+   "name": "みらくらぱーく！配信！！！！！！",
+   "liveStart": "2023-09-02T11:20:07.262Z",
+   "playingTime": 1710,
+   "thumbnail": "live/thumbnails/4325cc73-acbe-4b67-b757-28ebb3998d43.webp",
+   "characters": [
+    1033,
+    1023
+   ],
+   "recording": null,
+   "liveType": 2,
+   "hasAfter": true,
+   "video": true
+  },
+  {
+   "archiveId": "20514b00-eb50-4127-97da-02bd39ea2d1c",
+   "name": "スクールアイドルクラブ改革委員会。",
+   "liveStart": "2023-09-04T11:20:04.346Z",
+   "playingTime": 1680,
+   "thumbnail": "live/thumbnails/b3a52d91-05fe-431e-9c00-074295d73593.webp",
+   "characters": [
+    1023
+   ],
+   "recording": null,
+   "liveType": 2,
+   "hasAfter": true,
+   "video": true
+  },
+  {
+   "archiveId": "4acbae5a-9e2f-42b0-8bdc-2bddf9d02f8b",
+   "name": "本のお話がした〜い！",
+   "liveStart": "2023-09-07T11:20:00.593Z",
+   "playingTime": 2340,
+   "thumbnail": "live/thumbnails/6a32f1d0-9697-47dc-a89b-6b3c2be760cf.webp",
+   "characters": [
+    1031
+   ],
+   "recording": null,
+   "liveType": 2,
+   "hasAfter": true,
+   "video": true
+  },
+  {
+   "archiveId": "581f47e8-0d9a-46b8-9d1c-41172f335932",
+   "name": "村野さやかのラジオ 第４回",
+   "liveStart": "2023-09-09T11:50:07.767Z",
+   "playingTime": 1770,
+   "thumbnail": "live/thumbnails/3ae82bf0-fdc2-4433-815b-f384af97fcb6.webp",
+   "characters": [
+    1032,
+    1021
+   ],
+   "recording": null,
+   "liveType": 2,
+   "hasAfter": true,
+   "video": true
+  },
+  {
+   "archiveId": "a4711250-fc61-4792-b455-dad5fef87856",
+   "name": "蓮ノ空２年生の会",
+   "liveStart": "2023-09-11T11:20:00.692Z",
+   "playingTime": 1680,
+   "thumbnail": "live/thumbnails/8c400ec0-a27f-4ace-aa17-8997b318661d.webp",
+   "characters": [
+    1021,
+    1022,
+    1023
+   ],
+   "recording": null,
+   "liveType": 2,
+   "hasAfter": true,
+   "video": true
+  },
+  {
+   "archiveId": "63392b39-7c85-4dd9-a8dc-35313e9dc458",
+   "name": "温泉旅館特別配信：スリーズブーケ",
+   "liveStart": "2023-09-16T10:50:04.563Z",
+   "playingTime": 540,
+   "thumbnail": "live/thumbnails/575c730b-2ef8-45a5-941c-b0cae537205f.webp",
+   "characters": [
+    1031,
+    1021
+   ],
+   "recording": null,
+   "liveType": 2,
+   "hasAfter": false,
+   "video": true
+  },
+  {
+   "archiveId": "76529a3c-933b-49d6-9a48-00420b5d5218",
+   "name": "温泉旅館特別配信：DOLLCHESTRA",
+   "liveStart": "2023-09-16T11:50:04.219Z",
+   "playingTime": 660,
+   "thumbnail": "live/thumbnails/8382c4ca-3a83-49eb-97c2-587a674ad42a.webp",
+   "characters": [
+    1032,
+    1022
+   ],
+   "recording": null,
+   "liveType": 2,
+   "hasAfter": false,
+   "video": true
+  },
+  {
+   "archiveId": "056a5fa2-fe0e-4830-a8c0-cf490b440cac",
+   "name": "だるまさんローリング",
+   "liveStart": "2023-09-18T11:20:00.538Z",
+   "playingTime": 1710,
+   "thumbnail": "live/thumbnails/55e5ccfd-4093-480b-acc4-a70da5c1a264.webp",
+   "characters": [
+    1022
+   ],
+   "recording": null,
+   "liveType": 2,
+   "hasAfter": true,
+   "video": true
+  },
+  {
+   "archiveId": "e97792d7-dc60-4cef-99c9-c9a8e0fb3c01",
+   "name": "たまには雑談など。",
+   "liveStart": "2023-09-23T11:20:04.019Z",
+   "playingTime": 1410,
+   "thumbnail": "live/thumbnails/31ff32f4-5c07-4a5d-8675-2f3c7f98438d.webp",
+   "characters": [
+    1021
+   ],
+   "recording": null,
+   "liveType": 2,
+   "hasAfter": true,
+   "video": true
+  },
+  {
+   "archiveId": "f7fc6cc2-f155-45ad-bd3d-1b5b8f4dfac7",
+   "name": "勝負だよ、瑠璃乃ちゃん！",
+   "liveStart": "2023-09-24T11:20:06.322Z",
+   "playingTime": 1920,
+   "thumbnail": "live/thumbnails/b6f2d38a-1af7-4549-83ea-957c2631c30d.webp",
+   "characters": [
+    1031,
+    1033
+   ],
+   "recording": null,
+   "liveType": 2,
+   "hasAfter": true,
+   "video": true
+  },
+  {
+   "archiveId": "15637a2b-fdd2-4b35-8028-df06bd87c93c",
+   "name": "9月度Fes×LIVE直前配信",
+   "liveStart": "2023-09-27T11:50:02.024Z",
+   "playingTime": 1830,
+   "thumbnail": "live/thumbnails/06baafc2-6ee1-4974-952c-3b877626ae84.webp",
+   "characters": [
+    1031,
+    1032,
+    1033,
+    1021,
+    1022,
+    1023
+   ],
+   "recording": null,
+   "liveType": 2,
+   "hasAfter": true,
    "video": true
   },
   {
@@ -150,6 +1043,162 @@
     1023
    ],
    "recording": null,
+   "liveType": 1,
+   "video": true
+  },
+  {
+   "archiveId": "2c2beba2-aa87-46ee-95c0-cb1605bbc50e",
+   "name": "9月度Fes×LIVE振り返り配信",
+   "liveStart": "2023-09-30T11:20:03.568Z",
+   "playingTime": 1950,
+   "thumbnail": "live/thumbnails/d087e54b-efa4-4d86-8893-53ab03365fc2.webp",
+   "characters": [
+    1031,
+    1032,
+    1033,
+    1021,
+    1022,
+    1023
+   ],
+   "recording": null,
+   "liveType": 2,
+   "hasAfter": true,
+   "video": true
+  },
+  {
+   "archiveId": "f2142d07-44b3-443d-9a9b-1e48d7de6740",
+   "name": "ふたりでセリフ読み。",
+   "liveStart": "2023-10-02T11:20:06.166Z",
+   "playingTime": 1860,
+   "thumbnail": "live/thumbnails/a4833c49-7b45-4991-9b69-319752a31ee1.webp",
+   "characters": [
+    1032,
+    1022
+   ],
+   "recording": null,
+   "liveType": 2,
+   "hasAfter": true,
+   "video": true
+  },
+  {
+   "archiveId": "f1696437-9adf-45f8-ae3d-1cda291f86ba",
+   "name": "お話ししよ～",
+   "liveStart": "2023-10-05T11:20:04.548Z",
+   "playingTime": 1950,
+   "thumbnail": "live/thumbnails/b3af630f-d1a6-4712-a8ff-78774c1d85f9.webp",
+   "characters": [
+    1023
+   ],
+   "recording": null,
+   "liveType": 2,
+   "hasAfter": true,
+   "video": true
+  },
+  {
+   "archiveId": "a561fde2-1063-4152-ba2a-953a3ef6eb30",
+   "name": "カメラを、持ってみる。",
+   "liveStart": "2023-10-07T11:50:00.602Z",
+   "playingTime": 1590,
+   "thumbnail": "live/thumbnails/c55b2608-6297-43dd-9d4f-762b430f1741.webp",
+   "characters": [
+    1022
+   ],
+   "recording": null,
+   "liveType": 2,
+   "hasAfter": true,
+   "video": true
+  },
+  {
+   "archiveId": "c7d44e71-3d17-4701-a98f-65ba786f6dbc",
+   "name": "妄想の秋・・・！？",
+   "liveStart": "2023-10-09T11:50:06.063Z",
+   "playingTime": 1830,
+   "thumbnail": "live/thumbnails/2c88132d-9c39-4246-8863-0e2885732c5f.webp",
+   "characters": [
+    1031,
+    1032,
+    1033
+   ],
+   "recording": null,
+   "liveType": 2,
+   "hasAfter": true,
+   "video": true
+  },
+  {
+   "archiveId": "e293c9a0-0b6f-4b6e-a52e-0def0aabc55d",
+   "name": "村野さやかのラジオ 第５回",
+   "liveStart": "2023-10-12T11:50:05.038Z",
+   "playingTime": 1980,
+   "thumbnail": "live/thumbnails/58f34446-afb3-4d95-815f-f9de6a2f66fa.webp",
+   "characters": [
+    1032,
+    1023
+   ],
+   "recording": null,
+   "liveType": 2,
+   "hasAfter": true,
+   "video": true
+  },
+  {
+   "archiveId": "e02d63af-cbeb-41b7-ade3-8a725ddd700f",
+   "name": "今日はオフ！雑談しようぜい",
+   "liveStart": "2023-10-14T11:20:07.331Z",
+   "playingTime": 1920,
+   "thumbnail": "live/thumbnails/8d1c051a-5434-400b-9fb0-67e0ba4ec163.webp",
+   "characters": [
+    1033
+   ],
+   "recording": null,
+   "liveType": 2,
+   "hasAfter": true,
+   "video": true
+  },
+  {
+   "archiveId": "6f7f065e-2d38-4c91-a29d-216585b18f80",
+   "name": "後輩のベストショットを持ってこ〜い！",
+   "liveStart": "2023-10-15T11:20:03.544Z",
+   "playingTime": 1800,
+   "thumbnail": "live/thumbnails/1757e843-9f08-4e5f-aa8b-1ba907e95bb8.webp",
+   "characters": [
+    1021,
+    1022,
+    1023
+   ],
+   "recording": null,
+   "liveType": 2,
+   "hasAfter": true,
+   "video": true
+  },
+  {
+   "archiveId": "bb3e410d-5fba-4c80-880e-8125c2d4cfba",
+   "name": "みらくら綴理ぱーくだ！",
+   "liveStart": "2023-10-25T11:20:02.259Z",
+   "playingTime": 1260,
+   "thumbnail": "live/thumbnails/e7e4026f-6db8-4890-804b-8ba7f4fab8f4.webp",
+   "characters": [
+    1033,
+    1022,
+    1023
+   ],
+   "recording": null,
+   "liveType": 2,
+   "hasAfter": true,
+   "video": true
+  },
+  {
+   "archiveId": "e5db0202-1994-4bcd-9f31-616989d4567b",
+   "name": "竜胆祭直前配信",
+   "liveStart": "2023-10-26T11:27:01.949Z",
+   "playingTime": 1500,
+   "thumbnail": "live/thumbnails/48977575-f774-4d24-bc14-41300315a4d3.webp",
+   "characters": [
+    1021,
+    1022,
+    1023
+   ],
+   "recording": null,
+   "liveType": 2,
+   "hasAfter": true,
    "video": true
   },
   {
@@ -167,6 +1216,7 @@
     1023
    ],
    "recording": "mrs",
+   "liveType": 1,
    "video": true,
    "stage": 19,
    "venue": "音楽堂ライブステージ(ハロウィン)",
@@ -191,6 +1241,7 @@
     1023
    ],
    "recording": "mrs",
+   "liveType": 1,
    "video": true,
    "stage": 18,
    "venue": "音楽堂ライブステージ(秋装飾Ver)",
@@ -199,6 +1250,151 @@
     "songs": 3,
     "members": 6
    }
+  },
+  {
+   "archiveId": "e5f29c79-3c84-4897-b8e3-9b961bd26e74",
+   "name": "竜胆祭終了！みんなにご報告配信",
+   "liveStart": "2023-11-02T11:50:04.001Z",
+   "playingTime": 2100,
+   "thumbnail": "live/thumbnails/dd895f2b-cb53-4829-adb3-f398f6c93bc1.webp",
+   "characters": [
+    1031,
+    1032,
+    1033,
+    1021,
+    1022,
+    1023
+   ],
+   "recording": "mrs",
+   "liveType": 2,
+   "hasAfter": true,
+   "video": true
+  },
+  {
+   "archiveId": "37bb60c5-d01f-4066-b64d-d3f5a9b813e4",
+   "name": "梢！トークしよ",
+   "liveStart": "2023-11-04T11:20:02.395Z",
+   "playingTime": 1500,
+   "thumbnail": "live/thumbnails/079d51a9-a4ba-4906-a0d5-75c41b43d1c8.webp",
+   "characters": [
+    1021,
+    1023
+   ],
+   "recording": null,
+   "liveType": 2,
+   "hasAfter": true,
+   "video": true
+  },
+  {
+   "archiveId": "81e56ce7-2494-49c5-a631-4bb203da4cc6",
+   "name": "おたよりいっぱい読んじゃうぞ！",
+   "liveStart": "2023-11-06T11:20:09.499Z",
+   "playingTime": 1830,
+   "thumbnail": "live/thumbnails/a8385b05-d6cf-437c-9774-085978228b36.webp",
+   "characters": [
+    1031
+   ],
+   "recording": null,
+   "liveType": 2,
+   "hasAfter": true,
+   "video": true
+  },
+  {
+   "archiveId": "5158ee6d-8a48-4fba-973b-1269d6ad725c",
+   "name": "そういえば半年経ちましたね",
+   "liveStart": "2023-11-09T11:20:05.702Z",
+   "playingTime": 1800,
+   "thumbnail": "live/thumbnails/c743840d-8309-4cf0-bc07-868f427fccd0.webp",
+   "characters": [
+    1032
+   ],
+   "recording": null,
+   "liveType": 2,
+   "hasAfter": true,
+   "video": true
+  },
+  {
+   "archiveId": "570331aa-fafa-4905-acc2-09464eb30b5d",
+   "name": "英語禁止ゲ〜〜〜ム！！だ！！",
+   "liveStart": "2023-11-11T11:20:04.91Z",
+   "playingTime": 1680,
+   "thumbnail": "live/thumbnails/9ab4e3e2-7965-4b80-8f49-138db352824e.webp",
+   "characters": [
+    1033,
+    1023
+   ],
+   "recording": null,
+   "liveType": 2,
+   "hasAfter": true,
+   "video": true
+  },
+  {
+   "archiveId": "df115316-c337-4b4b-a4c3-2e4e3f6043c6",
+   "name": "何か拾った。",
+   "liveStart": "2023-11-13T11:20:00.293Z",
+   "playingTime": 930,
+   "thumbnail": "live/thumbnails/aa71e775-3a52-4656-88c9-66742962c89b.webp",
+   "characters": [
+    1033,
+    1022
+   ],
+   "recording": null,
+   "liveType": 2,
+   "hasAfter": false,
+   "video": true
+  },
+  {
+   "archiveId": "086170f6-3000-431b-bd19-4c5f980e5091",
+   "name": "夕霧 綴理生誕祭",
+   "liveStart": "2023-11-16T11:20:07.868Z",
+   "playingTime": 1920,
+   "thumbnail": "live/thumbnails/db45861c-b36a-4d3d-ae54-a1699fb0ae56.webp",
+   "characters": [
+    1031,
+    1032,
+    1033,
+    1021,
+    1022,
+    1023
+   ],
+   "recording": "mrs",
+   "liveType": 2,
+   "hasAfter": true,
+   "video": true
+  },
+  {
+   "archiveId": "b3e1e299-d0db-41a5-b55d-b62334ce892d",
+   "name": "かほとめぐです♡",
+   "liveStart": "2023-11-23T11:20:05.252Z",
+   "playingTime": 1590,
+   "thumbnail": "live/thumbnails/ba654cd8-1c67-4747-8719-9ea61bbe1641.webp",
+   "characters": [
+    1031,
+    1023
+   ],
+   "recording": null,
+   "liveType": 2,
+   "hasAfter": true,
+   "video": true
+  },
+  {
+   "archiveId": "8b70f872-1042-4465-bea6-77a817af9fe5",
+   "name": "11月度Fes×LIVE直前配信",
+   "liveStart": "2023-11-27T11:25:59.896Z",
+   "playingTime": 1530,
+   "thumbnail": "live/thumbnails/4485e599-42a5-4ca9-9152-f473c565f5c7.webp",
+   "characters": [
+    1031,
+    1032,
+    1033,
+    1021,
+    1022,
+    1023
+   ],
+   "recording": null,
+   "liveType": 2,
+   "hasAfter": true,
+   "video": true
   },
   {
    "archiveId": "a50f4a67-0222-46ab-8ac9-10d1ae47353f",
@@ -215,6 +1411,7 @@
     1023
    ],
    "recording": "mrs",
+   "liveType": 1,
    "video": true,
    "stage": 21,
    "venue": "金沢城公園特設ステージ",
@@ -223,6 +1420,130 @@
     "songs": 5,
     "members": 6
    }
+  },
+  {
+   "archiveId": "c566a88f-17eb-4b91-8c31-db8cddc0c3e1",
+   "name": "11月度Fes×LIVE振り返り配信",
+   "liveStart": "2023-11-30T11:20:07.043Z",
+   "playingTime": 1800,
+   "thumbnail": "live/thumbnails/d9658a7c-5501-4d2b-ba05-5c9926adf670.webp",
+   "characters": [
+    1031,
+    1032,
+    1033,
+    1021,
+    1022,
+    1023
+   ],
+   "recording": "mrs",
+   "liveType": 2,
+   "hasAfter": true,
+   "video": true
+  },
+  {
+   "archiveId": "a5d6e3db-fa44-4918-90b1-e4fbe70cf2fd",
+   "name": "村野さやかのラジオ 第６回",
+   "liveStart": "2023-12-02T11:20:05.813Z",
+   "playingTime": 1950,
+   "thumbnail": "live/thumbnails/4b844449-a43d-475f-ad35-60a9e9b61abb.webp",
+   "characters": [
+    1032,
+    1033
+   ],
+   "recording": null,
+   "liveType": 2,
+   "hasAfter": true,
+   "video": true
+  },
+  {
+   "archiveId": "20e744b9-f649-4115-a1ff-8567e61d6bc5",
+   "name": "もしもみんながファンタジーの世界にいたら…",
+   "liveStart": "2023-12-04T11:20:02.997Z",
+   "playingTime": 1950,
+   "thumbnail": "live/thumbnails/a43ef14d-f9f3-4405-b944-e11de49d52ed.webp",
+   "characters": [
+    1031
+   ],
+   "recording": null,
+   "liveType": 2,
+   "hasAfter": true,
+   "video": true
+  },
+  {
+   "archiveId": "0742c018-00d4-4df2-b1ee-e4c149e4dff1",
+   "name": "梢先輩に「気品」を学ぼう！",
+   "liveStart": "2023-12-07T11:20:00.419Z",
+   "playingTime": 1680,
+   "thumbnail": "live/thumbnails/aa690c74-032a-4a36-b3e6-6fafd6a184b7.webp",
+   "characters": [
+    1033,
+    1021
+   ],
+   "recording": null,
+   "liveType": 2,
+   "hasAfter": true,
+   "video": true
+  },
+  {
+   "archiveId": "34a57811-1bf6-4c57-9b1b-788323bd6ceb",
+   "name": "完全ノープラン雑談！",
+   "liveStart": "2023-12-11T11:20:02.749Z",
+   "playingTime": 1800,
+   "thumbnail": "live/thumbnails/ced4f41d-ebb5-4dd4-b74d-4ca1d9ba4d45.webp",
+   "characters": [
+    1031
+   ],
+   "recording": null,
+   "liveType": 2,
+   "hasAfter": true,
+   "video": true
+  },
+  {
+   "archiveId": "779e37d9-723c-4c4a-a65c-2e13f3a30c08",
+   "name": "ハロめぐちゃんねる年末スペシャル！",
+   "liveStart": "2023-12-13T11:20:04.605Z",
+   "playingTime": 2100,
+   "thumbnail": "live/thumbnails/fe9e9746-d617-4d0a-b877-d83a7d0102de.webp",
+   "characters": [
+    1023
+   ],
+   "recording": null,
+   "liveType": 2,
+   "hasAfter": true,
+   "video": true
+  },
+  {
+   "archiveId": "b2d02797-c822-40e1-b77f-2ebc1194490f",
+   "name": "蓮ノ空を紹介させてください",
+   "liveStart": "2023-12-16T11:50:09.43Z",
+   "playingTime": 1920,
+   "thumbnail": "live/thumbnails/94c72284-3d55-4bbc-95a8-94b2b6fc2d9b.webp",
+   "characters": [
+    1021
+   ],
+   "recording": null,
+   "liveType": 2,
+   "hasAfter": true,
+   "video": true
+  },
+  {
+   "archiveId": "434a2562-9ec3-400f-9761-12f382a9d7fe",
+   "name": "藤島 慈 生誕祭！！",
+   "liveStart": "2023-12-20T11:20:03.851Z",
+   "playingTime": 1620,
+   "thumbnail": "live/thumbnails/41e6b72a-e3ca-4504-a7ac-8ab159ef3057.webp",
+   "characters": [
+    1031,
+    1032,
+    1033,
+    1021,
+    1022,
+    1023
+   ],
+   "recording": null,
+   "liveType": 2,
+   "hasAfter": true,
+   "video": true
   },
   {
    "archiveId": "15c00170-c2da-4d74-b387-4692b86df207",
@@ -239,6 +1560,7 @@
     1023
    ],
    "recording": "mrs",
+   "liveType": 1,
    "video": true,
    "stage": 1,
    "venue": "音楽堂ライブステージ",
@@ -247,6 +1569,160 @@
     "songs": 4,
     "members": 6
    }
+  },
+  {
+   "archiveId": "6e90e113-ec0c-4fe8-b51f-754eeb3326c2",
+   "name": "みんな、ありがとう！",
+   "liveStart": "2023-12-31T04:51:05.359Z",
+   "playingTime": 1590,
+   "thumbnail": "live/thumbnails/8a999d24-0169-4250-babb-48e9cbe795fd.webp",
+   "characters": [
+    1031,
+    1032,
+    1033,
+    1021,
+    1022,
+    1023
+   ],
+   "recording": "mrs",
+   "liveType": 2,
+   "hasAfter": false,
+   "video": true
+  },
+  {
+   "archiveId": "68cc0865-7d5b-47f1-b41e-930da7802ecc",
+   "name": "あけましておめでとうございます",
+   "liveStart": "2024-01-11T11:20:08.952Z",
+   "playingTime": 1740,
+   "thumbnail": "live/thumbnails/f55bae63-3c88-40e8-9ee9-36a6574d8d8d.webp",
+   "characters": [
+    1031,
+    1032,
+    1033,
+    1021,
+    1022,
+    1023
+   ],
+   "recording": null,
+   "liveType": 2,
+   "hasAfter": true,
+   "video": true
+  },
+  {
+   "archiveId": "3bae0aff-bfb4-45a7-8fbe-d3bb69ec1988",
+   "name": "村野さやか生誕祭",
+   "liveStart": "2024-01-13T11:20:04.173Z",
+   "playingTime": 1830,
+   "thumbnail": "live/thumbnails/cc3be313-38b5-4ac8-a407-0a670ce15f6d.webp",
+   "characters": [
+    1031,
+    1032,
+    1033,
+    1021,
+    1022,
+    1023
+   ],
+   "recording": null,
+   "liveType": 2,
+   "hasAfter": true,
+   "video": true
+  },
+  {
+   "archiveId": "59f61ab4-5fd2-42f1-afac-c5c647b223b6",
+   "name": "村野さやかのラジオ 第７回",
+   "liveStart": "2024-01-15T11:50:05.352Z",
+   "playingTime": 1800,
+   "thumbnail": "live/thumbnails/3ea4468f-504f-4e6b-ae78-27b092cce9f5.webp",
+   "characters": [
+    1031,
+    1032
+   ],
+   "recording": null,
+   "liveType": 2,
+   "hasAfter": true,
+   "video": true
+  },
+  {
+   "archiveId": "c9420604-fe37-47a4-9194-5f604b727357",
+   "name": "みらくらぱーく！の日常ってこんなカンジ",
+   "liveStart": "2024-01-18T11:50:01.163Z",
+   "playingTime": 1620,
+   "thumbnail": "live/thumbnails/c68bf10b-be90-4f6c-809d-47a7f1248a00.webp",
+   "characters": [
+    1033,
+    1023
+   ],
+   "recording": null,
+   "liveType": 2,
+   "hasAfter": true,
+   "video": true
+  },
+  {
+   "archiveId": "538f0bae-3fac-47c6-9cdb-393d08006877",
+   "name": "こず、あそぼ。",
+   "liveStart": "2024-01-20T11:20:00.343Z",
+   "playingTime": 1740,
+   "thumbnail": "live/thumbnails/2f2fbe6f-6592-440d-80a7-c19c7dcc4472.webp",
+   "characters": [
+    1021,
+    1022
+   ],
+   "recording": null,
+   "liveType": 2,
+   "hasAfter": true,
+   "video": true
+  },
+  {
+   "archiveId": "818080df-e7bf-4b53-9fa8-5ac2a54a7c0d",
+   "name": "遅すぎクリスマス",
+   "liveStart": "2024-01-24T11:50:04.815Z",
+   "playingTime": 1680,
+   "thumbnail": "live/thumbnails/136d000d-93a4-44cc-b569-df8785c96bf0.webp",
+   "characters": [
+    1031,
+    1032,
+    1033,
+    1021,
+    1022,
+    1023
+   ],
+   "recording": null,
+   "liveType": 2,
+   "hasAfter": true,
+   "video": true
+  },
+  {
+   "archiveId": "73523819-26dd-4458-a9ac-cc5cf97362fc",
+   "name": "蓮ノ空メンバー\"夢\"調査！",
+   "liveStart": "2024-01-27T11:20:04.957Z",
+   "playingTime": 1620,
+   "thumbnail": "live/thumbnails/a322736b-f6fe-474e-b4c9-9ca939c61bbf.webp",
+   "characters": [
+    1033
+   ],
+   "recording": null,
+   "liveType": 2,
+   "hasAfter": true,
+   "video": true
+  },
+  {
+   "archiveId": "17092e50-2b04-417a-9dc7-295a87ea7138",
+   "name": "1月度Fes×LIVE直前配信",
+   "liveStart": "2024-01-29T11:20:01.753Z",
+   "playingTime": 1620,
+   "thumbnail": "live/thumbnails/7af1ec68-6978-43f6-97c0-89a1e124c70e.webp",
+   "characters": [
+    1031,
+    1032,
+    1033,
+    1021,
+    1022,
+    1023
+   ],
+   "recording": null,
+   "liveType": 2,
+   "hasAfter": true,
+   "video": true
   },
   {
    "archiveId": "3f361d68-2491-4596-91bc-4d5e45c89b2a",
@@ -263,6 +1739,7 @@
     1023
    ],
    "recording": "mrs",
+   "liveType": 1,
    "video": true,
    "stage": 23,
    "venue": "石川県立図書館特設ステージ",
@@ -271,6 +1748,163 @@
     "songs": 6,
     "members": 6
    }
+  },
+  {
+   "archiveId": "611d1af1-4d70-4b7f-93d5-2a9890ead073",
+   "name": "1月度Fes×LIVE振り返り配信",
+   "liveStart": "2024-02-03T11:20:05.851Z",
+   "playingTime": 1920,
+   "thumbnail": "live/thumbnails/a7960f74-c263-4205-8e73-9ca20fa91f1f.webp",
+   "characters": [
+    1031,
+    1032,
+    1033,
+    1021,
+    1022,
+    1023
+   ],
+   "recording": null,
+   "liveType": 2,
+   "hasAfter": true,
+   "video": true
+  },
+  {
+   "archiveId": "9c65498a-44e7-4140-88ce-5a730f3e0b24",
+   "name": "かほめぐ撮影会！",
+   "liveStart": "2024-02-05T11:20:00.737Z",
+   "playingTime": 1980,
+   "thumbnail": "live/thumbnails/0ff2ea80-9067-4ed1-8196-65d974777927.webp",
+   "characters": [
+    1031,
+    1023
+   ],
+   "recording": null,
+   "liveType": 2,
+   "hasAfter": true,
+   "video": true
+  },
+  {
+   "archiveId": "9a892bf4-a919-4f21-aa23-ac25bc218343",
+   "name": "ゆるゆる配信だよ",
+   "liveStart": "2024-02-08T11:20:06.31Z",
+   "playingTime": 1500,
+   "thumbnail": "live/thumbnails/c8693a85-f061-40b7-a798-9b36816f8769.webp",
+   "characters": [
+    1033,
+    1022
+   ],
+   "recording": null,
+   "liveType": 2,
+   "hasAfter": true,
+   "video": true
+  },
+  {
+   "archiveId": "055925bf-681a-4235-8115-c976f509ced9",
+   "name": "お弁当のご相談です",
+   "liveStart": "2024-02-10T11:50:02.347Z",
+   "playingTime": 1980,
+   "thumbnail": "live/thumbnails/4243453e-567a-49e9-bc39-31729cb6ba1a.webp",
+   "characters": [
+    1032,
+    1021
+   ],
+   "recording": null,
+   "liveType": 2,
+   "hasAfter": true,
+   "video": true
+  },
+  {
+   "archiveId": "a253cd7d-0e79-4a80-83fe-8bcfd582d27c",
+   "name": "花帆と慈のオールナイト蓮ノ空",
+   "liveStart": "2024-02-12T10:50:06.673Z",
+   "playingTime": 3360,
+   "thumbnail": "live/thumbnails/0d55eff3-330f-439f-abd8-5a68d55f7d17.webp",
+   "characters": [
+    1031,
+    1023
+   ],
+   "recording": null,
+   "liveType": 2,
+   "hasAfter": false,
+   "video": true
+  },
+  {
+   "archiveId": "1a0c0baf-e74c-4d40-a3d2-d0ad7104af54",
+   "name": "合体ジェスチャークイズ！",
+   "liveStart": "2024-02-15T11:20:10.368Z",
+   "playingTime": 1500,
+   "thumbnail": "live/thumbnails/363c2c4b-2bb6-49a0-b733-cc6e1d426a62.webp",
+   "characters": [
+    1033,
+    1022
+   ],
+   "recording": null,
+   "liveType": 2,
+   "hasAfter": true,
+   "video": true
+  },
+  {
+   "archiveId": "f9c988f2-75c4-4fc8-a8d6-4c4ac232113e",
+   "name": "練習をします",
+   "liveStart": "2024-02-17T11:20:04.106Z",
+   "playingTime": 1260,
+   "thumbnail": "live/thumbnails/9d21d854-cea6-4463-841b-3e14745101b5.webp",
+   "characters": [
+    1032
+   ],
+   "recording": null,
+   "liveType": 2,
+   "hasAfter": false,
+   "video": true
+  },
+  {
+   "archiveId": "25988fd0-613d-417e-a564-f6be4d0a6b51",
+   "name": "ひさびさ、ドルケストラ。",
+   "liveStart": "2024-02-19T11:20:01.027Z",
+   "playingTime": 1620,
+   "thumbnail": "live/thumbnails/70853069-cb16-4126-9cf1-92065c3a7843.webp",
+   "characters": [
+    1032,
+    1022
+   ],
+   "recording": null,
+   "liveType": 2,
+   "hasAfter": true,
+   "video": true
+  },
+  {
+   "archiveId": "16d445f0-0f62-465e-ae9d-7827a4df59b6",
+   "name": "大好きみらくらぱーく！",
+   "liveStart": "2024-02-24T11:49:59.685Z",
+   "playingTime": 1800,
+   "thumbnail": "live/thumbnails/1682eb7c-cef2-4ac4-a64b-7fe7347a0e52.webp",
+   "characters": [
+    1033,
+    1023
+   ],
+   "recording": null,
+   "liveType": 2,
+   "hasAfter": true,
+   "video": true
+  },
+  {
+   "archiveId": "2ae0d89c-8626-429d-980f-b26ff98375db",
+   "name": "2月度Fes×LIVE直前配信",
+   "liveStart": "2024-02-25T11:49:59.657Z",
+   "playingTime": 1470,
+   "thumbnail": "live/thumbnails/7bbaf758-11bd-4659-bccc-2e0d4a769b6a.webp",
+   "characters": [
+    1031,
+    1032,
+    1033,
+    1021,
+    1022,
+    1023
+   ],
+   "recording": null,
+   "liveType": 2,
+   "hasAfter": true,
+   "video": true
   },
   {
    "archiveId": "e75a05f8-0feb-4a47-a6b7-b76cc42f52a8",
@@ -287,6 +1921,7 @@
     1023
    ],
    "recording": "mrs",
+   "liveType": 1,
    "video": true,
    "stage": 25,
    "venue": "音楽堂ライブステージ(冬装飾Ver)",
@@ -295,6 +1930,143 @@
     "songs": 5,
     "members": 6
    }
+  },
+  {
+   "archiveId": "18bfe3ee-8e80-48b8-9d37-934815b9e861",
+   "name": "2月度Fes×LIVE振り返り配信",
+   "liveStart": "2024-03-02T11:20:06.709Z",
+   "playingTime": 1860,
+   "thumbnail": "live/thumbnails/1b6f0124-54a4-4987-98de-a1051bb29ade.webp",
+   "characters": [
+    1031,
+    1032,
+    1033,
+    1021,
+    1022,
+    1023
+   ],
+   "recording": "mrs",
+   "liveType": 2,
+   "hasAfter": true,
+   "video": true
+  },
+  {
+   "archiveId": "f4e9efec-c23d-4815-8b78-b98a2bc61977",
+   "name": "ただいまスリーズブーケ！",
+   "liveStart": "2024-03-04T11:20:00.598Z",
+   "playingTime": 1710,
+   "thumbnail": "live/thumbnails/737645b7-8a00-43b5-954e-aed44a04fa79.webp",
+   "characters": [
+    1031,
+    1021
+   ],
+   "recording": null,
+   "liveType": 2,
+   "hasAfter": true,
+   "video": true
+  },
+  {
+   "archiveId": "c7d3b42d-0f47-48f9-a1ce-4fa742326a80",
+   "name": "乙宗 梢と振り返るWith×MEETS",
+   "liveStart": "2024-03-06T11:20:10.091Z",
+   "playingTime": 1560,
+   "thumbnail": "live/thumbnails/a4f5946c-41f4-4954-95aa-44bb340639d4.webp",
+   "characters": [
+    1021
+   ],
+   "recording": null,
+   "liveType": 2,
+   "hasAfter": true,
+   "video": true
+  },
+  {
+   "archiveId": "ccaae1f9-0b98-48b8-b174-940e0cce0cc7",
+   "name": "藤島 慈と振り返るWith×MEETS",
+   "liveStart": "2024-03-13T11:20:03.522Z",
+   "playingTime": 1860,
+   "thumbnail": "live/thumbnails/5a54d93d-95d1-4eb1-9003-0a34f2341622.webp",
+   "characters": [
+    1023
+   ],
+   "recording": null,
+   "liveType": 2,
+   "hasAfter": true,
+   "video": true
+  },
+  {
+   "archiveId": "06f38b4f-1aa7-486e-8a4f-0ac3c5de8835",
+   "name": "夕霧綴理と振り返るWith×MEETS",
+   "liveStart": "2024-03-16T11:20:02.735Z",
+   "playingTime": 1650,
+   "thumbnail": "live/thumbnails/db8c25fe-b902-49e6-a1d7-24da53d26647.webp",
+   "characters": [
+    1022
+   ],
+   "recording": null,
+   "liveType": 2,
+   "hasAfter": true,
+   "video": true
+  },
+  {
+   "archiveId": "407c889f-8513-4c35-b248-d2f05e951357",
+   "name": "大沢瑠璃乃と振り返るWith×MEETS",
+   "liveStart": "2024-03-18T11:20:01.401Z",
+   "playingTime": 1800,
+   "thumbnail": "live/thumbnails/a7d66ad3-f914-4575-8d6c-a0a35150d352.webp",
+   "characters": [
+    1033
+   ],
+   "recording": null,
+   "liveType": 2,
+   "hasAfter": true,
+   "video": true
+  },
+  {
+   "archiveId": "c11be93d-8c73-421d-8f23-5113978ba0c5",
+   "name": "村野さやかと振り返るWith×MEETS",
+   "liveStart": "2024-03-21T11:20:16.584Z",
+   "playingTime": 2040,
+   "thumbnail": "live/thumbnails/d8828b04-de98-42ec-ae1f-e1cf96dc5bc6.webp",
+   "characters": [
+    1032
+   ],
+   "recording": null,
+   "liveType": 2,
+   "hasAfter": true,
+   "video": true
+  },
+  {
+   "archiveId": "5d2d21ea-c54a-46d1-969a-24a910cf0062",
+   "name": "日野下花帆と振り返るWith×MEETS",
+   "liveStart": "2024-03-23T11:20:05.092Z",
+   "playingTime": 2100,
+   "thumbnail": "live/thumbnails/b482dea8-9af1-4c4c-ac62-3b9150bf1c7a.webp",
+   "characters": [
+    1031
+   ],
+   "recording": null,
+   "liveType": 2,
+   "hasAfter": true,
+   "video": true
+  },
+  {
+   "archiveId": "1db9a523-9741-4630-b631-220e0e4cab86",
+   "name": "3月度Fes×LIVE直前配信",
+   "liveStart": "2024-03-25T11:20:00.964Z",
+   "playingTime": 1410,
+   "thumbnail": "live/thumbnails/d8d69e80-402c-4830-837a-fc69d6744ece.webp",
+   "characters": [
+    1031,
+    1032,
+    1033,
+    1021,
+    1022,
+    1023
+   ],
+   "recording": null,
+   "liveType": 2,
+   "hasAfter": true,
+   "video": true
   },
   {
    "archiveId": "575124a7-b8f4-4978-b70a-5f649cecaf78",
@@ -311,6 +2083,7 @@
     1023
    ],
    "recording": "mrs",
+   "liveType": 1,
    "video": true,
    "stage": 22,
    "venue": "音楽堂ライブステージ(プロジェクションマッピング)",
@@ -319,6 +2092,189 @@
     "songs": 4,
     "members": 6
    }
+  },
+  {
+   "archiveId": "05c3c6e8-f36c-4d41-bed1-529f8974fbdf",
+   "name": "3月度Fes×LIVE振り返り配信",
+   "liveStart": "2024-03-30T11:50:01.662Z",
+   "playingTime": 1860,
+   "thumbnail": "live/thumbnails/160f4e09-3464-4e82-9f55-25938e3f35c5.webp",
+   "characters": [
+    1031,
+    1032,
+    1033,
+    1021,
+    1022,
+    1023
+   ],
+   "recording": "mrs",
+   "liveType": 2,
+   "hasAfter": true,
+   "video": true
+  },
+  {
+   "archiveId": "ee0dbd08-eebb-4ab0-9a73-b95ebe605fa5",
+   "name": "ここ最近の様子をお伝えするぜ",
+   "liveStart": "2024-04-01T11:20:00.772Z",
+   "playingTime": 1800,
+   "thumbnail": "live/thumbnails/a63859a2-24f0-49db-b05f-b09ac547d38f.webp",
+   "characters": [
+    1031,
+    1032,
+    1033
+   ],
+   "recording": null,
+   "liveType": 2,
+   "hasAfter": true,
+   "video": true
+  },
+  {
+   "archiveId": "a3e88bda-7bcb-4a3b-b750-538da1e86241",
+   "name": "進級したよ！",
+   "liveStart": "2024-04-04T11:20:02.25Z",
+   "playingTime": 1800,
+   "thumbnail": "live/thumbnails/4438a1c5-c630-43f1-8780-283450cf15c7.webp",
+   "characters": [
+    1031,
+    1032,
+    1033,
+    1021,
+    1022,
+    1023
+   ],
+   "recording": null,
+   "liveType": 2,
+   "hasAfter": true,
+   "video": true
+  },
+  {
+   "archiveId": "428be4a7-77bc-4892-a5a8-59bc217685bf",
+   "name": "みらぱだって練習してるし！",
+   "liveStart": "2024-04-06T11:50:02.11Z",
+   "playingTime": 1500,
+   "thumbnail": "live/thumbnails/94ac4c67-9473-4566-b7e3-02bb001e45cd.webp",
+   "characters": [
+    1033,
+    1023
+   ],
+   "recording": null,
+   "liveType": 2,
+   "hasAfter": true,
+   "video": true
+  },
+  {
+   "archiveId": "cae40f1a-492e-4862-85c9-679e62e7e268",
+   "name": "入学1年記念雑談！",
+   "liveStart": "2024-04-08T11:20:00.49Z",
+   "playingTime": 1680,
+   "thumbnail": "live/thumbnails/84b41564-0a41-4200-9809-f59d54598489.webp",
+   "characters": [
+    1031,
+    1032
+   ],
+   "recording": null,
+   "liveType": 2,
+   "hasAfter": true,
+   "video": true
+  },
+  {
+   "archiveId": "6af451a5-16cf-459b-a7a0-01cecf2509bb",
+   "name": "蓮ノ空3年生の会",
+   "liveStart": "2024-04-11T11:20:01.987Z",
+   "playingTime": 1560,
+   "thumbnail": "live/thumbnails/e5028b18-f51a-45a4-8580-adc58eee7f2e.webp",
+   "characters": [
+    1021,
+    1022,
+    1023
+   ],
+   "recording": null,
+   "liveType": 2,
+   "hasAfter": true,
+   "video": true
+  },
+  {
+   "archiveId": "e3065f71-4363-496d-8a31-7fa477863084",
+   "name": "私たちの新しい仲間です",
+   "liveStart": "2024-04-13T11:53:01.252Z",
+   "playingTime": 1440,
+   "thumbnail": "live/thumbnails/e0944045-bc35-4526-911c-2af854043d0d.webp",
+   "characters": [
+    1041,
+    1042,
+    1043,
+    1031,
+    1032,
+    1033,
+    1021,
+    1022,
+    1023
+   ],
+   "recording": null,
+   "liveType": 2,
+   "hasAfter": false,
+   "video": true
+  },
+  {
+   "archiveId": "cf129444-1ed3-4267-aff8-840f15a50038",
+   "name": "蓮ノ空104期生の会！",
+   "liveStart": "2024-04-18T11:28:08.044Z",
+   "playingTime": 1980,
+   "thumbnail": "live/thumbnails/c57b9907-8daf-4d2a-9fad-ac5ecca8eaf5.webp",
+   "characters": [
+    1041,
+    1042,
+    1043
+   ],
+   "recording": null,
+   "liveType": 2,
+   "hasAfter": true,
+   "video": true
+  },
+  {
+   "archiveId": "e994a147-16ec-44c1-a6a3-b04e20cf36ce",
+   "name": "姫芽ちゃんにインタビューだ！",
+   "liveStart": "2024-04-24T11:20:12.067Z",
+   "playingTime": 1500,
+   "thumbnail": "live/thumbnails/d80c93d8-bf90-491e-af36-03c44601f3bb.webp",
+   "characters": [
+    1043,
+    1033
+   ],
+   "recording": null,
+   "liveType": 2,
+   "hasAfter": true,
+   "video": true
+  },
+  {
+   "archiveId": "71588581-3a6f-41cc-bf21-aa0dac011eab",
+   "name": "小鈴さんをインタビューします",
+   "liveStart": "2024-04-25T11:50:00.883Z",
+   "playingTime": 1680,
+   "thumbnail": "live/thumbnails/175c7811-83aa-42c7-b642-321976156638.webp",
+   "characters": [
+    1042,
+    1032
+   ],
+   "recording": null,
+   "liveType": 2,
+   "hasAfter": true,
+   "video": true
+  },
+  {
+   "archiveId": "e6137bb3-be74-493e-980d-3d67a67cdd25",
+   "name": "吟子ちゃんインタビュー！",
+   "liveStart": "2024-04-27T11:20:00.546Z",
+   "playingTime": 1680,
+   "thumbnail": "live/thumbnails/59271267-5526-40ab-a7b1-1374d623d06f.webp",
+   "characters": [
+    1041,
+    1031
+   ],
+   "recording": "mrs",
+   "liveType": 2,
+   "hasAfter": true,
+   "video": true
   },
   {
    "archiveId": "8e6f3c5f-7e80-4dbf-be86-1ac797423933",
@@ -338,6 +2294,7 @@
     1023
    ],
    "recording": "mrs",
+   "liveType": 1,
    "video": true,
    "stage": 4,
    "venue": "卯辰山公園ふれあい広場ステージ",
@@ -346,6 +2303,568 @@
     "songs": 6,
     "members": 9
    }
+  },
+  {
+   "archiveId": "01affe06-98e4-4c96-bb39-e70a5bada2bc",
+   "name": "104期生でFes×LIVEを振り返ろう",
+   "liveStart": "2024-05-02T11:20:03.809Z",
+   "playingTime": 2100,
+   "thumbnail": "live/thumbnails/e3ef59cd-473a-4d2e-a935-a543dc04792d.webp",
+   "characters": [
+    1041,
+    1042,
+    1043
+   ],
+   "recording": "mrs",
+   "liveType": 2,
+   "hasAfter": true,
+   "video": true
+  },
+  {
+   "archiveId": "2d6c7c1d-514a-40e1-9b1e-9eb7d0acf8ea",
+   "name": "魔法の布が存在するみたい・・・",
+   "liveStart": "2024-05-04T11:50:01.007Z",
+   "playingTime": 1380,
+   "thumbnail": "live/thumbnails/ba400de7-2cab-45dd-85f5-6ad3c79d4b71.webp",
+   "characters": [
+    1022
+   ],
+   "recording": null,
+   "liveType": 2,
+   "hasAfter": true,
+   "video": true
+  },
+  {
+   "archiveId": "ccf467f8-1fc2-410f-bf67-7526cb5a753a",
+   "name": "今日は全員敬語禁止ね〜！",
+   "liveStart": "2024-05-06T11:20:01.259Z",
+   "playingTime": 1740,
+   "thumbnail": "live/thumbnails/3353a726-8aa1-4136-b21d-1d144aa750b5.webp",
+   "characters": [
+    1031,
+    1032,
+    1033
+   ],
+   "recording": null,
+   "liveType": 2,
+   "hasAfter": true,
+   "video": true
+  },
+  {
+   "archiveId": "5a4ae7cd-8e38-4d04-8591-83079c58fdda",
+   "name": "めぐちゃん必殺ASMRのコーナー！",
+   "liveStart": "2024-05-09T11:20:02.325Z",
+   "playingTime": 960,
+   "thumbnail": "live/thumbnails/4200d00c-c87b-4250-9dc7-898b6571b7e9.webp",
+   "characters": [
+    1023
+   ],
+   "recording": null,
+   "liveType": 2,
+   "hasAfter": false,
+   "video": true
+  },
+  {
+   "archiveId": "bfa5457d-07d8-476e-a150-2dabb2cceb6c",
+   "name": "なかよくなろ〜",
+   "liveStart": "2024-05-11T11:20:01.851Z",
+   "playingTime": 1680,
+   "thumbnail": "live/thumbnails/819854b8-817e-433a-b28d-6327974c79b3.webp",
+   "characters": [
+    1041,
+    1042,
+    1043
+   ],
+   "recording": null,
+   "liveType": 2,
+   "hasAfter": true,
+   "video": true
+  },
+  {
+   "archiveId": "8968fd2b-71f5-4e42-bb0d-8b2f69e9ae32",
+   "name": "朗読を二人でします",
+   "liveStart": "2024-05-13T11:20:06.502Z",
+   "playingTime": 1800,
+   "thumbnail": "live/thumbnails/1f16d928-bf79-452b-9a68-7b4a4f5ad6aa.webp",
+   "characters": [
+    1032,
+    1021
+   ],
+   "recording": null,
+   "liveType": 2,
+   "hasAfter": true,
+   "video": true
+  },
+  {
+   "archiveId": "5c039140-6110-4b8c-9824-df4323165add",
+   "name": "日野下花帆生誕祭 ~17歳編~",
+   "liveStart": "2024-05-22T11:20:00.718Z",
+   "playingTime": 1800,
+   "thumbnail": "live/thumbnails/9e603a84-e02d-4eee-838d-fe5afe6999fc.webp",
+   "characters": [
+    1041,
+    1031,
+    1021
+   ],
+   "recording": null,
+   "liveType": 2,
+   "hasAfter": true,
+   "video": true
+  },
+  {
+   "archiveId": "b224305e-b3a3-4e83-bf6b-355491960dc1",
+   "name": "小鈴さんも交えてお話ししましょう",
+   "liveStart": "2024-05-25T11:20:04.75Z",
+   "playingTime": 1680,
+   "thumbnail": "live/thumbnails/ba97babb-5823-4f2a-b55e-74305b5718ef.webp",
+   "characters": [
+    1042,
+    1032,
+    1022
+   ],
+   "recording": null,
+   "liveType": 2,
+   "hasAfter": true,
+   "video": true
+  },
+  {
+   "archiveId": "655f1f05-42b9-4fc1-b5ba-bbee1682cadb",
+   "name": "みらくらぱーく！(3人のすがた)",
+   "liveStart": "2024-05-27T11:20:00.893Z",
+   "playingTime": 1500,
+   "thumbnail": "live/thumbnails/51ff9471-fd22-4469-b4cb-90546861735c.webp",
+   "characters": [
+    1043,
+    1033,
+    1023
+   ],
+   "recording": null,
+   "liveType": 2,
+   "hasAfter": true,
+   "video": true
+  },
+  {
+   "archiveId": "f8d8cd22-a3f4-4ac4-8901-7bf3f20673e1",
+   "name": "修学旅行の思い出トーク！",
+   "liveStart": "2024-05-30T11:20:01.696Z",
+   "playingTime": 1440,
+   "thumbnail": "live/thumbnails/e1e61300-60f8-42bd-9fe4-30f2ed8437c1.webp",
+   "characters": [
+    1021,
+    1022,
+    1023
+   ],
+   "recording": null,
+   "liveType": 2,
+   "hasAfter": true,
+   "video": true
+  },
+  {
+   "archiveId": "ceda341f-4dbe-4c3c-af59-375590eaa866",
+   "name": "百生吟子 個人配信",
+   "liveStart": "2024-06-01T11:20:00.981Z",
+   "playingTime": 1500,
+   "thumbnail": "live/thumbnails/0a5f6589-69bc-4b33-8b8a-e98f6d8a7828.webp",
+   "characters": [
+    1041
+   ],
+   "recording": null,
+   "liveType": 2,
+   "hasAfter": true,
+   "video": true
+  },
+  {
+   "archiveId": "8eb2d91f-750b-480c-a92f-ec62456e2a18",
+   "name": "徒町の個人配信です！",
+   "liveStart": "2024-06-03T11:20:04.614Z",
+   "playingTime": 1620,
+   "thumbnail": "live/thumbnails/6b5238d1-005f-48ca-bb84-24f4e877928f.webp",
+   "characters": [
+    1042
+   ],
+   "recording": null,
+   "liveType": 2,
+   "hasAfter": true,
+   "video": true
+  },
+  {
+   "archiveId": "a0d36b21-2c59-4050-845c-7bcdb7a0b158",
+   "name": "安養寺姫芽の個人配信〜",
+   "liveStart": "2024-06-06T11:20:03.358Z",
+   "playingTime": 1740,
+   "thumbnail": "live/thumbnails/7aa80c35-8d8e-4aad-8505-ccf65e5e6d2d.webp",
+   "characters": [
+    1043
+   ],
+   "recording": null,
+   "liveType": 2,
+   "hasAfter": true,
+   "video": true
+  },
+  {
+   "archiveId": "5c62a188-1d0f-4239-8a62-c80dbfdce77d",
+   "name": "村野さやかのラジオ 第8回",
+   "liveStart": "2024-06-08T11:50:01.933Z",
+   "playingTime": 2040,
+   "thumbnail": "live/thumbnails/bfc75eca-716b-4ea2-93f5-2f6e9adebf2f.webp",
+   "characters": [
+    1032
+   ],
+   "recording": null,
+   "liveType": 2,
+   "hasAfter": true,
+   "video": true
+  },
+  {
+   "archiveId": "67b5d0b4-b1b9-4879-93ab-269fa93e3f8b",
+   "name": "もしもみんながﾌｧﾝﾀｼﾞｰの世界にいたら…その2！",
+   "liveStart": "2024-06-10T11:20:00.579Z",
+   "playingTime": 2040,
+   "thumbnail": "live/thumbnails/ba644732-736c-4960-8a3e-969cc0e9bdf7.webp",
+   "characters": [
+    1031
+   ],
+   "recording": null,
+   "liveType": 2,
+   "hasAfter": true,
+   "video": true
+  },
+  {
+   "archiveId": "874bdda5-342b-49bc-b17a-451d93d1ae15",
+   "name": "こずとボクのASMR",
+   "liveStart": "2024-06-13T11:20:03.482Z",
+   "playingTime": 1320,
+   "thumbnail": "live/thumbnails/c2d65587-95a1-4cf9-9e14-f7beaf385f18.webp",
+   "characters": [
+    1021,
+    1022
+   ],
+   "recording": null,
+   "liveType": 2,
+   "hasAfter": true,
+   "video": true
+  },
+  {
+   "archiveId": "eb688c74-b135-4b2e-88ca-80afbb4d8a64",
+   "name": "乙宗 梢生誕祭 ~18歳編~",
+   "liveStart": "2024-06-15T11:50:01.699Z",
+   "playingTime": 2100,
+   "thumbnail": "live/thumbnails/632ca877-2993-429e-9a12-20b6bfc59974.webp",
+   "characters": [
+    1041,
+    1031,
+    1021
+   ],
+   "recording": null,
+   "liveType": 2,
+   "hasAfter": true,
+   "video": true
+  },
+  {
+   "archiveId": "b6679dba-ef9e-43b6-a276-2ec28a4d2a5c",
+   "name": "ルリのろうどく配信！",
+   "liveStart": "2024-06-17T11:20:02.206Z",
+   "playingTime": 1560,
+   "thumbnail": "live/thumbnails/282f42d9-d87d-4b1c-8920-9db4b61efa3e.webp",
+   "characters": [
+    1033
+   ],
+   "recording": null,
+   "liveType": 2,
+   "hasAfter": true,
+   "video": true
+  },
+  {
+   "archiveId": "70bd1984-351d-4e74-ac13-bdb386f796b2",
+   "name": "勝負だよ、さやかちゃん！",
+   "liveStart": "2024-06-20T11:50:01.601Z",
+   "playingTime": 1740,
+   "thumbnail": "live/thumbnails/8869e4ff-09ce-40f7-847e-308cb45f4852.webp",
+   "characters": [
+    1031,
+    1032
+   ],
+   "recording": null,
+   "liveType": 2,
+   "hasAfter": true,
+   "video": true,
+   "stage": 3,
+   "venue": "部室"
+  },
+  {
+   "archiveId": "e478851c-bcad-4ca7-b43b-aba40f488136",
+   "name": "小鈴ちゃんをさらってきたよー！",
+   "liveStart": "2024-06-22T11:20:02.354Z",
+   "playingTime": 1560,
+   "thumbnail": "live/thumbnails/02a6c128-f195-4e7f-8eb7-0e1cdd7d3353.webp",
+   "characters": [
+    1042,
+    1023
+   ],
+   "recording": null,
+   "liveType": 2,
+   "hasAfter": true,
+   "video": true,
+   "stage": 3,
+   "venue": "部室"
+  },
+  {
+   "archiveId": "bd2f929e-47a6-409e-bb06-9d84979f777b",
+   "name": "綴理先輩にお伺いします",
+   "liveStart": "2024-06-24T11:20:00.964Z",
+   "playingTime": 1590,
+   "thumbnail": "live/thumbnails/718033ab-a4af-4f51-8efa-5d828d2c1d09.webp",
+   "characters": [
+    1041,
+    1022
+   ],
+   "recording": null,
+   "liveType": 2,
+   "hasAfter": true,
+   "video": true,
+   "stage": 3,
+   "venue": "部室"
+  },
+  {
+   "archiveId": "45ea9113-0d0e-46d1-b6a8-20d34e1bd814",
+   "name": "みらくらラジオ、With×MEETSヴァージョン！",
+   "liveStart": "2024-06-27T11:20:02.567Z",
+   "playingTime": 1620,
+   "thumbnail": "live/thumbnails/e42a079b-5cba-42aa-860c-ce362570b797.webp",
+   "characters": [
+    1043,
+    1033,
+    1023
+   ],
+   "recording": null,
+   "liveType": 2,
+   "hasAfter": true,
+   "video": true,
+   "stage": 3,
+   "venue": "部室"
+  },
+  {
+   "archiveId": "f881e4ab-8f7d-4e69-9f8a-f002147d9f2d",
+   "name": "ENTERTAINMENT",
+   "liveStart": "2024-06-29T11:20:02.811Z",
+   "playingTime": 1140,
+   "thumbnail": "live/thumbnails/249cf726-c154-49ec-8de8-d1d15a9c34b0.webp",
+   "characters": [
+    1042,
+    1032,
+    1022
+   ],
+   "recording": null,
+   "liveType": 2,
+   "hasAfter": true,
+   "video": true,
+   "stage": 3,
+   "venue": "部室"
+  },
+  {
+   "archiveId": "577ec7fa-ca51-4fe9-8ebd-0a0c351f6e2a",
+   "name": "撫子祭お疲れ様でした！",
+   "liveStart": "2024-07-01T11:20:03.817Z",
+   "playingTime": 2100,
+   "thumbnail": "live/thumbnails/3b7067e5-10c2-4eb0-9e94-1576e51569b1.webp",
+   "characters": [
+    1031,
+    1032,
+    1033
+   ],
+   "recording": null,
+   "liveType": 2,
+   "hasAfter": true,
+   "video": true,
+   "stage": 3,
+   "venue": "部室"
+  },
+  {
+   "archiveId": "f9ee5f18-b0ab-484c-ac5d-f19608393520",
+   "name": "めぐとつづです",
+   "liveStart": "2024-07-04T11:20:27.078Z",
+   "playingTime": 1560,
+   "thumbnail": "live/thumbnails/2e91d2d4-ba66-4227-b390-4f9b915841f5.webp",
+   "characters": [
+    1022,
+    1023
+   ],
+   "recording": null,
+   "liveType": 2,
+   "hasAfter": true,
+   "video": true,
+   "stage": 12,
+   "venue": "慈自室"
+  },
+  {
+   "archiveId": "c862498d-cb2b-4ce5-8551-7b250c9dbd72",
+   "name": "七夕、何をお願いする？",
+   "liveStart": "2024-07-06T11:50:01.834Z",
+   "playingTime": 1800,
+   "thumbnail": "live/thumbnails/29eb40a3-79df-4fda-b13a-d0fe6ba0d4ba.webp",
+   "characters": [
+    1031
+   ],
+   "recording": null,
+   "liveType": 2,
+   "hasAfter": true,
+   "video": true,
+   "stage": 6,
+   "venue": "花帆自室"
+  },
+  {
+   "archiveId": "134c58f4-b116-4c3f-a97e-6cd574ca3f4b",
+   "name": "みんなでセリフ読み。",
+   "liveStart": "2024-07-08T11:20:00.983Z",
+   "playingTime": 1680,
+   "thumbnail": "live/thumbnails/445f07af-bc43-4ce8-8620-dd9519ad1c4e.webp",
+   "characters": [
+    1042,
+    1032,
+    1022
+   ],
+   "recording": null,
+   "liveType": 2,
+   "hasAfter": true,
+   "video": true,
+   "stage": 3,
+   "venue": "部室"
+  },
+  {
+   "archiveId": "d152a8f2-193d-4a06-b4c8-186977b57242",
+   "name": "めぐちゃんのお悩み相談室♡",
+   "liveStart": "2024-07-11T11:20:05.503Z",
+   "playingTime": 1620,
+   "thumbnail": "live/thumbnails/34f00709-91c6-4a91-9fdf-a60a5f530da5.webp",
+   "characters": [
+    1023
+   ],
+   "recording": null,
+   "liveType": 2,
+   "hasAfter": true,
+   "video": true,
+   "stage": 12,
+   "venue": "慈自室"
+  },
+  {
+   "archiveId": "ec1be41d-7cee-4ae1-8ce5-27f1a848a202",
+   "name": "大沢瑠璃乃 1周年〜！",
+   "liveStart": "2024-07-13T11:50:01.987Z",
+   "playingTime": 1740,
+   "thumbnail": "live/thumbnails/aa68f770-a263-4e43-8ffc-3e012db3eda7.webp",
+   "characters": [
+    1033
+   ],
+   "recording": null,
+   "liveType": 2,
+   "hasAfter": true,
+   "video": true,
+   "stage": 15,
+   "venue": "瑠璃乃自室"
+  },
+  {
+   "archiveId": "783100b9-20f3-436f-8d59-c4874d33323e",
+   "name": "たまには雑談など。2",
+   "liveStart": "2024-07-18T11:20:03.97Z",
+   "playingTime": 1920,
+   "thumbnail": "live/thumbnails/4eb42c7d-9626-41eb-8c72-71c1b75b38a2.webp",
+   "characters": [
+    1021
+   ],
+   "recording": null,
+   "liveType": 2,
+   "hasAfter": true,
+   "video": true,
+   "stage": 11,
+   "venue": "梢自室"
+  },
+  {
+   "archiveId": "4c64eb3e-2779-4779-b2ec-12717ed8cbf8",
+   "name": "村野さやかのラジオ 第9回",
+   "liveStart": "2024-07-20T11:50:02.006Z",
+   "playingTime": 2220,
+   "thumbnail": "live/thumbnails/9f09d293-74c9-4ed8-b468-3a28b76482cf.webp",
+   "characters": [
+    1041,
+    1032
+   ],
+   "recording": null,
+   "liveType": 2,
+   "hasAfter": true,
+   "video": true,
+   "stage": 9,
+   "venue": "さやか自室"
+  },
+  {
+   "archiveId": "94b7aa3f-09ee-49f2-8ed6-724d87a7ecbc",
+   "name": "練習配信にチャレンジします！",
+   "liveStart": "2024-07-22T11:50:03.528Z",
+   "playingTime": 1620,
+   "thumbnail": "live/thumbnails/9d64acf8-959a-4d5c-82f0-4c8498009a8f.webp",
+   "characters": [
+    1042,
+    1043
+   ],
+   "recording": null,
+   "liveType": 2,
+   "hasAfter": true,
+   "video": true,
+   "stage": 7,
+   "venue": "レッスンルーム"
+  },
+  {
+   "archiveId": "bccf8994-7e74-451e-8e3c-d02415c442f3",
+   "name": "蓮ノ空女学院の真実！？",
+   "liveStart": "2024-07-25T11:20:02.798Z",
+   "playingTime": 1500,
+   "thumbnail": "live/thumbnails/a6647701-e58d-4f45-84d4-add04008eeeb.webp",
+   "characters": [
+    1021,
+    1022,
+    1023
+   ],
+   "recording": null,
+   "liveType": 2,
+   "hasAfter": true,
+   "video": true,
+   "stage": 10,
+   "venue": "綴理自室"
+  },
+  {
+   "archiveId": "d99753cf-40f7-4f21-bcb5-ee5508314ac0",
+   "name": "夏休みの予定を立てよう",
+   "liveStart": "2024-07-27T11:20:02.12Z",
+   "playingTime": 1500,
+   "thumbnail": "live/thumbnails/7d79c7fc-ed3f-4ea7-8541-e6312b174f21.webp",
+   "characters": [
+    1041,
+    1042,
+    1043
+   ],
+   "recording": null,
+   "liveType": 2,
+   "hasAfter": true,
+   "video": true,
+   "stage": 28,
+   "venue": "姫芽自室"
+  },
+  {
+   "archiveId": "db23e7a1-3d38-4097-b2bb-e7d317023257",
+   "name": "TWINKLE STAR FESTIVAL!! 直前配信",
+   "liveStart": "2024-07-29T11:20:04.616Z",
+   "playingTime": 1860,
+   "thumbnail": "live/thumbnails/6a9e28b2-8d67-49ae-8d17-e3a1815777c5.webp",
+   "characters": [
+    1041,
+    1031,
+    1021
+   ],
+   "recording": null,
+   "liveType": 2,
+   "hasAfter": true,
+   "video": true,
+   "stage": 3,
+   "venue": "部室"
   },
   {
    "archiveId": "b333dc32-76bf-41cc-bc6c-11b39a5eac6f",
@@ -365,6 +2884,7 @@
     1023
    ],
    "recording": "mrs",
+   "liveType": 1,
    "video": true,
    "stage": 2,
    "venue": "金沢駅東広場(鼓門)",
@@ -373,6 +2893,562 @@
     "songs": 8,
     "members": 9
    }
+  },
+  {
+   "archiveId": "57ca1710-5fec-4a4a-b5ff-665eaa78b81f",
+   "name": "TWINKLE STAR FESTIVAL!! 振り返り配信",
+   "liveStart": "2024-08-03T11:50:01.534Z",
+   "playingTime": 1800,
+   "thumbnail": "live/thumbnails/5b19b89a-7fc5-4bb3-aaf1-117af35ae807.webp",
+   "characters": [
+    1031,
+    1032,
+    1033
+   ],
+   "recording": null,
+   "liveType": 2,
+   "hasAfter": true,
+   "video": true,
+   "stage": 3,
+   "venue": "部室"
+  },
+  {
+   "archiveId": "ee892a10-df40-4e6a-9ad2-63e86c9c7d62",
+   "name": "めぐ党さんへの挑戦状！",
+   "liveStart": "2024-08-05T11:20:00.208Z",
+   "playingTime": 1560,
+   "thumbnail": "live/thumbnails/60a1bf4c-f2c6-4722-8fba-7f575ea39ea4.webp",
+   "characters": [
+    1023
+   ],
+   "recording": null,
+   "liveType": 2,
+   "hasAfter": true,
+   "video": true,
+   "stage": 12,
+   "venue": "慈自室"
+  },
+  {
+   "archiveId": "c1c75954-58a2-472e-95b7-2e6ab0daa221",
+   "name": "蓮ノ空の伝統について。",
+   "liveStart": "2024-08-08T11:20:01.628Z",
+   "playingTime": 1500,
+   "thumbnail": "live/thumbnails/ccea5ffa-c611-4f44-8a0b-45e19f5b057a.webp",
+   "characters": [
+    1041,
+    1021
+   ],
+   "recording": null,
+   "liveType": 2,
+   "hasAfter": true,
+   "video": true,
+   "stage": 27,
+   "venue": "吟子自室"
+  },
+  {
+   "archiveId": "2930768e-6372-4f67-af66-30c95f20115f",
+   "name": "恐怖！蓮ノ空怪談！",
+   "liveStart": "2024-08-10T11:20:01.697Z",
+   "playingTime": 2646,
+   "thumbnail": "live/thumbnails/3a9ef990-d73a-4d48-ae99-e98d040dbf34.webp",
+   "characters": [
+    1042,
+    1031,
+    1033
+   ],
+   "recording": null,
+   "liveType": 2,
+   "hasAfter": true,
+   "video": false,
+   "stage": 3,
+   "venue": "部室"
+  },
+  {
+   "archiveId": "90070efe-fe75-47fc-9d5e-38d3bee35706",
+   "name": "アニメ談義しよっ☆",
+   "liveStart": "2024-08-12T05:20:03.254Z",
+   "playingTime": 1680,
+   "thumbnail": "live/thumbnails/32b916e1-4198-493e-b609-c550732e6565.webp",
+   "characters": [
+    1043,
+    1033,
+    1023
+   ],
+   "recording": null,
+   "liveType": 2,
+   "hasAfter": false,
+   "video": true,
+   "stage": 12,
+   "venue": "慈自室"
+  },
+  {
+   "archiveId": "da702f8f-30b2-4e10-9d23-8ddcfa4abebf",
+   "name": "あのラジオが帰ってきた！？",
+   "liveStart": "2024-08-15T11:20:00.961Z",
+   "playingTime": 1680,
+   "thumbnail": "live/thumbnails/63576889-4e06-4820-ad13-f5b78950f67f.webp",
+   "characters": [
+    1041,
+    1042,
+    1043,
+    1031,
+    1032,
+    1033,
+    1021,
+    1022,
+    1023
+   ],
+   "recording": null,
+   "liveType": 2,
+   "hasAfter": true,
+   "video": true,
+   "stage": 3,
+   "venue": "部室"
+  },
+  {
+   "archiveId": "04283b70-67f3-4879-a233-683a730a1a8e",
+   "name": "映画談義しようよ！",
+   "liveStart": "2024-08-17T11:20:02.038Z",
+   "playingTime": 1860,
+   "thumbnail": "live/thumbnails/798a9eb4-e28b-465b-b86f-38b8a79f5663.webp",
+   "characters": [
+    1041,
+    1031
+   ],
+   "recording": null,
+   "liveType": 2,
+   "hasAfter": true,
+   "video": true,
+   "stage": 6,
+   "venue": "花帆自室"
+  },
+  {
+   "archiveId": "0a7293a4-4e5f-4a95-a1b3-50726d1acc8e",
+   "name": "出動！るりちゃんを調査隊！",
+   "liveStart": "2024-08-19T11:20:01.072Z",
+   "playingTime": 1740,
+   "thumbnail": "live/thumbnails/c329de04-0cc2-4498-b7a9-9641e8e3042e.webp",
+   "characters": [
+    1043,
+    1023
+   ],
+   "recording": null,
+   "liveType": 2,
+   "hasAfter": true,
+   "video": true,
+   "stage": 12,
+   "venue": "慈自室"
+  },
+  {
+   "archiveId": "cd7cc8e5-1fa7-4a14-ad7f-120d4a4a3992",
+   "name": "村野さやかさん、いつもありがとう。",
+   "liveStart": "2024-08-22T11:20:01.75Z",
+   "playingTime": 1800,
+   "thumbnail": "live/thumbnails/b7510d75-60ba-4071-aee6-bed7a29c7571.webp",
+   "characters": [
+    1042,
+    1022
+   ],
+   "recording": null,
+   "liveType": 2,
+   "hasAfter": true,
+   "video": true,
+   "stage": 10,
+   "venue": "綴理自室"
+  },
+  {
+   "archiveId": "ea58b1e9-20ef-461e-9c40-753861f7e577",
+   "name": "映画撮影、こんな感じでした！",
+   "liveStart": "2024-08-26T11:20:01.109Z",
+   "playingTime": 1680,
+   "thumbnail": "live/thumbnails/6d4fad53-a2ad-43ed-b767-e841d824769a.webp",
+   "characters": [
+    1041,
+    1042,
+    1032,
+    1022
+   ],
+   "recording": null,
+   "liveType": 2,
+   "hasAfter": true,
+   "video": true,
+   "stage": 7,
+   "venue": "レッスンルーム"
+  },
+  {
+   "archiveId": "9afc3397-ec83-4268-b865-583c28fadddd",
+   "name": "大沢瑠璃乃生誕祭 ~17歳編~",
+   "liveStart": "2024-09-02T11:20:04.578Z",
+   "playingTime": 1800,
+   "thumbnail": "live/thumbnails/38e82ff5-c07a-48a2-9079-8425bb3f2f72.webp",
+   "characters": [
+    1043,
+    1033,
+    1023
+   ],
+   "recording": null,
+   "liveType": 2,
+   "hasAfter": true,
+   "video": true,
+   "stage": 3,
+   "venue": "部室"
+  },
+  {
+   "archiveId": "0ad748b1-697e-4ef9-89d0-4c8b5f9c937f",
+   "name": "吟子と姫芽の雑談回だよ～",
+   "liveStart": "2024-09-05T11:20:05.564Z",
+   "playingTime": 1800,
+   "thumbnail": "live/thumbnails/b8821d0a-3d85-4e21-9b66-adea5c1917db.webp",
+   "characters": [
+    1041,
+    1043
+   ],
+   "recording": null,
+   "liveType": 2,
+   "hasAfter": true,
+   "video": true,
+   "stage": 28,
+   "venue": "姫芽自室"
+  },
+  {
+   "archiveId": "477442ca-9ac7-4337-8ce4-bddbbe4a834a",
+   "name": "続。ジェスチャークイズ",
+   "liveStart": "2024-09-07T11:20:05.818Z",
+   "playingTime": 1500,
+   "thumbnail": "live/thumbnails/77f34192-2882-4704-8b72-2b6078ff00ac.webp",
+   "characters": [
+    1022
+   ],
+   "recording": null,
+   "liveType": 2,
+   "hasAfter": true,
+   "video": true,
+   "stage": 3,
+   "venue": "部室"
+  },
+  {
+   "archiveId": "84964124-d05c-476e-9719-33df3d6231da",
+   "name": "星のお話。",
+   "liveStart": "2024-09-09T11:20:03.315Z",
+   "playingTime": 1650,
+   "thumbnail": "live/thumbnails/21394369-635d-44af-bf77-780b3dbd7d2a.webp",
+   "characters": [
+    1021
+   ],
+   "recording": null,
+   "liveType": 2,
+   "hasAfter": true,
+   "video": true,
+   "stage": 11,
+   "venue": "梢自室"
+  },
+  {
+   "archiveId": "0b137eb1-122c-4b60-987c-82e8d81b7cc9",
+   "name": "三人で！だらだら配信！",
+   "liveStart": "2024-09-14T11:50:03.029Z",
+   "playingTime": 1740,
+   "thumbnail": "live/thumbnails/622dc8c2-4112-4c15-a18e-169e6853e979.webp",
+   "characters": [
+    1043,
+    1031,
+    1022
+   ],
+   "recording": null,
+   "liveType": 2,
+   "hasAfter": true,
+   "video": true,
+   "stage": 6,
+   "venue": "花帆自室"
+  },
+  {
+   "archiveId": "08c4b329-0b15-4cf8-9532-cecf90cd1844",
+   "name": "家族へ感謝を・・・！",
+   "liveStart": "2024-09-16T11:50:00.812Z",
+   "playingTime": 1680,
+   "thumbnail": "live/thumbnails/58697bee-a42f-4dc5-9e97-8324181c5f3d.webp",
+   "characters": [
+    1041,
+    1042
+   ],
+   "recording": null,
+   "liveType": 2,
+   "hasAfter": true,
+   "video": true,
+   "stage": 27,
+   "venue": "吟子自室"
+  },
+  {
+   "archiveId": "bf440aed-901c-4ae5-8544-ce6d383a5e8f",
+   "name": "もう一度、梢先輩に「気品」を学ぼう！",
+   "liveStart": "2024-09-19T11:20:04.251Z",
+   "playingTime": 1740,
+   "thumbnail": "live/thumbnails/6eed6efe-7d0a-46f3-87fc-8e3cc5d03922.webp",
+   "characters": [
+    1042,
+    1033,
+    1021
+   ],
+   "recording": null,
+   "liveType": 2,
+   "hasAfter": true,
+   "video": true,
+   "stage": 7,
+   "venue": "レッスンルーム"
+  },
+  {
+   "archiveId": "ae9d498c-00c1-4744-bc11-a2ce77c7bc1d",
+   "name": "村野さやかのラジオ 第10回",
+   "liveStart": "2024-09-21T11:20:02.431Z",
+   "playingTime": 2100,
+   "thumbnail": "live/thumbnails/7d7805a2-7527-4e70-8485-515406b62784.webp",
+   "characters": [
+    1042,
+    1032
+   ],
+   "recording": null,
+   "liveType": 2,
+   "hasAfter": true,
+   "video": true,
+   "stage": 9,
+   "venue": "さやか自室"
+  },
+  {
+   "archiveId": "f8e2cee8-47e3-4263-8064-c633adfe617e",
+   "name": "安養寺姫芽生誕祭 ~16歳編~",
+   "liveStart": "2024-09-23T11:20:00.579Z",
+   "playingTime": 1740,
+   "thumbnail": "live/thumbnails/30bd2573-c616-4415-87b9-78b3378ff70a.webp",
+   "characters": [
+    1043,
+    1033,
+    1023
+   ],
+   "recording": null,
+   "liveType": 2,
+   "hasAfter": true,
+   "video": true,
+   "stage": 3,
+   "venue": "部室"
+  },
+  {
+   "archiveId": "ae0b0fd8-b790-4ba3-a0f2-35840456157b",
+   "name": "カラオケしちゃお♪",
+   "liveStart": "2024-09-26T11:20:03.378Z",
+   "playingTime": 1500,
+   "thumbnail": "live/thumbnails/7a219941-7fd3-46d4-a07d-cbf92021ef50.webp",
+   "characters": [
+    1031,
+    1032
+   ],
+   "recording": null,
+   "liveType": 2,
+   "hasAfter": true,
+   "video": true,
+   "stage": 7,
+   "venue": "レッスンルーム"
+  },
+  {
+   "archiveId": "c2f51c9a-2efd-4977-81cb-504ff5bbaff2",
+   "name": "眼鏡の日がやってきた！",
+   "liveStart": "2024-09-30T11:20:01.38Z",
+   "playingTime": 1500,
+   "thumbnail": "live/thumbnails/92c524fe-413e-4b36-be39-90f25e5f99aa.webp",
+   "characters": [
+    1021,
+    1022,
+    1023
+   ],
+   "recording": null,
+   "liveType": 2,
+   "hasAfter": true,
+   "video": true,
+   "stage": 3,
+   "venue": "部室"
+  },
+  {
+   "archiveId": "5199a31b-889a-4758-a687-b7fc1375639e",
+   "name": "1年生ズからのお知らせ！",
+   "liveStart": "2024-10-03T11:20:00.505Z",
+   "playingTime": 1680,
+   "thumbnail": "live/thumbnails/c738f8f8-cfc9-41fa-a94f-85eb80a7bfb1.webp",
+   "characters": [
+    1041,
+    1042,
+    1043
+   ],
+   "recording": null,
+   "liveType": 2,
+   "hasAfter": true,
+   "video": true,
+   "stage": 3,
+   "venue": "部室"
+  },
+  {
+   "archiveId": "49393488-1b42-40fe-b0a0-e7e2abaefa4f",
+   "name": "吟子ちゃんを借りちゃうよ☆",
+   "liveStart": "2024-10-05T11:19:59.867Z",
+   "playingTime": 1800,
+   "thumbnail": "live/thumbnails/d77b44d2-764b-40d2-b589-28aeec089ec4.webp",
+   "characters": [
+    1041,
+    1023
+   ],
+   "recording": null,
+   "liveType": 2,
+   "hasAfter": true,
+   "video": true,
+   "stage": 3,
+   "venue": "部室"
+  },
+  {
+   "archiveId": "3d57c108-b4cc-4cd2-9663-2a553a4612c7",
+   "name": "みんなに決めてもらっちゃおう！",
+   "liveStart": "2024-10-07T11:20:01.165Z",
+   "playingTime": 1860,
+   "thumbnail": "live/thumbnails/c3ec9353-bfa8-45ff-8e69-a22d789fdfde.webp",
+   "characters": [
+    1031,
+    1021
+   ],
+   "recording": null,
+   "liveType": 2,
+   "hasAfter": true,
+   "video": true,
+   "stage": 11,
+   "venue": "梢自室"
+  },
+  {
+   "archiveId": "d2820026-bf3b-4d24-b132-067046f4ddef",
+   "name": "突然ですがクイズです",
+   "liveStart": "2024-10-10T11:20:00.773Z",
+   "playingTime": 1740,
+   "thumbnail": "live/thumbnails/e1fe1250-d2f4-4619-88c7-9406987d0412.webp",
+   "characters": [
+    1032,
+    1022
+   ],
+   "recording": null,
+   "liveType": 2,
+   "hasAfter": true,
+   "video": true,
+   "stage": 3,
+   "venue": "部室"
+  },
+  {
+   "archiveId": "7f8ffa67-a9c9-464d-8f20-96df9698a641",
+   "name": "藤島慈プロデュース配信です",
+   "liveStart": "2024-10-12T11:20:00.685Z",
+   "playingTime": 1740,
+   "thumbnail": "live/thumbnails/15c426c8-82c9-4529-a377-c2e0d15c2c88.webp",
+   "characters": [
+    1021
+   ],
+   "recording": null,
+   "liveType": 2,
+   "hasAfter": true,
+   "video": true,
+   "stage": 11,
+   "venue": "梢自室"
+  },
+  {
+   "archiveId": "0bac8005-194e-4bdc-b72b-528a02a5b3e3",
+   "name": "みなさんとお話ししたいです！",
+   "liveStart": "2024-10-14T11:20:00.684Z",
+   "playingTime": 1500,
+   "thumbnail": "live/thumbnails/8a9bf664-9c38-4497-abb6-f3fed608ff0e.webp",
+   "characters": [
+    1042
+   ],
+   "recording": null,
+   "liveType": 2,
+   "hasAfter": true,
+   "video": true,
+   "stage": 29,
+   "venue": "小鈴自室"
+  },
+  {
+   "archiveId": "3a7a97ec-5304-4e91-a686-8d966bea5fa7",
+   "name": "難読漢字テスト！",
+   "liveStart": "2024-10-17T11:20:00.792Z",
+   "playingTime": 2694,
+   "thumbnail": "live/thumbnails/0f78f338-9ea1-41d8-8e22-1e570cea6ab4.webp",
+   "characters": [
+    1031
+   ],
+   "recording": null,
+   "liveType": 2,
+   "hasAfter": true,
+   "video": true,
+   "stage": 6,
+   "venue": "花帆自室"
+  },
+  {
+   "archiveId": "e6928afc-0c10-429d-b377-835aac5bb637",
+   "name": "楽しく駄弁っちゃお～",
+   "liveStart": "2024-10-19T11:50:01.152Z",
+   "playingTime": 1740,
+   "thumbnail": "live/thumbnails/b304b10c-4fa8-47b1-b3ca-576b8c546fdc.webp",
+   "characters": [
+    1043
+   ],
+   "recording": null,
+   "liveType": 2,
+   "hasAfter": true,
+   "video": true,
+   "stage": 28,
+   "venue": "姫芽自室"
+  },
+  {
+   "archiveId": "f56b42c6-8f76-40e3-9aa6-6829c70d4e67",
+   "name": "百生吟子生誕祭 ~16歳編~",
+   "liveStart": "2024-10-20T11:50:01.108Z",
+   "playingTime": 1800,
+   "thumbnail": "live/thumbnails/d40ca01a-183c-4630-bb3f-199f8cdc36ac.webp",
+   "characters": [
+    1041,
+    1031,
+    1021
+   ],
+   "recording": null,
+   "liveType": 2,
+   "hasAfter": true,
+   "video": true,
+   "stage": 3,
+   "venue": "部室"
+  },
+  {
+   "archiveId": "a145dd04-2ed5-46ad-9e2d-29584d99ecbc",
+   "name": "お話ししませんか？",
+   "liveStart": "2024-10-24T11:20:01.677Z",
+   "playingTime": 1560,
+   "thumbnail": "live/thumbnails/d6c69120-7cc6-4ba7-b52e-0666d1282608.webp",
+   "characters": [
+    1041
+   ],
+   "recording": null,
+   "liveType": 2,
+   "hasAfter": true,
+   "video": true,
+   "stage": 27,
+   "venue": "吟子自室"
+  },
+  {
+   "archiveId": "e8d46ffc-c08a-4359-a7f6-7a27182fc917",
+   "name": "AUTUMN LINKED CARNIVAL 意気込み配信",
+   "liveStart": "2024-10-26T11:20:00.913Z",
+   "playingTime": 1320,
+   "thumbnail": "live/thumbnails/e08ba9fe-291a-4650-9c49-793d598b3993.webp",
+   "characters": [
+    1042,
+    1032,
+    1022
+   ],
+   "recording": null,
+   "liveType": 2,
+   "hasAfter": true,
+   "video": true,
+   "stage": 3,
+   "venue": "部室"
   },
   {
    "archiveId": "9e5ac8a8-54c3-4586-8a55-eea0e17502d5",
@@ -392,6 +3468,7 @@
     1023
    ],
    "recording": "mrs",
+   "liveType": 1,
    "video": true,
    "stage": 26,
    "venue": "八重咲ステージ",
@@ -419,6 +3496,7 @@
     1023
    ],
    "recording": "mrs",
+   "liveType": 1,
    "video": true,
    "stage": 26,
    "venue": "八重咲ステージ",
@@ -427,6 +3505,518 @@
     "songs": 1,
     "members": 9
    }
+  },
+  {
+   "archiveId": "d67a2331-42c0-4f80-bfff-a2faf446e7a7",
+   "name": "AUTUMN LINKED CARNIVAL 振り返り配信",
+   "liveStart": "2024-10-31T11:20:00.519Z",
+   "playingTime": 1740,
+   "thumbnail": "live/thumbnails/71f9e70e-e316-4116-a6ec-713ac3012f6c.webp",
+   "characters": [
+    1041,
+    1042,
+    1043
+   ],
+   "recording": null,
+   "liveType": 2,
+   "hasAfter": true,
+   "video": true,
+   "stage": 3,
+   "venue": "部室"
+  },
+  {
+   "archiveId": "0bee2080-c954-4894-9cf1-73894b212481",
+   "name": "村野さやかの個人配信です",
+   "liveStart": "2024-11-02T11:20:02.291Z",
+   "playingTime": 1500,
+   "thumbnail": "live/thumbnails/4c575d32-e7cc-45cf-aa46-622f3534c6bf.webp",
+   "characters": [
+    1032
+   ],
+   "recording": "mrs",
+   "liveType": 2,
+   "hasAfter": true,
+   "video": true,
+   "stage": 9,
+   "venue": "さやか自室"
+  },
+  {
+   "archiveId": "91c340d5-f3dc-4a7a-8bfa-1069909567a2",
+   "name": "ショートメール選手権！",
+   "liveStart": "2024-11-04T11:20:00.465Z",
+   "playingTime": 1680,
+   "thumbnail": "live/thumbnails/302a01c1-7b72-483b-ac48-1e0ba4e813d3.webp",
+   "characters": [
+    1023
+   ],
+   "recording": "mrs",
+   "liveType": 2,
+   "hasAfter": true,
+   "video": true,
+   "stage": 12,
+   "venue": "慈自室"
+  },
+  {
+   "archiveId": "e77f7985-6a67-4a59-a689-d4870c96cf03",
+   "name": "好きな本プレゼン大会！",
+   "liveStart": "2024-11-07T11:20:02.004Z",
+   "playingTime": 2100,
+   "thumbnail": "live/thumbnails/b40389b1-1fc1-4877-8fd9-36ca616f17b1.webp",
+   "characters": [
+    1041,
+    1043,
+    1031
+   ],
+   "recording": "mrs",
+   "liveType": 2,
+   "hasAfter": true,
+   "video": true,
+   "stage": 6,
+   "venue": "花帆自室"
+  },
+  {
+   "archiveId": "8d0bf47f-de89-4515-81c0-78a72fe7852f",
+   "name": "このあと綴理はなんて言う？",
+   "liveStart": "2024-11-09T11:20:01.547Z",
+   "playingTime": 1920,
+   "thumbnail": "live/thumbnails/6e85c280-ee1b-4278-ac16-f3dce4a44a53.webp",
+   "characters": [
+    1021,
+    1023
+   ],
+   "recording": null,
+   "liveType": 2,
+   "hasAfter": true,
+   "video": true,
+   "stage": 11,
+   "venue": "梢自室"
+  },
+  {
+   "archiveId": "c011e55e-bd9b-42f8-8616-198b9a18ca9e",
+   "name": "カラオケしちゃお！パート2！",
+   "liveStart": "2024-11-11T11:20:00.963Z",
+   "playingTime": 1620,
+   "thumbnail": "live/thumbnails/f1dc6629-5b18-41b8-bcfc-2ac8bba1ef75.webp",
+   "characters": [
+    1031,
+    1033
+   ],
+   "recording": null,
+   "liveType": 2,
+   "hasAfter": true,
+   "video": true,
+   "stage": 7,
+   "venue": "レッスンルーム"
+  },
+  {
+   "archiveId": "e5762784-72f8-4337-9d31-57aa0f015ccf",
+   "name": "心理テストをしてみた〜い！",
+   "liveStart": "2024-11-14T11:20:00.151Z",
+   "playingTime": 1800,
+   "thumbnail": "live/thumbnails/2f685c90-9a30-45eb-aafc-45685feaa679.webp",
+   "characters": [
+    1042,
+    1021
+   ],
+   "recording": "mrs",
+   "liveType": 2,
+   "hasAfter": true,
+   "video": true,
+   "stage": 11,
+   "venue": "梢自室"
+  },
+  {
+   "archiveId": "9c404d10-17e1-4664-8b47-11dfa40206a8",
+   "name": "夕霧綴理生誕祭 ~18歳編~",
+   "liveStart": "2024-11-17T11:20:01.294Z",
+   "playingTime": 2220,
+   "thumbnail": "live/thumbnails/75e51352-6ad0-46f0-b2e5-793aa31bd83e.webp",
+   "characters": [
+    1042,
+    1032,
+    1022
+   ],
+   "recording": null,
+   "liveType": 2,
+   "hasAfter": true,
+   "video": true,
+   "stage": 3,
+   "venue": "部室"
+  },
+  {
+   "archiveId": "b9b457f6-8e6e-4f34-ad8c-7d5e4882618f",
+   "name": "村野さやかのラジオ 第11回",
+   "liveStart": "2024-11-21T11:20:00.106Z",
+   "playingTime": 1920,
+   "thumbnail": "live/thumbnails/2f369d8c-5392-4df7-9769-0042ff4ed4cb.webp",
+   "characters": [
+    1043,
+    1032
+   ],
+   "recording": "mrs",
+   "liveType": 2,
+   "hasAfter": true,
+   "video": true,
+   "stage": 9,
+   "venue": "さやか自室"
+  },
+  {
+   "archiveId": "08db3ced-a8d9-4cb1-8c36-a11e8a8820d0",
+   "name": "意外と気が合うんです",
+   "liveStart": "2024-11-23T04:50:00.636Z",
+   "playingTime": 1860,
+   "thumbnail": "live/thumbnails/a55428fa-a80a-4420-a196-5d46483f0390.webp",
+   "characters": [
+    1041,
+    1033
+   ],
+   "recording": "mrs",
+   "liveType": 2,
+   "hasAfter": true,
+   "video": true,
+   "stage": 15,
+   "venue": "瑠璃乃自室"
+  },
+  {
+   "archiveId": "f3af0834-14e7-4a18-98ca-d01fdd6c8466",
+   "name": "金沢ご当地クイズ",
+   "liveStart": "2024-11-25T11:20:00.678Z",
+   "playingTime": 1860,
+   "thumbnail": "live/thumbnails/f8bab313-2036-43ab-9546-76cb3e6c4baa.webp",
+   "characters": [
+    1041
+   ],
+   "recording": "mrs",
+   "liveType": 2,
+   "hasAfter": true,
+   "video": true,
+   "stage": 27,
+   "venue": "吟子自室"
+  },
+  {
+   "archiveId": "6b06eaa8-42d7-4d3a-82dc-09ee37b31a3c",
+   "name": "みんなのビッグボイス！",
+   "liveStart": "2024-11-28T11:19:59.715Z",
+   "playingTime": 1620,
+   "thumbnail": "live/thumbnails/ad7d54d2-4e21-4d9d-922a-1f0dd8108d26.webp",
+   "characters": [
+    1042,
+    1031,
+    1033,
+    1022
+   ],
+   "recording": "mrs",
+   "liveType": 2,
+   "hasAfter": true,
+   "video": true,
+   "stage": 31,
+   "venue": "八重咲ステージ_with用"
+  },
+  {
+   "archiveId": "6d15ef02-614b-4d53-a77d-4229d85bd14c",
+   "name": "来年のみんなを占うよ。",
+   "liveStart": "2024-11-30T11:20:01.618Z",
+   "playingTime": 1980,
+   "thumbnail": "live/thumbnails/f36f204b-78b1-4d41-90c9-8e18ecd2b3aa.webp",
+   "characters": [
+    1043,
+    1022
+   ],
+   "recording": "mrs",
+   "liveType": 2,
+   "hasAfter": true,
+   "video": true,
+   "stage": 10,
+   "venue": "綴理自室"
+  },
+  {
+   "archiveId": "c2034d3d-ce61-426c-aec0-781c65503fc7",
+   "name": "いろいろなハロめぐを見せちゃうよ",
+   "liveStart": "2024-12-02T11:20:00.761Z",
+   "playingTime": 2583,
+   "thumbnail": "live/thumbnails/c9745950-e3da-40e9-95f0-41520712d52b.webp",
+   "characters": [
+    1023
+   ],
+   "recording": null,
+   "liveType": 2,
+   "hasAfter": true,
+   "video": false,
+   "stage": 12,
+   "venue": "慈自室"
+  },
+  {
+   "archiveId": "08b75abd-6856-4ea2-a702-402c6f1d4311",
+   "name": "発見どうぶつ公園にチャレンジです！",
+   "liveStart": "2024-12-05T11:19:59.131Z",
+   "playingTime": 3521,
+   "thumbnail": "live/thumbnails/7f262a5a-c9b6-4250-8c03-3ea864db1a46.webp",
+   "characters": [
+    1042,
+    1043,
+    1031
+   ],
+   "recording": null,
+   "liveType": 2,
+   "hasAfter": false,
+   "video": false,
+   "stage": 3,
+   "venue": "部室"
+  },
+  {
+   "archiveId": "86cc9d11-4a37-41e7-b7eb-29d8aa7fb700",
+   "name": "ミニゲームに挑戦します",
+   "liveStart": "2024-12-07T11:50:01.112Z",
+   "playingTime": 1620,
+   "thumbnail": "live/thumbnails/879fa89c-7451-482c-9391-09e6d12078c2.webp",
+   "characters": [
+    1041,
+    1042,
+    1043
+   ],
+   "recording": "mrs",
+   "liveType": 2,
+   "hasAfter": true,
+   "video": true,
+   "stage": 27,
+   "venue": "吟子自室"
+  },
+  {
+   "archiveId": "6fcd8351-6f90-4604-8082-aec0e65d374f",
+   "name": "情報交換をしましょう",
+   "liveStart": "2024-12-09T11:50:00.899Z",
+   "playingTime": 1680,
+   "thumbnail": "live/thumbnails/b9ddd268-5ba0-4fe9-88e5-3956f32f8374.webp",
+   "characters": [
+    1043,
+    1021
+   ],
+   "recording": "mrs",
+   "liveType": 2,
+   "hasAfter": true,
+   "video": true,
+   "stage": 28,
+   "venue": "姫芽自室"
+  },
+  {
+   "archiveId": "59025f5b-4904-4143-acee-ac93ceef0859",
+   "name": "DOLLCHESTRA練習配信",
+   "liveStart": "2024-12-12T11:20:00.913Z",
+   "playingTime": 1260,
+   "thumbnail": "live/thumbnails/49d55c40-860b-428e-abca-0d0e263505dc.webp",
+   "characters": [
+    1042,
+    1032,
+    1022
+   ],
+   "recording": "mrs",
+   "liveType": 2,
+   "hasAfter": true,
+   "video": true,
+   "stage": 7,
+   "venue": "レッスンルーム"
+  },
+  {
+   "archiveId": "a0a678e2-6ea9-4edf-b7d2-5038ddf9e2b7",
+   "name": "みらくらぱーく！練習配信",
+   "liveStart": "2024-12-14T11:20:00.557Z",
+   "playingTime": 1260,
+   "thumbnail": "live/thumbnails/dda47e29-cd18-48aa-b567-4bf150daad57.webp",
+   "characters": [
+    1043,
+    1033,
+    1023
+   ],
+   "recording": "mrs",
+   "liveType": 2,
+   "hasAfter": true,
+   "video": true,
+   "stage": 7,
+   "venue": "レッスンルーム"
+  },
+  {
+   "archiveId": "3e4333f4-6c84-47aa-b779-b4f985cb2f92",
+   "name": "スリーズブーケ練習配信",
+   "liveStart": "2024-12-16T11:20:00.111Z",
+   "playingTime": 1380,
+   "thumbnail": "live/thumbnails/bc6a32ed-5fd8-40e0-abf9-7f42669f593a.webp",
+   "characters": [
+    1041,
+    1031,
+    1021
+   ],
+   "recording": "mrs",
+   "liveType": 2,
+   "hasAfter": true,
+   "video": true,
+   "stage": 7,
+   "venue": "レッスンルーム"
+  },
+  {
+   "archiveId": "b3107f0d-daa0-4cf4-8628-3869fe43d7d1",
+   "name": "藤島 慈生誕祭 ~18歳編~",
+   "liveStart": "2024-12-18T11:20:00.967Z",
+   "playingTime": 2701,
+   "thumbnail": "live/thumbnails/32e45383-35e3-42c4-8d17-79c4b88681c6.webp",
+   "characters": [
+    1043,
+    1033,
+    1023
+   ],
+   "recording": null,
+   "liveType": 2,
+   "hasAfter": true,
+   "video": false,
+   "stage": 3,
+   "venue": "部室"
+  },
+  {
+   "archiveId": "33ba8f3a-6999-4d11-8780-63dfd75c6222",
+   "name": "北陸大会の結果をお知らせします",
+   "liveStart": "2024-12-25T11:20:00.527Z",
+   "playingTime": 2729,
+   "thumbnail": "live/thumbnails/dba64c0a-e33e-4a8b-9aea-5ad517f52dcb.webp",
+   "characters": [
+    1041,
+    1042,
+    1043,
+    1031,
+    1032,
+    1033,
+    1021,
+    1022,
+    1023
+   ],
+   "recording": null,
+   "liveType": 2,
+   "hasAfter": true,
+   "video": false,
+   "stage": 3,
+   "venue": "部室"
+  },
+  {
+   "archiveId": "de74f414-b49b-4ba7-a0f9-26cb9e162158",
+   "name": "年末！2年！歌合戦！",
+   "liveStart": "2024-12-28T11:20:01.164Z",
+   "playingTime": 1800,
+   "thumbnail": "live/thumbnails/708b49d6-49be-47f8-901b-963fb8637fd5.webp",
+   "characters": [
+    1031,
+    1032,
+    1033
+   ],
+   "recording": "mrs",
+   "liveType": 2,
+   "hasAfter": true,
+   "video": true,
+   "stage": 24,
+   "venue": "撮影スタジオ"
+  },
+  {
+   "archiveId": "59ad56de-0ce2-4817-b44f-a0d2926fd0d6",
+   "name": "決勝に向けて。",
+   "liveStart": "2024-12-30T05:20:34.618Z",
+   "playingTime": 1140,
+   "thumbnail": "live/thumbnails/9e83d0d9-0468-47b6-8275-6a8fdf90cd9a.webp",
+   "characters": [
+    1021,
+    1022,
+    1023
+   ],
+   "recording": "mrs",
+   "liveType": 2,
+   "hasAfter": false,
+   "video": true,
+   "stage": 3,
+   "venue": "部室"
+  },
+  {
+   "archiveId": "7351931a-0f6c-4790-bcc4-255510cc4c33",
+   "name": "村野さやか生誕祭 ~17歳編~",
+   "liveStart": "2025-01-13T11:20:01.249Z",
+   "playingTime": 1620,
+   "thumbnail": "live/thumbnails/a28e2098-4d4e-451f-9542-e29ff474b7df.webp",
+   "characters": [
+    1042,
+    1032,
+    1022
+   ],
+   "recording": "mrs",
+   "liveType": 2,
+   "hasAfter": true,
+   "video": true,
+   "stage": 3,
+   "venue": "部室"
+  },
+  {
+   "archiveId": "d3e7dd5d-e70f-40cd-9d72-79f8e513daca",
+   "name": "新年のご挨拶",
+   "liveStart": "2025-01-16T11:19:59.809Z",
+   "playingTime": 1800,
+   "thumbnail": "live/thumbnails/dc02334a-20bf-4a14-95ce-3f67715ed209.webp",
+   "characters": [
+    1041,
+    1031,
+    1021
+   ],
+   "recording": "mrs",
+   "liveType": 2,
+   "hasAfter": true,
+   "video": true,
+   "stage": 3,
+   "venue": "部室"
+  },
+  {
+   "archiveId": "c3c5f998-8997-4973-a44b-92f84224b4d8",
+   "name": "あけおめ！！",
+   "liveStart": "2025-01-18T11:50:00.523Z",
+   "playingTime": 1680,
+   "thumbnail": "live/thumbnails/53be29bc-9b2e-49cb-babc-9c05ef65d168.webp",
+   "characters": [
+    1043,
+    1033,
+    1023
+   ],
+   "recording": "mrs",
+   "liveType": 2,
+   "hasAfter": true,
+   "video": true,
+   "stage": 3,
+   "venue": "部室"
+  },
+  {
+   "archiveId": "d33b01c9-b832-4351-b717-4b1297e6aada",
+   "name": "お願いがあります！",
+   "liveStart": "2025-01-20T11:20:01.019Z",
+   "playingTime": 780,
+   "thumbnail": "live/thumbnails/862d792c-77e4-4411-8861-7cceb9f67427.webp",
+   "characters": [
+    1031
+   ],
+   "recording": "mrs",
+   "liveType": 2,
+   "hasAfter": false,
+   "video": true,
+   "stage": 3,
+   "venue": "部室"
+  },
+  {
+   "archiveId": "7799a8a1-a29f-40ed-be10-0b15fda9ca8c",
+   "name": "プレーオフ意気込み配信！",
+   "liveStart": "2025-01-24T11:50:00.33Z",
+   "playingTime": 1440,
+   "thumbnail": "live/thumbnails/713a201d-1ef4-4f86-bb67-9e6eb869e109.webp",
+   "characters": [
+    1031,
+    1032,
+    1033
+   ],
+   "recording": "mrs",
+   "liveType": 2,
+   "hasAfter": true,
+   "video": true,
+   "stage": 3,
+   "venue": "部室"
   },
   {
    "archiveId": "ec0c0a07-c6f4-4999-9bf8-5051efa551c1",
@@ -446,6 +4036,7 @@
     1023
    ],
    "recording": "mrs",
+   "liveType": 1,
    "video": true,
    "stage": 30,
    "venue": "ドーム",
@@ -473,6 +4064,7 @@
     1023
    ],
    "recording": "mrs",
+   "liveType": 1,
    "video": true,
    "stage": 30,
    "venue": "ドーム",
@@ -481,6 +4073,359 @@
     "songs": 5,
     "members": 9
    }
+  },
+  {
+   "archiveId": "2bf38570-ed47-4a38-9661-719912478a7b",
+   "name": "優勝のご報告です",
+   "liveStart": "2025-01-29T11:20:01.372Z",
+   "playingTime": 1620,
+   "thumbnail": "live/thumbnails/29a59e39-3141-4f9e-b341-2a2d31674514.webp",
+   "characters": [
+    1021,
+    1022,
+    1023
+   ],
+   "recording": "mrs",
+   "liveType": 2,
+   "hasAfter": true,
+   "video": true,
+   "stage": 3,
+   "venue": "部室"
+  },
+  {
+   "archiveId": "7ec98633-6919-4789-80af-271b1f136e8b",
+   "name": "103期祝勝会！",
+   "liveStart": "2025-02-06T11:20:00.868Z",
+   "playingTime": 1680,
+   "thumbnail": "live/thumbnails/de606752-c69c-4157-a9bd-79c796cc73ac.webp",
+   "characters": [
+    1031,
+    1032,
+    1033
+   ],
+   "recording": "mrs",
+   "liveType": 2,
+   "hasAfter": true,
+   "video": true,
+   "stage": 3,
+   "venue": "部室"
+  },
+  {
+   "archiveId": "a40783d3-fe06-4807-a690-ffa7da0c3d1b",
+   "name": "綴理先輩の振り返り",
+   "liveStart": "2025-02-08T11:20:00.736Z",
+   "playingTime": 1560,
+   "thumbnail": "live/thumbnails/09157216-cbb9-4cbe-acaf-6e4e24b6ff94.webp",
+   "characters": [
+    1032,
+    1022
+   ],
+   "recording": "mrs",
+   "liveType": 2,
+   "hasAfter": true,
+   "video": true,
+   "stage": 10,
+   "venue": "綴理自室"
+  },
+  {
+   "archiveId": "1cf1fae1-0290-4ba2-8ccb-778fa3b3e66b",
+   "name": "小三角で歌います。",
+   "liveStart": "2025-02-10T11:20:12.823Z",
+   "playingTime": 1680,
+   "thumbnail": "live/thumbnails/8f57ad40-7e89-49a2-9d22-c7dcec162804.webp",
+   "characters": [
+    1041,
+    1042,
+    1043
+   ],
+   "recording": "mrs",
+   "liveType": 2,
+   "hasAfter": true,
+   "video": true,
+   "stage": 7,
+   "venue": "レッスンルーム"
+  },
+  {
+   "archiveId": "ac8b3c62-a8b6-440c-9c54-156327b8aa23",
+   "name": "乙宗 梢「部長」について。",
+   "liveStart": "2025-02-13T11:19:59.888Z",
+   "playingTime": 1380,
+   "thumbnail": "live/thumbnails/58b860ad-8c96-40bf-bbdc-436e07943077.webp",
+   "characters": [
+    1022,
+    1023
+   ],
+   "recording": null,
+   "liveType": 2,
+   "hasAfter": true,
+   "video": true,
+   "stage": 10,
+   "venue": "綴理自室"
+  },
+  {
+   "archiveId": "7d2992e8-f5d0-418e-b9f1-32d591387516",
+   "name": "梢センパイの振り返り！",
+   "liveStart": "2025-02-15T11:20:01.056Z",
+   "playingTime": 1620,
+   "thumbnail": "live/thumbnails/e46ba42d-df9e-4849-a510-220db775bb9b.webp",
+   "characters": [
+    1031,
+    1021
+   ],
+   "recording": "mrs",
+   "liveType": 2,
+   "hasAfter": true,
+   "video": true,
+   "stage": 11,
+   "venue": "梢自室"
+  },
+  {
+   "archiveId": "1f273f18-c1b7-43df-91a0-45b6ee7059f1",
+   "name": "大先輩にインタビューしよう！",
+   "liveStart": "2025-02-20T11:20:00.583Z",
+   "playingTime": 1620,
+   "thumbnail": "live/thumbnails/8ea9e6ca-679d-4efc-99b9-b8aca93106eb.webp",
+   "characters": [
+    1041,
+    1042,
+    1043,
+    1021,
+    1022,
+    1023
+   ],
+   "recording": "mrs",
+   "liveType": 2,
+   "hasAfter": true,
+   "video": true,
+   "stage": 3,
+   "venue": "部室"
+  },
+  {
+   "archiveId": "4711e1f9-2841-46f7-93c9-d5ea6196d754",
+   "name": "めぐちゃんの振り返りだ！",
+   "liveStart": "2025-02-22T11:20:00.996Z",
+   "playingTime": 1860,
+   "thumbnail": "live/thumbnails/e4a660dc-76ac-413a-8894-ca02833b9c2c.webp",
+   "characters": [
+    1033,
+    1023
+   ],
+   "recording": "mrs",
+   "liveType": 2,
+   "hasAfter": true,
+   "video": true,
+   "stage": 12,
+   "venue": "慈自室"
+  },
+  {
+   "archiveId": "5eaa2c23-ec30-4f50-bc45-be8ed68952af",
+   "name": "村野さやかのラジオ 第12回",
+   "liveStart": "2025-02-24T12:05:16.801Z",
+   "playingTime": 1920,
+   "thumbnail": "live/thumbnails/45e0b3b3-7787-43bd-9b5c-2cb690106fa1.webp",
+   "characters": [
+    1032
+   ],
+   "recording": null,
+   "liveType": 2,
+   "hasAfter": false,
+   "video": true,
+   "stage": 9,
+   "venue": "さやか自室"
+  },
+  {
+   "archiveId": "bacf8358-cc14-4cd6-9b9d-ba4428883732",
+   "name": "徒町小鈴生誕祭 ~16歳編~",
+   "liveStart": "2025-02-28T11:20:00.851Z",
+   "playingTime": 1980,
+   "thumbnail": "live/thumbnails/c8c3d6bf-288e-4d29-9a9c-4da69c51dbab.webp",
+   "characters": [
+    1042,
+    1032,
+    1022
+   ],
+   "recording": "mrs",
+   "liveType": 2,
+   "hasAfter": true,
+   "video": true,
+   "stage": 3,
+   "venue": "部室"
+  },
+  {
+   "archiveId": "4f88658b-6a52-4939-bdf6-953fe314741b",
+   "name": "みんなのことをわかってるのはどっちだー!?",
+   "liveStart": "2025-03-03T11:19:56.108Z",
+   "playingTime": 1800,
+   "thumbnail": "live/thumbnails/83fcfe8d-0343-48de-9f66-3746f495c570.webp",
+   "characters": [
+    1033,
+    1023
+   ],
+   "recording": "mrs",
+   "liveType": 2,
+   "hasAfter": true,
+   "video": true,
+   "stage": 15,
+   "venue": "瑠璃乃自室"
+  },
+  {
+   "archiveId": "a480622e-a1cc-4430-951c-3abcbd11d6d5",
+   "name": "見納めの会",
+   "liveStart": "2025-03-06T11:20:00.459Z",
+   "playingTime": 1860,
+   "thumbnail": "live/thumbnails/72658f43-9dfc-4120-9b97-469e87bd102f.webp",
+   "characters": [
+    1021,
+    1022,
+    1023
+   ],
+   "recording": null,
+   "liveType": 2,
+   "hasAfter": true,
+   "video": true,
+   "stage": 3,
+   "venue": "部室"
+  },
+  {
+   "archiveId": "a64aff53-4329-43bd-ba5b-dfcd9180b6dc",
+   "name": "1年生ズの1年間",
+   "liveStart": "2025-03-08T11:50:00.643Z",
+   "playingTime": 1860,
+   "thumbnail": "live/thumbnails/9a3eba2f-4b2a-48d8-a5dd-d2f0d1c45822.webp",
+   "characters": [
+    1041,
+    1042,
+    1043
+   ],
+   "recording": "mrs",
+   "liveType": 2,
+   "hasAfter": true,
+   "video": true,
+   "stage": 3,
+   "venue": "部室"
+  },
+  {
+   "archiveId": "aded6666-b8ef-4555-af05-ad4fdf4bffb1",
+   "name": "思い出を作ろう！",
+   "liveStart": "2025-03-10T11:20:00.702Z",
+   "playingTime": 1800,
+   "thumbnail": "live/thumbnails/c64e92aa-a48d-4fe0-9b22-11cd23e5ceec.webp",
+   "characters": [
+    1031,
+    1032,
+    1033,
+    1021,
+    1022,
+    1023
+   ],
+   "recording": "mrs",
+   "liveType": 2,
+   "hasAfter": true,
+   "video": true,
+   "stage": 3,
+   "venue": "部室"
+  },
+  {
+   "archiveId": "7d74201b-d247-4818-91b8-020583f70116",
+   "name": "梢センパイに感謝を！",
+   "liveStart": "2025-03-13T11:20:00.606Z",
+   "playingTime": 2280,
+   "thumbnail": "live/thumbnails/1cfb00a7-715a-4506-9eae-835a0e5769cc.webp",
+   "characters": [
+    1041,
+    1031,
+    1021
+   ],
+   "recording": "mrs",
+   "liveType": 2,
+   "hasAfter": true,
+   "video": true,
+   "stage": 3,
+   "venue": "部室"
+  },
+  {
+   "archiveId": "4dd2228a-37ba-4ff7-bfff-6a3027605979",
+   "name": "綴理先輩に感謝を。",
+   "liveStart": "2025-03-17T11:19:59.981Z",
+   "playingTime": 2340,
+   "thumbnail": "live/thumbnails/20dd0c11-1745-4f58-8175-b89bd9393d3c.webp",
+   "characters": [
+    1042,
+    1032,
+    1022
+   ],
+   "recording": "mrs",
+   "liveType": 2,
+   "hasAfter": true,
+   "video": true,
+   "stage": 3,
+   "venue": "部室"
+  },
+  {
+   "archiveId": "331c599e-fe31-488c-bc01-f4f027212e9b",
+   "name": "めぐちゃんに感謝！",
+   "liveStart": "2025-03-20T11:20:00.2Z",
+   "playingTime": 1860,
+   "thumbnail": "live/thumbnails/5305a27c-5117-4293-aac4-1bb9475e588e.webp",
+   "characters": [
+    1043,
+    1033,
+    1023
+   ],
+   "recording": "mrs",
+   "liveType": 2,
+   "hasAfter": true,
+   "video": true,
+   "stage": 3,
+   "venue": "部室"
+  },
+  {
+   "archiveId": "4a83443a-6788-4b48-b75d-2b342867f1dd",
+   "name": "めぐちゃん最後のWith×MEETS！",
+   "liveStart": "2025-03-22T11:50:00.637Z",
+   "playingTime": 2040,
+   "thumbnail": "live/thumbnails/d9ee45f6-c26a-4c51-b6a2-8f54aefc8a9a.webp",
+   "characters": [
+    1023
+   ],
+   "recording": "mrs",
+   "liveType": 2,
+   "hasAfter": true,
+   "video": true,
+   "stage": 12,
+   "venue": "慈自室"
+  },
+  {
+   "archiveId": "37d67b8d-54d3-4c5c-93c5-afca2e5f6492",
+   "name": "ボクの最後のWith×MEETSだよ。",
+   "liveStart": "2025-03-24T11:20:00.938Z",
+   "playingTime": 1920,
+   "thumbnail": "live/thumbnails/3eff60bc-0425-4bbe-99df-fbddfb9e4f7d.webp",
+   "characters": [
+    1022
+   ],
+   "recording": "mrs",
+   "liveType": 2,
+   "hasAfter": true,
+   "video": true,
+   "stage": 10,
+   "venue": "綴理自室"
+  },
+  {
+   "archiveId": "5c38587f-88e6-461e-a527-c34f2476952a",
+   "name": "乙宗 梢、最後のWith×MEETSです",
+   "liveStart": "2025-03-27T11:20:00.815Z",
+   "playingTime": 1620,
+   "thumbnail": "live/thumbnails/cb23f5d1-2299-473c-a92d-73037e1c157c.webp",
+   "characters": [
+    1021
+   ],
+   "recording": null,
+   "liveType": 2,
+   "hasAfter": true,
+   "video": true,
+   "stage": 11,
+   "venue": "梢自室"
   },
   {
    "archiveId": "3deab2d6-09b7-4f6d-9677-74240cda09db",
@@ -500,6 +4445,7 @@
     1023
    ],
    "recording": "mrs",
+   "liveType": 1,
    "video": true,
    "stage": 26,
    "venue": "八重咲ステージ",
@@ -508,6 +4454,164 @@
     "songs": 7,
     "members": 9
    }
+  },
+  {
+   "archiveId": "2d2a274b-679f-474d-8cf6-98ce890998e6",
+   "name": "お伝えしたいことがあります",
+   "liveStart": "2025-04-03T11:20:00.411Z",
+   "playingTime": 1560,
+   "thumbnail": "live/thumbnails/a651c3ec-0ca4-473d-b2c2-2c439bad721f.webp",
+   "characters": [
+    1031,
+    1032,
+    1033
+   ],
+   "recording": "mrs",
+   "liveType": 2,
+   "hasAfter": true,
+   "video": true,
+   "stage": 3,
+   "venue": "部室"
+  },
+  {
+   "archiveId": "58b3fea3-b27d-4bd6-9a65-b4b21b2dcd41",
+   "name": "小三角、2年生になりました",
+   "liveStart": "2025-04-05T11:50:00.232Z",
+   "playingTime": 1800,
+   "thumbnail": "live/thumbnails/094046eb-d24a-4528-98cf-c99d28027e50.webp",
+   "characters": [
+    1041,
+    1042,
+    1043
+   ],
+   "recording": "mrs",
+   "liveType": 2,
+   "hasAfter": true,
+   "video": true,
+   "stage": 3,
+   "venue": "部室"
+  },
+  {
+   "archiveId": "dfceeca7-b7b7-4e0f-b2f2-d7d566c617d2",
+   "name": "改めまして、百生吟子と申します",
+   "liveStart": "2025-04-07T11:20:00.606Z",
+   "playingTime": 1560,
+   "thumbnail": "live/thumbnails/c60a039f-cc00-427e-9472-d84aa380ac02.webp",
+   "characters": [
+    1041
+   ],
+   "recording": "mrs",
+   "liveType": 2,
+   "hasAfter": true,
+   "video": true,
+   "stage": 27,
+   "venue": "吟子自室"
+  },
+  {
+   "archiveId": "c5ef1aa4-486b-4fe9-8648-df038292d92d",
+   "name": "緊急！105期新入生紹介配信！",
+   "liveStart": "2025-04-10T11:20:01.402Z",
+   "playingTime": 2901,
+   "thumbnail": "live/thumbnails/9ffd2619-4d54-40b0-9a7d-f0165af4985f.webp",
+   "characters": [
+    1052,
+    1051,
+    1041,
+    1042,
+    1043,
+    1031,
+    1032,
+    1033
+   ],
+   "recording": null,
+   "liveType": 2,
+   "hasAfter": true,
+   "video": false,
+   "stage": 3,
+   "venue": "部室"
+  },
+  {
+   "archiveId": "234c47cc-a734-4ce3-9ed9-d819cd6d314d",
+   "name": "セラスちゃんにインタビュー！",
+   "liveStart": "2025-04-12T11:50:00.598Z",
+   "playingTime": 1620,
+   "thumbnail": "live/thumbnails/778e6202-db4c-49ee-a316-bc2c5c143290.webp",
+   "characters": [
+    1052,
+    1031
+   ],
+   "recording": "mrs",
+   "liveType": 2,
+   "hasAfter": true,
+   "video": true,
+   "stage": 34,
+   "venue": "セラス自室"
+  },
+  {
+   "archiveId": "0a59e87e-1c83-4787-a87a-04e5a4460ca8",
+   "name": "泉ちゃんにインタビュー！",
+   "liveStart": "2025-04-17T11:20:00.4Z",
+   "playingTime": 1740,
+   "thumbnail": "live/thumbnails/5f97ad54-98f6-41e8-85f2-febb387ab073.webp",
+   "characters": [
+    1051,
+    1033
+   ],
+   "recording": "mrs",
+   "liveType": 2,
+   "hasAfter": true,
+   "video": true,
+   "stage": 32,
+   "venue": "泉自室"
+  },
+  {
+   "archiveId": "4d2c10bb-aad3-4052-988b-614e6a636e96",
+   "name": "自己紹介&雑談するよ！",
+   "liveStart": "2025-04-19T04:50:01.618Z",
+   "playingTime": 1620,
+   "thumbnail": "live/thumbnails/a05f4014-3519-4ff1-99e1-eee4d2a363c9.webp",
+   "characters": [
+    1031
+   ],
+   "recording": "mrs",
+   "liveType": 2,
+   "hasAfter": true,
+   "video": true,
+   "stage": 6,
+   "venue": "花帆自室"
+  },
+  {
+   "archiveId": "24077bfe-5133-490c-9ac0-290e0fe065b5",
+   "name": "改めまして、安養寺姫芽だよ〜",
+   "liveStart": "2025-04-21T11:20:03.95Z",
+   "playingTime": 1800,
+   "thumbnail": "live/thumbnails/8d42e0de-24a9-419c-a292-bb40b173df64.webp",
+   "characters": [
+    1043
+   ],
+   "recording": "mrs",
+   "liveType": 2,
+   "hasAfter": true,
+   "video": true,
+   "stage": 28,
+   "venue": "姫芽自室"
+  },
+  {
+   "archiveId": "362ffb69-48d5-4080-99db-68916898f956",
+   "name": "私たち、Edel Noteです。",
+   "liveStart": "2025-04-23T11:20:00.364Z",
+   "playingTime": 1920,
+   "thumbnail": "live/thumbnails/3cc60060-7b86-480e-9e26-0f4523299d68.webp",
+   "characters": [
+    1052,
+    1051
+   ],
+   "recording": "mrs",
+   "liveType": 2,
+   "hasAfter": true,
+   "video": true,
+   "stage": 3,
+   "venue": "部室"
   },
   {
    "archiveId": "8bd2ec46-5b88-4f15-b670-92e06d526db2",
@@ -526,6 +4630,7 @@
     1033
    ],
    "recording": "mrs",
+   "liveType": 1,
    "video": true,
    "stage": 33,
    "venue": "八重咲ステージ2504",
@@ -533,6 +4638,422 @@
     "id": "fes-20250430",
     "songs": 6,
     "members": 8
+   }
+  },
+  {
+   "archiveId": "bceaddcb-addc-4042-ba65-5bee4b0d515a",
+   "name": "105期OPENING！ Fes×LIVE振り返り配信",
+   "liveStart": "2025-05-01T11:20:00.879Z",
+   "playingTime": 1920,
+   "thumbnail": "live/thumbnails/2fffe9fc-e57d-4df9-84ae-8eaed61c5166.webp",
+   "characters": [
+    1052,
+    1051,
+    1043
+   ],
+   "recording": "mrs",
+   "liveType": 2,
+   "hasAfter": true,
+   "video": true,
+   "stage": 3,
+   "venue": "部室"
+  },
+  {
+   "archiveId": "d3200340-d9af-451e-b3ba-3167ff90f606",
+   "name": "改めまして、徒町小鈴です！",
+   "liveStart": "2025-05-03T04:50:00.568Z",
+   "playingTime": 1800,
+   "thumbnail": "live/thumbnails/3d099a96-c2a4-4fec-bf0d-10e42966edaf.webp",
+   "characters": [
+    1042
+   ],
+   "recording": "mrs",
+   "liveType": 2,
+   "hasAfter": true,
+   "video": true,
+   "stage": 29,
+   "venue": "小鈴自室"
+  },
+  {
+   "archiveId": "6eb69099-3b13-4f55-b776-27a090d18f1b",
+   "name": "お弁当のお話など。",
+   "liveStart": "2025-05-05T11:20:00.024Z",
+   "playingTime": 1800,
+   "thumbnail": "live/thumbnails/89a7c6d1-56cb-4568-936c-33bae3cd6920.webp",
+   "characters": [
+    1032
+   ],
+   "recording": "mrs",
+   "liveType": 2,
+   "hasAfter": true,
+   "video": true,
+   "stage": 9,
+   "venue": "さやか自室"
+  },
+  {
+   "archiveId": "696b1223-95b0-4f11-901e-090c2a72810d",
+   "name": "とある日常風景",
+   "liveStart": "2025-05-08T11:20:01.639Z",
+   "playingTime": 1818,
+   "thumbnail": "live/thumbnails/b5d0843c-1477-46ff-822c-5a9ae81cd9de.webp",
+   "characters": [
+    1041,
+    1042
+   ],
+   "recording": null,
+   "liveType": 2,
+   "hasAfter": false,
+   "video": false,
+   "stage": 3,
+   "venue": "部室"
+  },
+  {
+   "archiveId": "b1e2d09b-3a57-44d9-951f-43fdfa08a0eb",
+   "name": "帰ってきたショートメール選手権！",
+   "liveStart": "2025-05-10T04:50:00.947Z",
+   "playingTime": 2100,
+   "thumbnail": "live/thumbnails/ad1ecc0b-eb11-44de-93a6-2d7df9a5800c.webp",
+   "characters": [
+    1033
+   ],
+   "recording": "mrs",
+   "liveType": 2,
+   "hasAfter": true,
+   "video": true,
+   "stage": 15,
+   "venue": "瑠璃乃自室"
+  },
+  {
+   "archiveId": "80cb2019-62ef-4943-881a-5526eabed0ca",
+   "name": "映画館の楽しみ方ガイドです",
+   "liveStart": "2025-05-12T11:20:00.638Z",
+   "playingTime": 2040,
+   "thumbnail": "live/thumbnails/4f4751d1-c521-40b7-9f96-25efd965ba74.webp",
+   "characters": [
+    1052
+   ],
+   "recording": "mrs",
+   "liveType": 2,
+   "hasAfter": true,
+   "video": true,
+   "stage": 34,
+   "venue": "セラス自室"
+  },
+  {
+   "archiveId": "ca2daa8a-1a8b-449d-be5a-42fb1bd93487",
+   "name": "村野さやかのラジオ 第13回",
+   "liveStart": "2025-05-15T11:20:00.748Z",
+   "playingTime": 2100,
+   "thumbnail": "live/thumbnails/fc097362-c391-4e20-88ef-28eb2996722c.webp",
+   "characters": [
+    1052,
+    1032
+   ],
+   "recording": "mrs",
+   "liveType": 2,
+   "hasAfter": true,
+   "video": true,
+   "stage": 9,
+   "venue": "さやか自室"
+  },
+  {
+   "archiveId": "9b794337-b0d8-44eb-91fd-4c8487199b85",
+   "name": "今年もセリフ読み。",
+   "liveStart": "2025-05-17T11:50:01.637Z",
+   "playingTime": 1860,
+   "thumbnail": "live/thumbnails/00a9357b-7305-4551-b9cf-b458abf3fc73.webp",
+   "characters": [
+    1042,
+    1032
+   ],
+   "recording": "mrs",
+   "liveType": 2,
+   "hasAfter": true,
+   "video": true,
+   "stage": 29,
+   "venue": "小鈴自室"
+  },
+  {
+   "archiveId": "46b0beff-25a3-4038-9ee8-807b2138d214",
+   "name": "考察をしてみよう",
+   "liveStart": "2025-05-19T11:20:00.95Z",
+   "playingTime": 1860,
+   "thumbnail": "live/thumbnails/6245abc6-6169-4025-9e74-9983a10e39ab.webp",
+   "characters": [
+    1051
+   ],
+   "recording": "mrs",
+   "liveType": 2,
+   "hasAfter": true,
+   "video": true,
+   "stage": 32,
+   "venue": "泉自室"
+  },
+  {
+   "archiveId": "314fa767-b977-4025-9892-66b5a1cfea81",
+   "name": "日野下花帆生誕祭 ~18歳編~",
+   "liveStart": "2025-05-22T11:22:01.034Z",
+   "playingTime": 2948,
+   "thumbnail": "live/thumbnails/960334c7-34d4-4633-abb2-93a11b1c3ab4.webp",
+   "characters": [
+    1041,
+    1031,
+    1032,
+    1033
+   ],
+   "recording": null,
+   "liveType": 2,
+   "hasAfter": true,
+   "video": false,
+   "stage": 3,
+   "venue": "部室"
+  },
+  {
+   "archiveId": "316eb9eb-6da4-44d1-8458-84fac518cf90",
+   "name": "1%を目指せ！アンケート対決！",
+   "liveStart": "2025-05-24T04:50:01.455Z",
+   "playingTime": 1920,
+   "thumbnail": "live/thumbnails/6c20c9a3-b00c-4c23-b215-a692c5733f63.webp",
+   "characters": [
+    1043,
+    1033
+   ],
+   "recording": null,
+   "liveType": 2,
+   "hasAfter": true,
+   "video": true,
+   "stage": 15,
+   "venue": "瑠璃乃自室"
+  },
+  {
+   "archiveId": "0c4a1ab2-40eb-44aa-9227-05155f4323c5",
+   "name": "カラオケ蓮ノ空！リベンジ編！",
+   "liveStart": "2025-05-26T11:20:00.061Z",
+   "playingTime": 1680,
+   "thumbnail": "live/thumbnails/146ca0f8-c2b3-41d2-b370-0ddd2fef8919.webp",
+   "characters": [
+    1031,
+    1032,
+    1033
+   ],
+   "recording": null,
+   "liveType": 2,
+   "hasAfter": true,
+   "video": true,
+   "stage": 7,
+   "venue": "レッスンルーム"
+  },
+  {
+   "archiveId": "facbda51-bb9d-4267-b4ab-5ef3c878baec",
+   "name": "新しい絵文字を考えよう！",
+   "liveStart": "2025-05-29T11:20:00.605Z",
+   "playingTime": 1620,
+   "thumbnail": "live/thumbnails/0c671bed-3e35-4b78-b93c-703eb8fabe76.webp",
+   "characters": [
+    1041,
+    1042,
+    1043
+   ],
+   "recording": "alst",
+   "liveType": 2,
+   "hasAfter": true,
+   "video": true,
+   "stage": 27,
+   "venue": "吟子自室",
+   "viewer": {
+    "id": "wm-20250529",
+    "songs": 0,
+    "members": 3
+   }
+  },
+  {
+   "archiveId": "989701d1-50a7-4f36-b744-e5b3f5670bcc",
+   "name": "私たちもセリフ読み。",
+   "liveStart": "2025-06-04T11:20:01.109Z",
+   "playingTime": 1920,
+   "thumbnail": "live/thumbnails/56b4914c-383d-405a-9974-80fbc8a449c9.webp",
+   "characters": [
+    1052,
+    1051
+   ],
+   "recording": "alst",
+   "liveType": 2,
+   "hasAfter": true,
+   "video": true,
+   "stage": 34,
+   "venue": "セラス自室",
+   "viewer": {
+    "id": "wm-20250604",
+    "songs": 0,
+    "members": 2
+   }
+  },
+  {
+   "archiveId": "7bee4cd9-64e5-4f3a-a1f9-3cae5bd82820",
+   "name": "このあと姫芽ちゃんなんて言う？",
+   "liveStart": "2025-06-12T11:20:00.683Z",
+   "playingTime": 2577,
+   "thumbnail": "live/thumbnails/30b099e4-617a-4c21-bd00-e387a80c29d6.webp",
+   "characters": [
+    1041,
+    1042,
+    1033
+   ],
+   "recording": null,
+   "liveType": 2,
+   "hasAfter": true,
+   "video": false,
+   "stage": 27,
+   "venue": "吟子自室"
+  },
+  {
+   "archiveId": "061419d3-e2e1-4da5-a1d1-550375598f4f",
+   "name": "もしもみんながファンタジーの世界にいたら・・・その3！",
+   "liveStart": "2025-06-14T04:50:00.546Z",
+   "playingTime": 2220,
+   "thumbnail": "live/thumbnails/966b7778-a837-4538-967f-cb4012545f4b.webp",
+   "characters": [
+    1043,
+    1031
+   ],
+   "recording": "alst",
+   "liveType": 2,
+   "hasAfter": true,
+   "video": true,
+   "stage": 28,
+   "venue": "姫芽自室",
+   "viewer": {
+    "id": "wm-20250614",
+    "songs": 0,
+    "members": 2
+   }
+  },
+  {
+   "archiveId": "65569491-60ab-4581-a986-f771668ee5aa",
+   "name": "新感覚ASMRをお届け。",
+   "liveStart": "2025-06-16T11:50:00.555Z",
+   "playingTime": 1800,
+   "thumbnail": "live/thumbnails/1f92af30-5b4b-4fdd-8b2d-d6848a18edd8.webp",
+   "characters": [
+    1052,
+    1042
+   ],
+   "recording": "alst",
+   "liveType": 2,
+   "hasAfter": true,
+   "video": true,
+   "stage": 3,
+   "venue": "部室",
+   "viewer": {
+    "id": "wm-20250616",
+    "songs": 0,
+    "members": 0
+   }
+  },
+  {
+   "archiveId": "f64a1bb9-9600-4b3b-bc8b-5d4b4e777bc2",
+   "name": "お話聞かせて！",
+   "liveStart": "2025-06-19T11:20:00.606Z",
+   "playingTime": 1980,
+   "thumbnail": "live/thumbnails/cb088fe3-9002-4918-a4d7-d893b9d331f9.webp",
+   "characters": [
+    1033
+   ],
+   "recording": "alst",
+   "liveType": 2,
+   "hasAfter": true,
+   "video": true,
+   "stage": 15,
+   "venue": "瑠璃乃自室",
+   "viewer": {
+    "id": "wm-20250619",
+    "songs": 0,
+    "members": 1
+   }
+  },
+  {
+   "archiveId": "05c97aa3-5dc3-4ea0-a291-d6d9f0be75e5",
+   "name": "なりきり上手はどっち！？",
+   "liveStart": "2025-06-21T04:50:01.205Z",
+   "playingTime": 2707,
+   "thumbnail": "live/thumbnails/333a7368-837a-4c16-82b4-efad4e924a60.webp",
+   "characters": [
+    1031,
+    1032
+   ],
+   "recording": null,
+   "liveType": 2,
+   "hasAfter": true,
+   "video": false,
+   "stage": 6,
+   "venue": "花帆自室"
+  },
+  {
+   "archiveId": "afc1e7ab-82b7-432b-8a53-70c0fc050222",
+   "name": "いずみんお借りしま〜す！",
+   "liveStart": "2025-06-23T11:20:00.426Z",
+   "playingTime": 1560,
+   "thumbnail": "live/thumbnails/15029a06-2b80-4fef-a73d-6031529282d5.webp",
+   "characters": [
+    1051,
+    1043
+   ],
+   "recording": "alst",
+   "liveType": 2,
+   "hasAfter": true,
+   "video": true,
+   "stage": 3,
+   "venue": "部室",
+   "viewer": {
+    "id": "wm-20250623",
+    "songs": 0,
+    "members": 2
+   }
+  },
+  {
+   "archiveId": "444ccd2a-dfbe-4edc-912c-1e75505e72a7",
+   "name": "セラス 柳田 リリエンフェルト生誕祭 ~16歳編~",
+   "liveStart": "2025-06-26T11:20:00.629Z",
+   "playingTime": 2160,
+   "thumbnail": "live/thumbnails/ca140128-19f2-4e5d-8eb8-81d7ae5b0b53.webp",
+   "characters": [
+    1052,
+    1051,
+    1041,
+    1031
+   ],
+   "recording": "alst",
+   "liveType": 2,
+   "hasAfter": true,
+   "video": true,
+   "stage": 3,
+   "venue": "部室",
+   "viewer": {
+    "id": "wm-20250626",
+    "songs": 0,
+    "members": 4
+   }
+  },
+  {
+   "archiveId": "6a243c3d-8e74-49ec-b13a-9df0620a785a",
+   "name": "ざつだんぱーく！",
+   "liveStart": "2025-06-28T04:50:00.772Z",
+   "playingTime": 1620,
+   "thumbnail": "live/thumbnails/632122df-3440-4c7c-8763-b83941d9d8c5.webp",
+   "characters": [
+    1043,
+    1033
+   ],
+   "recording": "alst",
+   "liveType": 2,
+   "hasAfter": true,
+   "video": true,
+   "stage": 28,
+   "venue": "姫芽自室",
+   "viewer": {
+    "id": "wm-20250628",
+    "songs": 0,
+    "members": 2
    }
   },
   {
@@ -552,6 +5073,7 @@
     1033
    ],
    "recording": "alst",
+   "liveType": 1,
    "video": true,
    "stage": 35,
    "venue": "八重咲ステージ2506",
@@ -559,6 +5081,521 @@
     "id": "fes-20250629",
     "songs": 6,
     "members": 8
+   }
+  },
+  {
+   "archiveId": "e2ddbaa3-a715-4dbb-b8df-b585be1a1ed8",
+   "name": "蓮ノ三連華と撫子祭振り返り！",
+   "liveStart": "2025-07-03T11:20:00.41Z",
+   "playingTime": 2160,
+   "thumbnail": "live/thumbnails/c8cbd713-2b82-4692-88a7-79e7ca751ae5.webp",
+   "characters": [
+    1031,
+    1032,
+    1033
+   ],
+   "recording": "alst",
+   "liveType": 2,
+   "hasAfter": true,
+   "video": true,
+   "stage": 3,
+   "venue": "部室",
+   "viewer": {
+    "id": "wm-20250703",
+    "songs": 0,
+    "members": 3
+   }
+  },
+  {
+   "archiveId": "0e0d56d1-fcdb-4844-a799-1168f698141f",
+   "name": "おえかきかちまちです！",
+   "liveStart": "2025-07-05T04:50:00.171Z",
+   "playingTime": 2584,
+   "thumbnail": "live/thumbnails/14c60168-e4e0-4d35-8815-afc59c2f9632.webp",
+   "characters": [
+    1042
+   ],
+   "recording": null,
+   "liveType": 2,
+   "hasAfter": true,
+   "video": false,
+   "stage": 3,
+   "venue": "部室"
+  },
+  {
+   "archiveId": "85db5cab-660b-42bc-ba3b-5a0e12d1ef08",
+   "name": "七夕の物語。",
+   "liveStart": "2025-07-07T11:20:00.816Z",
+   "playingTime": 1620,
+   "thumbnail": "live/thumbnails/47111600-04f6-4254-a692-583ad9377b60.webp",
+   "characters": [
+    1052,
+    1051
+   ],
+   "recording": "alst",
+   "liveType": 2,
+   "hasAfter": true,
+   "video": true,
+   "stage": 32,
+   "venue": "泉自室",
+   "viewer": {
+    "id": "wm-20250707",
+    "songs": 0,
+    "members": 2
+   }
+  },
+  {
+   "archiveId": "d1b10669-f1d3-469f-8f83-7884f8fd2e29",
+   "name": "戦慄！蓮ノ空怪談2！",
+   "liveStart": "2025-07-10T11:20:00.349Z",
+   "playingTime": 2475,
+   "thumbnail": "live/thumbnails/45502a83-522b-4096-8ce5-88e2a08fa7b6.webp",
+   "characters": [
+    1052,
+    1042,
+    1031,
+    1033
+   ],
+   "recording": null,
+   "liveType": 2,
+   "hasAfter": false,
+   "video": false,
+   "stage": 3,
+   "venue": "部室"
+  },
+  {
+   "archiveId": "ef206260-880f-4c94-a369-5ae7aa0f26e5",
+   "name": "私も朗読をしたいと思います。",
+   "liveStart": "2025-07-12T04:50:00.619Z",
+   "playingTime": 1860,
+   "thumbnail": "live/thumbnails/a05e36fe-7a7e-412e-9ea2-cb0cf623bbdd.webp",
+   "characters": [
+    1041
+   ],
+   "recording": "alst",
+   "liveType": 2,
+   "hasAfter": true,
+   "video": true,
+   "stage": 3,
+   "venue": "部室",
+   "viewer": {
+    "id": "wm-20250712",
+    "songs": 0,
+    "members": 0
+   }
+  },
+  {
+   "archiveId": "bdb11592-9b22-4fe1-80ec-f3b59197cc05",
+   "name": "村野さやかのラジオ 第14回",
+   "liveStart": "2025-07-14T11:20:00.874Z",
+   "playingTime": 2100,
+   "thumbnail": "live/thumbnails/60fdf383-b906-425e-a12c-fd6b964829df.webp",
+   "characters": [
+    1051,
+    1032
+   ],
+   "recording": "alst",
+   "liveType": 2,
+   "hasAfter": true,
+   "video": true,
+   "stage": 9,
+   "venue": "さやか自室",
+   "viewer": {
+    "id": "wm-20250714",
+    "songs": 0,
+    "members": 2
+   }
+  },
+  {
+   "archiveId": "4ccfce94-d745-4859-ae13-33bd8a27e128",
+   "name": "出動！ルリルリなんでも調査隊！",
+   "liveStart": "2025-07-17T11:20:00.859Z",
+   "playingTime": 2220,
+   "thumbnail": "live/thumbnails/0fe966d1-aa9f-491f-9ef3-11bd1c1e1218.webp",
+   "characters": [
+    1052,
+    1033
+   ],
+   "recording": "alst",
+   "liveType": 2,
+   "hasAfter": true,
+   "video": true,
+   "stage": 15,
+   "venue": "瑠璃乃自室",
+   "viewer": {
+    "id": "wm-20250717",
+    "songs": 0,
+    "members": 2
+   }
+  },
+  {
+   "archiveId": "af2cc5a9-24af-4f81-921c-ef13a0110217",
+   "name": "セラス 柳田 リリエンフェルトのヒミツ",
+   "liveStart": "2025-07-19T04:50:00.746Z",
+   "playingTime": 1800,
+   "thumbnail": "live/thumbnails/f8e40974-8f01-45c9-a42a-783b87285b1a.webp",
+   "characters": [
+    1051,
+    1031
+   ],
+   "recording": "alst",
+   "liveType": 2,
+   "hasAfter": true,
+   "video": true,
+   "stage": 6,
+   "venue": "花帆自室",
+   "viewer": {
+    "id": "wm-20250719",
+    "songs": 0,
+    "members": 2
+   }
+  },
+  {
+   "archiveId": "35429742-42dc-472d-a397-ea255f6738ef",
+   "name": "蓮ノ空メンバーの性格を暴く！？",
+   "liveStart": "2025-07-21T11:20:00.373Z",
+   "playingTime": 2040,
+   "thumbnail": "live/thumbnails/f65136cc-509e-4a1a-a4d8-1e9e78f08a47.webp",
+   "characters": [
+    1043
+   ],
+   "recording": "alst",
+   "liveType": 2,
+   "hasAfter": true,
+   "video": true,
+   "stage": 28,
+   "venue": "姫芽自室",
+   "viewer": {
+    "id": "wm-20250721",
+    "songs": 0,
+    "members": 1
+   }
+  },
+  {
+   "archiveId": "9a68627f-9f17-4519-aea3-382c5084e9c1",
+   "name": "スリーズブーケで読書のお話！",
+   "liveStart": "2025-07-24T11:50:00.584Z",
+   "playingTime": 2040,
+   "thumbnail": "live/thumbnails/ba4bfc15-7ad8-4132-ad55-ab3c33bf5d94.webp",
+   "characters": [
+    1041,
+    1031
+   ],
+   "recording": "alst",
+   "liveType": 2,
+   "hasAfter": true,
+   "video": true,
+   "stage": 6,
+   "venue": "花帆自室",
+   "viewer": {
+    "id": "wm-20250724",
+    "songs": 0,
+    "members": 2
+   }
+  },
+  {
+   "archiveId": "d11fcef3-973c-4754-9393-1501ace2744d",
+   "name": "カラオケEdel Noteへようこそ。",
+   "liveStart": "2025-07-26T04:50:00.736Z",
+   "playingTime": 2040,
+   "thumbnail": "live/thumbnails/c0abbc7e-6e2a-46fa-bfca-a79fd3b5390a.webp",
+   "characters": [
+    1052,
+    1051
+   ],
+   "recording": "alst",
+   "liveType": 2,
+   "hasAfter": true,
+   "video": true,
+   "stage": 7,
+   "venue": "レッスンルーム",
+   "viewer": {
+    "id": "wm-20250726",
+    "songs": 0,
+    "members": 2
+   }
+  },
+  {
+   "archiveId": "e142cdd0-9a01-4708-b4a3-6cdfcb451db0",
+   "name": "夏休みの予定を決めましょう",
+   "liveStart": "2025-07-28T11:20:00.373Z",
+   "playingTime": 1920,
+   "thumbnail": "live/thumbnails/aa002be1-b4d5-4e2e-b7c2-b3b28c576ef6.webp",
+   "characters": [
+    1042,
+    1032
+   ],
+   "recording": "alst",
+   "liveType": 2,
+   "hasAfter": true,
+   "video": true,
+   "stage": 9,
+   "venue": "さやか自室",
+   "viewer": {
+    "id": "wm-20250728",
+    "songs": 0,
+    "members": 2
+   }
+  },
+  {
+   "archiveId": "25d1ee5f-b665-4a9c-83c2-84f0297b154b",
+   "name": "小三角がなんでもネーミング！？",
+   "liveStart": "2025-07-31T11:20:00.668Z",
+   "playingTime": 1740,
+   "thumbnail": "live/thumbnails/5ab3629b-e722-47ff-99c2-1b53f6e2ead2.webp",
+   "characters": [
+    1041,
+    1042,
+    1043
+   ],
+   "recording": "alst",
+   "liveType": 2,
+   "hasAfter": true,
+   "video": true,
+   "stage": 29,
+   "venue": "小鈴自室",
+   "viewer": {
+    "id": "wm-20250731",
+    "songs": 0,
+    "members": 3
+   }
+  },
+  {
+   "archiveId": "cc8534a4-b26a-4bd6-b6ba-658eef924e04",
+   "name": "このあと花帆ちゃんなんて言う？",
+   "liveStart": "2025-08-02T04:50:00.447Z",
+   "playingTime": 2945,
+   "thumbnail": "live/thumbnails/8caac23e-4520-4601-8887-67f1e61505f6.webp",
+   "characters": [
+    1052,
+    1041,
+    1032,
+    1033
+   ],
+   "recording": null,
+   "liveType": 2,
+   "hasAfter": true,
+   "video": false,
+   "stage": 3,
+   "venue": "部室"
+  },
+  {
+   "archiveId": "195bb9fe-dd95-493f-bed6-2a59f38476f5",
+   "name": "桂城 泉のASMR",
+   "liveStart": "2025-08-04T11:20:00.798Z",
+   "playingTime": 1800,
+   "thumbnail": "live/thumbnails/3bfc40b3-1baa-4681-95bd-fac45dad1750.webp",
+   "characters": [
+    1051
+   ],
+   "recording": "alst",
+   "liveType": 2,
+   "hasAfter": true,
+   "video": true,
+   "stage": 3,
+   "venue": "部室",
+   "viewer": {
+    "id": "wm-20250804",
+    "songs": 0,
+    "members": 0
+   }
+  },
+  {
+   "archiveId": "d8bf693b-a0c0-4160-9c1f-df8d14c9b009",
+   "name": "メンバーのお悩みを解決！",
+   "liveStart": "2025-08-07T11:20:00.277Z",
+   "playingTime": 1860,
+   "thumbnail": "live/thumbnails/0e2a39a4-b195-4b18-8db4-a211ef90ce09.webp",
+   "characters": [
+    1033
+   ],
+   "recording": "alst",
+   "liveType": 2,
+   "hasAfter": true,
+   "video": true,
+   "stage": 15,
+   "venue": "瑠璃乃自室",
+   "viewer": {
+    "id": "wm-20250807",
+    "songs": 0,
+    "members": 1
+   }
+  },
+  {
+   "archiveId": "fb796878-537c-4274-b080-95dcea7041e0",
+   "name": "セラス柳田川柳の世界へようこそ。",
+   "liveStart": "2025-08-09T04:50:00.666Z",
+   "playingTime": 2280,
+   "thumbnail": "live/thumbnails/53ec4890-a8c9-4bcd-84c1-067510a081fc.webp",
+   "characters": [
+    1052
+   ],
+   "recording": "alst",
+   "liveType": 2,
+   "hasAfter": true,
+   "video": true,
+   "stage": 3,
+   "venue": "部室",
+   "viewer": {
+    "id": "wm-20250809",
+    "songs": 0,
+    "members": 0
+   }
+  },
+  {
+   "archiveId": "4bdab8b2-0894-464b-ba11-9beec6224da4",
+   "name": "もちろん今年も！合宿ラジオ！",
+   "liveStart": "2025-08-11T11:50:00.702Z",
+   "playingTime": 1800,
+   "thumbnail": "live/thumbnails/15c51e8b-82e1-4703-8104-d64a0e0a38b9.webp",
+   "characters": [
+    1052,
+    1051,
+    1041,
+    1042,
+    1043,
+    1031,
+    1032,
+    1033
+   ],
+   "recording": "alst",
+   "liveType": 2,
+   "hasAfter": true,
+   "video": true,
+   "stage": 3,
+   "venue": "部室",
+   "viewer": {
+    "id": "wm-20250811",
+    "songs": 0,
+    "members": 0
+   }
+  },
+  {
+   "archiveId": "ed89593b-3b0c-4de3-9758-2ed1519634fe",
+   "name": "三連華の日常。",
+   "liveStart": "2025-08-13T11:20:00.568Z",
+   "playingTime": 2344,
+   "thumbnail": "live/thumbnails/63b68a50-7667-4262-a170-5de9a5ebfcfa.webp",
+   "characters": [
+    1031,
+    1032,
+    1033
+   ],
+   "recording": null,
+   "liveType": 2,
+   "hasAfter": false,
+   "video": false,
+   "stage": 15,
+   "venue": "瑠璃乃自室"
+  },
+  {
+   "archiveId": "097ebe03-20a1-4f66-af9c-191c8dd5d992",
+   "name": "この徒町、何の徒町！？",
+   "liveStart": "2025-08-16T04:50:00.849Z",
+   "playingTime": 1380,
+   "thumbnail": "live/thumbnails/a7f8c0cd-14d8-40ad-b8e4-a4faa98e6187.webp",
+   "characters": [
+    1042,
+    1043,
+    1031
+   ],
+   "recording": "alst",
+   "liveType": 2,
+   "hasAfter": false,
+   "video": true,
+   "stage": 3,
+   "venue": "部室",
+   "viewer": {
+    "id": "wm-20250816",
+    "songs": 0,
+    "members": 3
+   }
+  },
+  {
+   "archiveId": "a6fe0908-6dcc-4774-a6ff-70f39a6d7911",
+   "name": "ついにこの三人が揃いました",
+   "liveStart": "2025-08-21T11:20:00.59Z",
+   "playingTime": 1500,
+   "thumbnail": "live/thumbnails/849a66fb-8a77-4353-ae89-f9c8c32b7c5c.webp",
+   "characters": [
+    1052,
+    1042,
+    1033
+   ],
+   "recording": "alst",
+   "liveType": 2,
+   "hasAfter": true,
+   "video": true,
+   "stage": 3,
+   "venue": "部室",
+   "viewer": {
+    "id": "wm-20250821",
+    "songs": 0,
+    "members": 3
+   }
+  },
+  {
+   "archiveId": "8424c2e1-9809-4d93-b741-0fa04450f82f",
+   "name": "今日も楽しく個人配信！",
+   "liveStart": "2025-08-23T04:50:00.455Z",
+   "playingTime": 1800,
+   "thumbnail": "live/thumbnails/95b0f771-6b7f-491b-970a-b6e1dee897ec.webp",
+   "characters": [
+    1031
+   ],
+   "recording": "alst",
+   "liveType": 2,
+   "hasAfter": true,
+   "video": true,
+   "stage": 6,
+   "venue": "花帆自室",
+   "viewer": {
+    "id": "wm-20250823",
+    "songs": 0,
+    "members": 1
+   }
+  },
+  {
+   "archiveId": "ac9bb4b7-e3cc-4e69-9483-8586d5b69261",
+   "name": "吟子ちゃんのイメージを語ろう！",
+   "liveStart": "2025-08-25T11:20:00.661Z",
+   "playingTime": 2100,
+   "thumbnail": "live/thumbnails/c0aead18-ecc8-4d80-abb1-def4e4e30610.webp",
+   "characters": [
+    1041,
+    1043
+   ],
+   "recording": "alst",
+   "liveType": 2,
+   "hasAfter": true,
+   "video": true,
+   "stage": 28,
+   "venue": "姫芽自室",
+   "viewer": {
+    "id": "wm-20250825",
+    "songs": 0,
+    "members": 2
+   }
+  },
+  {
+   "archiveId": "923a7063-ee6b-4447-95ad-39619efd0a44",
+   "name": "わたしの子供時代について",
+   "liveStart": "2025-08-28T11:20:00.415Z",
+   "playingTime": 1440,
+   "thumbnail": "live/thumbnails/0114854c-1928-45d2-a0f3-9c4536afe6d9.webp",
+   "characters": [
+    1032
+   ],
+   "recording": "alst",
+   "liveType": 2,
+   "hasAfter": true,
+   "video": true,
+   "stage": 9,
+   "venue": "さやか自室",
+   "viewer": {
+    "id": "wm-20250828",
+    "songs": 0,
+    "members": 1
    }
   },
   {
@@ -578,6 +5615,7 @@
     1033
    ],
    "recording": "alst",
+   "liveType": 1,
    "video": true,
    "stage": 36,
    "venue": "徳光海岸2508",
@@ -585,6 +5623,308 @@
     "id": "fes-20250829",
     "songs": 6,
     "members": 8
+   }
+  },
+  {
+   "archiveId": "9a6bdd83-5b31-4532-9043-22e39f0f9269",
+   "name": "大沢瑠璃乃生誕祭 ~18歳編~",
+   "liveStart": "2025-09-01T11:22:01.749Z",
+   "playingTime": 3125,
+   "thumbnail": "live/thumbnails/3fd8647f-8004-490c-b7d1-d57553747099.webp",
+   "characters": [
+    1043,
+    1031,
+    1032,
+    1033
+   ],
+   "recording": null,
+   "liveType": 2,
+   "hasAfter": true,
+   "video": false,
+   "stage": 3,
+   "venue": "部室"
+  },
+  {
+   "archiveId": "e5a3f53c-3976-4b22-a01a-d1410be472c2",
+   "name": "2年生ズで振り返り",
+   "liveStart": "2025-09-04T11:20:01.233Z",
+   "playingTime": 1740,
+   "thumbnail": "live/thumbnails/059dee6b-d9f2-4689-9577-27d3da160736.webp",
+   "characters": [
+    1051,
+    1041,
+    1042,
+    1043
+   ],
+   "recording": "alst",
+   "liveType": 2,
+   "hasAfter": true,
+   "video": true,
+   "stage": 3,
+   "venue": "部室",
+   "viewer": {
+    "id": "wm-20250904",
+    "songs": 0,
+    "members": 4
+   }
+  },
+  {
+   "archiveId": "5e5bacb7-69f2-4c6c-a1af-8b1fe8cd38a3",
+   "name": "金沢について解説します。",
+   "liveStart": "2025-09-06T04:50:00.679Z",
+   "playingTime": 2040,
+   "thumbnail": "live/thumbnails/06dff960-53b2-4b82-98c6-6261b54597a5.webp",
+   "characters": [
+    1052,
+    1041
+   ],
+   "recording": "alst",
+   "liveType": 2,
+   "hasAfter": true,
+   "video": true,
+   "stage": 27,
+   "venue": "吟子自室",
+   "viewer": {
+    "id": "wm-20250906",
+    "songs": 0,
+    "members": 2
+   }
+  },
+  {
+   "archiveId": "d9acb1de-e800-4360-93b4-8e951d1e239d",
+   "name": "魔法の布が存在するらしいです・・・！",
+   "liveStart": "2025-09-08T11:20:00.408Z",
+   "playingTime": 1500,
+   "thumbnail": "live/thumbnails/10d3e3db-374f-4c72-83c4-f11578d919a7.webp",
+   "characters": [
+    1042,
+    1031
+   ],
+   "recording": "alst",
+   "liveType": 2,
+   "hasAfter": true,
+   "video": true,
+   "stage": 3,
+   "venue": "部室",
+   "viewer": {
+    "id": "wm-20250908",
+    "songs": 0,
+    "members": 1
+   }
+  },
+  {
+   "archiveId": "1609c406-5d29-4289-92f9-ff03386431fd",
+   "name": "Edel Noteの練習配信",
+   "liveStart": "2025-09-11T11:20:00.461Z",
+   "playingTime": 1740,
+   "thumbnail": "live/thumbnails/997cb938-92f0-42ce-9b69-612992abdb5f.webp",
+   "characters": [
+    1052,
+    1051
+   ],
+   "recording": "alst",
+   "liveType": 2,
+   "hasAfter": true,
+   "video": true,
+   "stage": 7,
+   "venue": "レッスンルーム",
+   "viewer": {
+    "id": "wm-20250911",
+    "songs": 0,
+    "members": 2
+   }
+  },
+  {
+   "archiveId": "35135274-5883-4974-b4b4-8717fcadd457",
+   "name": "おえかきあんようじだよ",
+   "liveStart": "2025-09-13T11:20:01.957Z",
+   "playingTime": 2582,
+   "thumbnail": "live/thumbnails/920b469e-d0c1-4e46-9d60-eb7eb6c809c5.webp",
+   "characters": [
+    1043
+   ],
+   "recording": null,
+   "liveType": 2,
+   "hasAfter": true,
+   "video": false,
+   "stage": 3,
+   "venue": "部室"
+  },
+  {
+   "archiveId": "51e76a5d-4895-4963-a632-9a77882f6a57",
+   "name": "さやかちゃんお借りします！",
+   "liveStart": "2025-09-15T11:20:00.712Z",
+   "playingTime": 1740,
+   "thumbnail": "live/thumbnails/97e34899-1249-4d82-8e6e-dbafe9833cc9.webp",
+   "characters": [
+    1032,
+    1033
+   ],
+   "recording": "alst",
+   "liveType": 2,
+   "hasAfter": true,
+   "video": true,
+   "stage": 3,
+   "venue": "部室",
+   "viewer": {
+    "id": "wm-20250915",
+    "songs": 0,
+    "members": 2
+   }
+  },
+  {
+   "archiveId": "6b1a615b-15e1-4f8c-981f-eb2f8afd55f3",
+   "name": "いっぱい踊っちゃおう！",
+   "liveStart": "2025-09-18T11:20:01.176Z",
+   "playingTime": 2040,
+   "thumbnail": "live/thumbnails/75960ca7-a6a9-42d7-bafa-f2af36be7b92.webp",
+   "characters": [
+    1052,
+    1031
+   ],
+   "recording": "alst",
+   "liveType": 2,
+   "hasAfter": true,
+   "video": true,
+   "stage": 3,
+   "venue": "部室",
+   "viewer": {
+    "id": "wm-20250918",
+    "songs": 0,
+    "members": 2
+   }
+  },
+  {
+   "archiveId": "a1a28d06-846f-4b05-82d5-3f317d9a057a",
+   "name": "コーヒーについて。",
+   "liveStart": "2025-09-20T04:50:01.416Z",
+   "playingTime": 1980,
+   "thumbnail": "live/thumbnails/d200f7d0-cc7a-4a82-a998-13dc95a02630.webp",
+   "characters": [
+    1041
+   ],
+   "recording": "alst",
+   "liveType": 2,
+   "hasAfter": true,
+   "video": true,
+   "stage": 27,
+   "venue": "吟子自室",
+   "viewer": {
+    "id": "wm-20250920",
+    "songs": 0,
+    "members": 1
+   }
+  },
+  {
+   "archiveId": "ab66e037-c952-4578-8578-114ac8e32822",
+   "name": "村野さやかのラジオ 第15回",
+   "liveStart": "2025-09-22T11:20:00.405Z",
+   "playingTime": 1800,
+   "thumbnail": "live/thumbnails/ed0d8d33-2572-4c3e-aeee-9c37e3681dd8.webp",
+   "characters": [
+    1032
+   ],
+   "recording": "alst",
+   "liveType": 2,
+   "hasAfter": true,
+   "video": true,
+   "stage": 9,
+   "venue": "さやか自室",
+   "viewer": {
+    "id": "wm-20250922",
+    "songs": 0,
+    "members": 1
+   }
+  },
+  {
+   "archiveId": "fc5e44f5-93d8-447d-8d96-d411f38fedf0",
+   "name": "安養寺姫芽生誕祭 ~17歳編~",
+   "liveStart": "2025-09-24T11:20:00.683Z",
+   "playingTime": 2220,
+   "thumbnail": "live/thumbnails/ee939ce3-78e5-4fc4-991d-0b5691106239.webp",
+   "characters": [
+    1051,
+    1041,
+    1042,
+    1043,
+    1033
+   ],
+   "recording": null,
+   "liveType": 2,
+   "hasAfter": true,
+   "video": false,
+   "stage": 3,
+   "venue": "部室"
+  },
+  {
+   "archiveId": "52f69040-d53e-472e-8c1a-cfe4975a9034",
+   "name": "Ruri&Toでカラオケ蓮ノ空！",
+   "liveStart": "2025-09-27T04:50:01.881Z",
+   "playingTime": 1710,
+   "thumbnail": "live/thumbnails/1a085ac3-5a97-4f2d-bad7-cd475bcc9353.webp",
+   "characters": [
+    1052,
+    1042,
+    1032,
+    1033
+   ],
+   "recording": "alst",
+   "liveType": 2,
+   "hasAfter": true,
+   "video": true,
+   "stage": 7,
+   "venue": "レッスンルーム",
+   "viewer": {
+    "id": "wm-20250927",
+    "songs": 0,
+    "members": 4
+   }
+  },
+  {
+   "archiveId": "ae632b37-2dc9-4ad7-80f1-ac6a01f0aaf9",
+   "name": "PRINCEε>ε>でカラオケ蓮ノ空！",
+   "liveStart": "2025-09-29T11:20:00.691Z",
+   "playingTime": 1800,
+   "thumbnail": "live/thumbnails/cdda248c-14fe-4509-beb1-4ac6d4683a10.webp",
+   "characters": [
+    1051,
+    1041,
+    1043,
+    1031
+   ],
+   "recording": "alst",
+   "liveType": 2,
+   "hasAfter": true,
+   "video": true,
+   "stage": 7,
+   "venue": "レッスンルーム",
+   "viewer": {
+    "id": "wm-20250929",
+    "songs": 0,
+    "members": 4
+   }
+  },
+  {
+   "archiveId": "1785f09e-6884-4969-8c65-ff3821a1ed76",
+   "name": "今年も〇〇の日がやってきた！",
+   "liveStart": "2025-10-01T11:20:01.143Z",
+   "playingTime": 1740,
+   "thumbnail": "live/thumbnails/3a701672-fdf4-425c-b5fb-9a7a17c7a9d3.webp",
+   "characters": [
+    1031,
+    1032,
+    1033
+   ],
+   "recording": "alst",
+   "liveType": 2,
+   "hasAfter": true,
+   "video": true,
+   "stage": 3,
+   "venue": "部室",
+   "viewer": {
+    "id": "wm-20251001",
+    "songs": 0,
+    "members": 3
    }
   },
   {
@@ -604,6 +5944,7 @@
     1033
    ],
    "recording": null,
+   "liveType": 1,
    "video": true
   },
   {
@@ -623,7 +5964,192 @@
     1033
    ],
    "recording": null,
+   "liveType": 1,
    "video": true
+  },
+  {
+   "archiveId": "79e330db-7436-424e-a7ff-1e43c21ade23",
+   "name": "いっぱい踊っちゃおう！姫芽&さやかバージョン！",
+   "liveStart": "2025-10-09T11:20:00.434Z",
+   "playingTime": 1860,
+   "thumbnail": "live/thumbnails/e677f4db-8f03-4340-a4c4-d0b34f06ce04.webp",
+   "characters": [
+    1043,
+    1032
+   ],
+   "recording": "alst",
+   "liveType": 2,
+   "hasAfter": true,
+   "video": true,
+   "stage": 3,
+   "venue": "部室",
+   "viewer": {
+    "id": "wm-20251009",
+    "songs": 0,
+    "members": 2
+   }
+  },
+  {
+   "archiveId": "eebbcbb9-bd8b-4c5d-8892-d6e3ad8c5576",
+   "name": "失敗から学ぼう！",
+   "liveStart": "2025-10-11T04:50:00.7Z",
+   "playingTime": 1800,
+   "thumbnail": "live/thumbnails/0ff31677-da22-432b-8f00-e47f91519356.webp",
+   "characters": [
+    1042
+   ],
+   "recording": "alst",
+   "liveType": 2,
+   "hasAfter": true,
+   "video": true,
+   "stage": 29,
+   "venue": "小鈴自室",
+   "viewer": {
+    "id": "wm-20251011",
+    "songs": 0,
+    "members": 1
+   }
+  },
+  {
+   "archiveId": "a1aaf6f8-1f75-4aaf-bc2f-efaa523644ef",
+   "name": "セラスちゃんこのあとなんて言う？",
+   "liveStart": "2025-10-13T11:20:00.911Z",
+   "playingTime": 2878,
+   "thumbnail": "live/thumbnails/6b84c464-e224-4799-97c2-bb9995a65683.webp",
+   "characters": [
+    1051,
+    1041,
+    1031
+   ],
+   "recording": null,
+   "liveType": 2,
+   "hasAfter": true,
+   "video": false,
+   "stage": 3,
+   "venue": "部室"
+  },
+  {
+   "archiveId": "4905fec5-91ba-478a-b5c6-c646f6a3359d",
+   "name": "朗読するよ！",
+   "liveStart": "2025-10-16T11:20:01.088Z",
+   "playingTime": 1800,
+   "thumbnail": "live/thumbnails/1326dc1f-fd99-49bd-b9ce-b7d7cc000fa9.webp",
+   "characters": [
+    1031
+   ],
+   "recording": "alst",
+   "liveType": 2,
+   "hasAfter": true,
+   "video": true,
+   "stage": 3,
+   "venue": "部室",
+   "viewer": {
+    "id": "wm-20251016",
+    "songs": 0,
+    "members": 0
+   }
+  },
+  {
+   "archiveId": "8f202120-9ce9-450f-890a-393163c6d471",
+   "name": "いっぱい踊っちゃおう！吟子&瑠璃乃バージョン！",
+   "liveStart": "2025-10-18T04:50:01.045Z",
+   "playingTime": 2160,
+   "thumbnail": "live/thumbnails/f49b8456-9d43-46de-8d30-760671a1bb20.webp",
+   "characters": [
+    1041,
+    1033
+   ],
+   "recording": null,
+   "liveType": 2,
+   "hasAfter": true,
+   "video": true,
+   "stage": 3,
+   "venue": "部室"
+  },
+  {
+   "archiveId": "2a34d8cb-a5a3-47b6-ba6d-4e27f2cf8063",
+   "name": "百生吟子生誕祭 ~17歳編~",
+   "liveStart": "2025-10-20T11:19:59.99Z",
+   "playingTime": 2160,
+   "thumbnail": "live/thumbnails/777450fe-45eb-49f3-8922-5daa58481cc8.webp",
+   "characters": [
+    1051,
+    1041,
+    1042,
+    1043,
+    1031
+   ],
+   "recording": "alst",
+   "liveType": 2,
+   "hasAfter": true,
+   "video": true,
+   "stage": 3,
+   "venue": "部室",
+   "viewer": {
+    "id": "wm-20251020",
+    "songs": 0,
+    "members": 5
+   }
+  },
+  {
+   "archiveId": "ef074d9d-1728-4c1e-aaa3-06e789bc7b79",
+   "name": "一問一答です",
+   "liveStart": "2025-10-23T11:50:00.771Z",
+   "playingTime": 2165,
+   "thumbnail": "live/thumbnails/18c73145-52c2-46c3-bb41-848212f35f35.webp",
+   "characters": [
+    1032
+   ],
+   "recording": null,
+   "liveType": 2,
+   "hasAfter": false,
+   "video": false,
+   "stage": 9,
+   "venue": "さやか自室"
+  },
+  {
+   "archiveId": "526b37eb-bc33-420c-8650-0796c72dff84",
+   "name": "観察結果を報告しよう",
+   "liveStart": "2025-10-25T04:50:00.638Z",
+   "playingTime": 1190,
+   "thumbnail": "live/thumbnails/c5ee9128-090e-40dc-8369-ba1a6b6dd804.webp",
+   "characters": [
+    1051
+   ],
+   "recording": "alst",
+   "liveType": 2,
+   "hasAfter": true,
+   "video": true,
+   "stage": 32,
+   "venue": "泉自室",
+   "viewer": {
+    "id": "wm-20251025",
+    "songs": 0,
+    "members": 1
+   }
+  },
+  {
+   "archiveId": "5611ab68-a65d-468c-b61c-1e2d5be3a8b6",
+   "name": "トリックオアトリート！！！",
+   "liveStart": "2025-10-27T11:20:00.999Z",
+   "playingTime": 7140,
+   "thumbnail": "live/thumbnails/b0822374-4d5c-4ea3-b388-5b348ad42204.webp",
+   "characters": [
+    1052,
+    1042,
+    1033
+   ],
+   "recording": "alst",
+   "liveType": 2,
+   "hasAfter": true,
+   "video": true,
+   "stage": 3,
+   "venue": "部室",
+   "viewer": {
+    "id": "wm-20251027",
+    "songs": 0,
+    "members": 3
+   }
   },
   {
    "archiveId": "d225bb09-99fb-4100-ab55-c979b7e7b1df",
@@ -642,6 +6168,7 @@
     1033
    ],
    "recording": "alst",
+   "liveType": 1,
    "video": true,
    "stage": 37,
    "venue": "八重咲ステージ2510",
@@ -650,6 +6177,361 @@
     "songs": 8,
     "members": 8
    }
+  },
+  {
+   "archiveId": "aa58a37d-5745-4699-858d-f9c960a6941a",
+   "name": "DOLLCHESTRAで竜胆祭振り返り",
+   "liveStart": "2025-11-01T11:50:00.88Z",
+   "playingTime": 1680,
+   "thumbnail": "live/thumbnails/b0e6d9e7-be1a-4cf2-b31b-57facc7f846e.webp",
+   "characters": [
+    1042,
+    1032
+   ],
+   "recording": "alst",
+   "liveType": 2,
+   "hasAfter": true,
+   "video": true,
+   "stage": 3,
+   "venue": "部室",
+   "viewer": {
+    "id": "wm-20251101",
+    "songs": 0,
+    "members": 2
+   }
+  },
+  {
+   "archiveId": "248acebc-7f5f-4070-89b1-5ad1ae3e7f75",
+   "name": "姫芽先輩のイメージを語りましょう",
+   "liveStart": "2025-11-03T11:51:00.452Z",
+   "playingTime": 1860,
+   "thumbnail": "live/thumbnails/031e63b9-2995-4870-a47d-2980225de697.webp",
+   "characters": [
+    1052,
+    1043
+   ],
+   "recording": "alst",
+   "liveType": 2,
+   "hasAfter": true,
+   "video": true,
+   "stage": 34,
+   "venue": "セラス自室",
+   "viewer": {
+    "id": "wm-20251103",
+    "songs": 0,
+    "members": 2
+   }
+  },
+  {
+   "archiveId": "19dd9fb7-7a9a-4d24-bf60-651edcd7b277",
+   "name": "蓮ノ空あるある",
+   "liveStart": "2025-11-06T11:20:00.687Z",
+   "playingTime": 2165,
+   "thumbnail": "live/thumbnails/7238e07c-9d7d-4092-b121-cbb0393663d9.webp",
+   "characters": [
+    1051,
+    1041,
+    1032
+   ],
+   "recording": null,
+   "liveType": 2,
+   "hasAfter": false,
+   "video": false,
+   "stage": 3,
+   "venue": "部室"
+  },
+  {
+   "archiveId": "025f6841-ef5b-4bc2-8ec4-3754724e93c3",
+   "name": "大沢瑠璃乃のASMR！",
+   "liveStart": "2025-11-13T11:20:01.631Z",
+   "playingTime": 1740,
+   "thumbnail": "live/thumbnails/eab9e2f8-d304-401e-ac51-654b9149d603.webp",
+   "characters": [
+    1033
+   ],
+   "recording": "alst",
+   "liveType": 2,
+   "hasAfter": true,
+   "video": true,
+   "stage": 3,
+   "venue": "部室",
+   "viewer": {
+    "id": "wm-20251113",
+    "songs": 0,
+    "members": 0
+   }
+  },
+  {
+   "archiveId": "3f8e65d4-9d31-49a9-872a-aafbdf371649",
+   "name": "カラオケ蓮ノ空 スリーズブーケ編！",
+   "liveStart": "2025-11-15T04:50:00.94Z",
+   "playingTime": 1560,
+   "thumbnail": "live/thumbnails/eb64720d-6ab7-4549-9573-535fb23ab49a.webp",
+   "characters": [
+    1041,
+    1031
+   ],
+   "recording": "alst",
+   "liveType": 2,
+   "hasAfter": true,
+   "video": true,
+   "stage": 7,
+   "venue": "レッスンルーム",
+   "viewer": {
+    "id": "wm-20251115",
+    "songs": 0,
+    "members": 2
+   }
+  },
+  {
+   "archiveId": "8cf239a6-ee24-4afa-bd80-4961aca9a279",
+   "name": "インタビューしてきちゃいました〜",
+   "liveStart": "2025-11-17T11:20:00.844Z",
+   "playingTime": 1927,
+   "thumbnail": "live/thumbnails/3305a5cb-eacd-4866-ad45-1108a193ef56.webp",
+   "characters": [
+    1041,
+    1042,
+    1043
+   ],
+   "recording": null,
+   "liveType": 2,
+   "hasAfter": false,
+   "video": false,
+   "stage": 3,
+   "venue": "部室"
+  },
+  {
+   "archiveId": "3505d16e-1cc9-4a28-b71c-15d159866aee",
+   "name": "いっぱい踊っちゃおう！泉&小鈴バージョン！",
+   "liveStart": "2025-11-24T11:20:00.784Z",
+   "playingTime": 1740,
+   "thumbnail": "live/thumbnails/0ab57fb8-801e-4876-9420-c4ec678db70c.webp",
+   "characters": [
+    1051,
+    1042
+   ],
+   "recording": "alst",
+   "liveType": 2,
+   "hasAfter": true,
+   "video": true,
+   "stage": 3,
+   "venue": "部室",
+   "viewer": {
+    "id": "wm-20251124",
+    "songs": 0,
+    "members": 2
+   }
+  },
+  {
+   "archiveId": "3a62a915-7689-4c40-80ef-01d67e931e95",
+   "name": "桂城 泉の雑談配信",
+   "liveStart": "2025-11-27T11:20:01.212Z",
+   "playingTime": 1680,
+   "thumbnail": "live/thumbnails/f4290552-dda9-49f7-a274-4ff3611bf9db.webp",
+   "characters": [
+    1052,
+    1051
+   ],
+   "recording": "alst",
+   "liveType": 2,
+   "hasAfter": true,
+   "video": true,
+   "stage": 32,
+   "venue": "泉自室",
+   "viewer": {
+    "id": "wm-20251127",
+    "songs": 0,
+    "members": 1
+   }
+  },
+  {
+   "archiveId": "83c5bb7d-2304-473f-8882-9e98b22282c7",
+   "name": "さやかちゃんこのあとなんて言う？",
+   "liveStart": "2025-11-29T04:50:00.892Z",
+   "playingTime": 2698,
+   "thumbnail": "live/thumbnails/16cc3770-83b3-403c-be43-2a780a468776.webp",
+   "characters": [
+    1042,
+    1031,
+    1033
+   ],
+   "recording": null,
+   "liveType": 2,
+   "hasAfter": true,
+   "video": false,
+   "stage": 3,
+   "venue": "部室"
+  },
+  {
+   "archiveId": "814e8a00-d4fa-4426-b883-3817981ef8ae",
+   "name": "桂城 泉 生誕祭 ~17歳編~",
+   "liveStart": "2025-12-01T11:20:00.659Z",
+   "playingTime": 2400,
+   "thumbnail": "live/thumbnails/5cd03086-82cb-42f5-8449-99d45b773cfd.webp",
+   "characters": [
+    1052,
+    1051,
+    1041,
+    1042,
+    1043
+   ],
+   "recording": "alst",
+   "liveType": 2,
+   "hasAfter": true,
+   "video": true,
+   "stage": 3,
+   "venue": "部室",
+   "viewer": {
+    "id": "wm-20251201",
+    "songs": 0,
+    "members": 5
+   }
+  },
+  {
+   "archiveId": "3be74430-dd91-46e7-a423-09f664a00132",
+   "name": "ファッションショーを開催します",
+   "liveStart": "2025-12-08T11:20:00.866Z",
+   "playingTime": 1918,
+   "thumbnail": "live/thumbnails/bf967cdf-ad99-4910-9fbc-23341b5d486e.webp",
+   "characters": [
+    1052,
+    1051,
+    1031
+   ],
+   "recording": null,
+   "liveType": 2,
+   "hasAfter": false,
+   "video": false,
+   "stage": 3,
+   "venue": "部室"
+  },
+  {
+   "archiveId": "ae01e261-b283-4f52-9252-7d26ff3add43",
+   "name": "村野さやかのASMR",
+   "liveStart": "2025-12-11T11:20:01.125Z",
+   "playingTime": 1680,
+   "thumbnail": "live/thumbnails/f38a5c4a-4726-404a-bf8a-157643d334b0.webp",
+   "characters": [
+    1032
+   ],
+   "recording": "alst",
+   "liveType": 2,
+   "hasAfter": true,
+   "video": true,
+   "stage": 3,
+   "venue": "部室",
+   "viewer": {
+    "id": "wm-20251211",
+    "songs": 0,
+    "members": 0
+   }
+  },
+  {
+   "archiveId": "deab5504-37f2-4bb6-96e1-45394bdd7c77",
+   "name": "トークテーマ雑談！",
+   "liveStart": "2025-12-13T04:50:00.599Z",
+   "playingTime": 2220,
+   "thumbnail": "live/thumbnails/1678f216-962f-41af-bc55-6f2f2c844c8a.webp",
+   "characters": [
+    1042,
+    1031
+   ],
+   "recording": "alst",
+   "liveType": 2,
+   "hasAfter": true,
+   "video": true,
+   "stage": 29,
+   "venue": "小鈴自室",
+   "viewer": {
+    "id": "wm-20251213",
+    "songs": 0,
+    "members": 2
+   }
+  },
+  {
+   "archiveId": "f48c2634-5a94-4d08-a02b-c1b159efb6a2",
+   "name": "小鈴と姫芽で雑談！",
+   "liveStart": "2025-12-18T11:19:59.881Z",
+   "playingTime": 1740,
+   "thumbnail": "live/thumbnails/031866cf-dd5d-4f89-bfed-89510aa4c895.webp",
+   "characters": [
+    1042,
+    1043
+   ],
+   "recording": "alst",
+   "liveType": 2,
+   "hasAfter": true,
+   "video": true,
+   "stage": 28,
+   "venue": "姫芽自室",
+   "viewer": {
+    "id": "wm-20251218",
+    "songs": 0,
+    "members": 2
+   }
+  },
+  {
+   "archiveId": "bd646a2d-ec5d-4017-aef4-20431e7fcc94",
+   "name": "アンケート対決リベンジ！",
+   "liveStart": "2025-12-20T04:50:00.709Z",
+   "playingTime": 2040,
+   "thumbnail": "live/thumbnails/ddfc8911-adb9-42af-8a53-a70d57481745.webp",
+   "characters": [
+    1043,
+    1033
+   ],
+   "recording": "alst",
+   "liveType": 2,
+   "hasAfter": true,
+   "video": true,
+   "stage": 28,
+   "venue": "姫芽自室",
+   "viewer": {
+    "id": "wm-20251220",
+    "songs": 0,
+    "members": 2
+   }
+  },
+  {
+   "archiveId": "33c29822-ef6b-45c1-b3ed-05dd5b38837f",
+   "name": "カラオケ蓮ノ空 DOLLCHESTRA編！",
+   "liveStart": "2025-12-22T11:20:00.401Z",
+   "playingTime": 1680,
+   "thumbnail": "live/thumbnails/de7fb804-6f9d-41ce-a708-b5daf93501e8.webp",
+   "characters": [
+    1042,
+    1032
+   ],
+   "recording": null,
+   "liveType": 2,
+   "hasAfter": true,
+   "video": true,
+   "stage": 7,
+   "venue": "レッスンルーム"
+  },
+  {
+   "archiveId": "69c4eb48-d166-4dbc-8e13-0040885f79e3",
+   "name": "クリスマスプレゼントのお届けです",
+   "liveStart": "2025-12-25T11:20:00.907Z",
+   "playingTime": 2757,
+   "thumbnail": "live/thumbnails/c7ae12cc-0ad0-492d-8780-ca792880da78.webp",
+   "characters": [
+    1052,
+    1051,
+    1041,
+    1042,
+    1043,
+    1031,
+    1032,
+    1033
+   ],
+   "recording": null,
+   "liveType": 2,
+   "hasAfter": true,
+   "video": false,
+   "stage": 34,
+   "venue": "セラス自室"
   },
   {
    "archiveId": "af23d18c-ba54-41cd-b69e-af391744a6e9",
@@ -668,6 +6550,7 @@
     1033
    ],
    "recording": "alst",
+   "liveType": 1,
    "video": true,
    "stage": 38,
    "venue": "学校前2512",
@@ -675,6 +6558,179 @@
     "id": "fes-20251228",
     "songs": 6,
     "members": 8
+   }
+  },
+  {
+   "archiveId": "d72a8d9e-085a-4222-a44e-f3c9fd122d2d",
+   "name": "三連華でまったり振り返り配信",
+   "liveStart": "2025-12-29T11:20:00.655Z",
+   "playingTime": 2580,
+   "thumbnail": "live/thumbnails/a2a69ee3-b97a-43dc-b159-ac0d323fd076.webp",
+   "characters": [
+    1031,
+    1032,
+    1033
+   ],
+   "recording": "alst",
+   "liveType": 2,
+   "hasAfter": true,
+   "video": true,
+   "stage": 3,
+   "venue": "部室",
+   "viewer": {
+    "id": "wm-20251229",
+    "songs": 0,
+    "members": 0
+   }
+  },
+  {
+   "archiveId": "b27cb687-78fc-44dd-b569-c9c54adafa70",
+   "name": "新年のご挨拶(占い付き)",
+   "liveStart": "2026-01-05T11:20:00.906Z",
+   "playingTime": 1980,
+   "thumbnail": "live/thumbnails/95c30ce6-b404-4b39-ad65-8fed588ff0af.webp",
+   "characters": [
+    1052,
+    1041
+   ],
+   "recording": "alst",
+   "liveType": 2,
+   "hasAfter": true,
+   "video": true,
+   "stage": 3,
+   "venue": "部室",
+   "viewer": {
+    "id": "wm-20260105",
+    "songs": 0,
+    "members": 2
+   }
+  },
+  {
+   "archiveId": "78c62713-c45d-4258-bc4a-b9f9d1874ce0",
+   "name": "あけましておめでとうございます",
+   "liveStart": "2026-01-08T11:20:00.517Z",
+   "playingTime": 1560,
+   "thumbnail": "live/thumbnails/43a9692b-7a6d-458e-994c-7010dde03f51.webp",
+   "characters": [
+    1032
+   ],
+   "recording": "alst",
+   "liveType": 2,
+   "hasAfter": true,
+   "video": true,
+   "stage": 9,
+   "venue": "さやか自室",
+   "viewer": {
+    "id": "wm-20260108",
+    "songs": 0,
+    "members": 1
+   }
+  },
+  {
+   "archiveId": "2bce9268-dd41-4000-8c78-34bb2a30ae27",
+   "name": "ゆっくり話そう。",
+   "liveStart": "2026-01-10T04:50:01.371Z",
+   "playingTime": 1500,
+   "thumbnail": "live/thumbnails/6d43e46e-ad80-4b59-84a1-4f62db669b71.webp",
+   "characters": [
+    1051
+   ],
+   "recording": "alst",
+   "liveType": 2,
+   "hasAfter": true,
+   "video": true,
+   "stage": 32,
+   "venue": "泉自室",
+   "viewer": {
+    "id": "wm-20260110",
+    "songs": 0,
+    "members": 1
+   }
+  },
+  {
+   "archiveId": "ad5deb6a-5e1f-4630-bd39-ad1244e553e8",
+   "name": "帰ってきた！水平思考クイズ！",
+   "liveStart": "2026-01-12T11:20:01.048Z",
+   "playingTime": 1800,
+   "thumbnail": "live/thumbnails/ea0da717-8308-4c68-a430-1d24d1538360.webp",
+   "characters": [
+    1041,
+    1043,
+    1031
+   ],
+   "recording": "alst",
+   "liveType": 2,
+   "hasAfter": true,
+   "video": true,
+   "stage": 6,
+   "venue": "花帆自室",
+   "viewer": {
+    "id": "wm-20260112",
+    "songs": 0,
+    "members": 3
+   }
+  },
+  {
+   "archiveId": "17a5a73f-4723-4a21-a518-17f7a61be8b7",
+   "name": "村野さやか生誕祭 ~18歳編~",
+   "liveStart": "2026-01-14T11:20:00.904Z",
+   "playingTime": 3358,
+   "thumbnail": "live/thumbnails/b7efd142-3fb6-4727-bec1-286c8425c176.webp",
+   "characters": [
+    1042,
+    1031,
+    1032,
+    1033
+   ],
+   "recording": null,
+   "liveType": 2,
+   "hasAfter": true,
+   "video": false,
+   "stage": 3,
+   "venue": "部室"
+  },
+  {
+   "archiveId": "d92f93f8-4669-4812-9acd-d965dd6800bb",
+   "name": "スモールボイス選手権！？",
+   "liveStart": "2026-01-17T04:50:00.621Z",
+   "playingTime": 1800,
+   "thumbnail": "live/thumbnails/495ca1c9-7b96-4f94-9ec8-640ae451d6d7.webp",
+   "characters": [
+    1042,
+    1033
+   ],
+   "recording": "alst",
+   "liveType": 2,
+   "hasAfter": true,
+   "video": true,
+   "stage": 15,
+   "venue": "瑠璃乃自室",
+   "viewer": {
+    "id": "wm-20260117",
+    "songs": 0,
+    "members": 2
+   }
+  },
+  {
+   "archiveId": "14ed2455-e165-4037-961a-fe50cd7f425c",
+   "name": "かほとるりでおしゃべり配信！",
+   "liveStart": "2026-01-19T11:20:00.762Z",
+   "playingTime": 2040,
+   "thumbnail": "live/thumbnails/464d959c-8108-4019-bf44-8ffb4ff816bc.webp",
+   "characters": [
+    1031,
+    1033
+   ],
+   "recording": "alst",
+   "liveType": 2,
+   "hasAfter": true,
+   "video": true,
+   "stage": 15,
+   "venue": "瑠璃乃自室",
+   "viewer": {
+    "id": "wm-20260119",
+    "songs": 0,
+    "members": 2
    }
   },
   {
@@ -697,7 +6753,570 @@
     1023
    ],
    "recording": null,
+   "liveType": 1,
    "video": true
+  },
+  {
+   "archiveId": "600b91bf-92ff-42fb-899f-6228ef95c4e2",
+   "name": "ひめかほ♡フォンデュ",
+   "liveStart": "2026-01-22T11:50:00.655Z",
+   "playingTime": 3300,
+   "thumbnail": "live/thumbnails/b2382dc3-8460-475b-8124-6d1e660a9f36.webp",
+   "characters": [
+    1043,
+    1031
+   ],
+   "recording": "alst",
+   "liveType": 2,
+   "hasAfter": true,
+   "video": true,
+   "stage": 3,
+   "venue": "部室",
+   "viewer": {
+    "id": "wm-20260122",
+    "songs": 0,
+    "members": 0
+   }
+  },
+  {
+   "archiveId": "e0bd729a-90ea-4e82-ba4d-2eaf45d30ed0",
+   "name": "Ruri&Toで\"ハナウタ\"蓮ノ空♪ ",
+   "liveStart": "2026-01-24T04:50:00.793Z",
+   "playingTime": 2040,
+   "thumbnail": "live/thumbnails/a13a9894-b09a-4f70-ba66-79f2f1346f6e.webp",
+   "characters": [
+    1052,
+    1042,
+    1032,
+    1033
+   ],
+   "recording": "alst",
+   "liveType": 2,
+   "hasAfter": true,
+   "video": true,
+   "stage": 3,
+   "venue": "部室",
+   "viewer": {
+    "id": "wm-20260124",
+    "songs": 0,
+    "members": 0
+   }
+  },
+  {
+   "archiveId": "cad5ec9d-4907-4a96-a271-8dae6c2389e2",
+   "name": "村野さやかのラジオ 最終回",
+   "liveStart": "2026-01-29T11:20:00.69Z",
+   "playingTime": 2460,
+   "thumbnail": null,
+   "characters": [
+    1031,
+    1032,
+    1033
+   ],
+   "recording": "alst",
+   "liveType": 2,
+   "hasAfter": true,
+   "video": true,
+   "stage": 9,
+   "venue": "さやか自室",
+   "viewer": {
+    "id": "wm-20260129",
+    "songs": 0,
+    "members": 3
+   }
+  },
+  {
+   "archiveId": "32abe853-07d0-4f09-bd11-86a00543d135",
+   "name": "カラオケ蓮ノ空 みらくらぱーく！編！",
+   "liveStart": "2026-01-31T04:50:00.955Z",
+   "playingTime": 1740,
+   "thumbnail": "live/thumbnails/8252c5c4-c7c1-4fea-9f29-e0a6848b3121.webp",
+   "characters": [
+    1043,
+    1033
+   ],
+   "recording": "alst",
+   "liveType": 2,
+   "hasAfter": true,
+   "video": true,
+   "stage": 7,
+   "venue": "レッスンルーム",
+   "viewer": {
+    "id": "wm-20260131",
+    "songs": 0,
+    "members": 2
+   }
+  },
+  {
+   "archiveId": "476b7b4d-a64d-46dd-bfeb-9e31ca7832e2",
+   "name": "雑談",
+   "liveStart": "2026-02-02T11:20:00.866Z",
+   "playingTime": 1680,
+   "thumbnail": "live/thumbnails/42f1bf49-4350-42a5-807e-0c94686c6774.webp",
+   "characters": [
+    1052
+   ],
+   "recording": "alst",
+   "liveType": 2,
+   "hasAfter": true,
+   "video": true,
+   "stage": 34,
+   "venue": "セラス自室",
+   "viewer": {
+    "id": "wm-20260202",
+    "songs": 0,
+    "members": 1
+   }
+  },
+  {
+   "archiveId": "a1c52a7c-089f-4ef9-be17-9eb9666777cd",
+   "name": "瑠璃乃ちゃんこのあとなんて言う？",
+   "liveStart": "2026-02-05T11:20:00.724Z",
+   "playingTime": 2991,
+   "thumbnail": "live/thumbnails/7dd32849-7c2b-4cb3-a51a-388e37f404e6.webp",
+   "characters": [
+    1043,
+    1031,
+    1032
+   ],
+   "recording": null,
+   "liveType": 2,
+   "hasAfter": true,
+   "video": false,
+   "stage": 3,
+   "venue": "部室"
+  },
+  {
+   "archiveId": "cc994d2a-88af-4307-86ac-a75592d1750c",
+   "name": "さやとるりでおしゃべり配信！",
+   "liveStart": "2026-02-07T04:50:00.724Z",
+   "playingTime": 1860,
+   "thumbnail": "live/thumbnails/b0b81b16-c816-4894-8e14-004cbfc59062.webp",
+   "characters": [
+    1032,
+    1033
+   ],
+   "recording": "alst",
+   "liveType": 2,
+   "hasAfter": true,
+   "video": true,
+   "stage": 9,
+   "venue": "さやか自室",
+   "viewer": {
+    "id": "wm-20260207",
+    "songs": 0,
+    "members": 2
+   }
+  },
+  {
+   "archiveId": "a481fe4c-c279-4a02-b357-38fbec66005c",
+   "name": "PRINCEε>ε>で\"ハナウタ\"蓮ノ空♫ ",
+   "liveStart": "2026-02-09T11:20:00.806Z",
+   "playingTime": 1980,
+   "thumbnail": "live/thumbnails/729cb691-3eef-4fcf-976b-34c87015eb64.webp",
+   "characters": [
+    1051,
+    1041,
+    1043,
+    1031
+   ],
+   "recording": "alst",
+   "liveType": 2,
+   "hasAfter": true,
+   "video": true,
+   "stage": 3,
+   "venue": "部室",
+   "viewer": {
+    "id": "wm-20260209",
+    "songs": 0,
+    "members": 0
+   }
+  },
+  {
+   "archiveId": "8b202ff4-934e-4956-b103-3e8f3d6a22c6",
+   "name": "第一回相方◯×クイズ！",
+   "liveStart": "2026-02-12T11:20:00.814Z",
+   "playingTime": 2040,
+   "thumbnail": "live/thumbnails/a1c129d7-e380-4e72-b6e4-7299b670a3b2.webp",
+   "characters": [
+    1051,
+    1041,
+    1042,
+    1043
+   ],
+   "recording": "alst",
+   "liveType": 2,
+   "hasAfter": true,
+   "video": true,
+   "stage": 3,
+   "venue": "部室",
+   "viewer": {
+    "id": "wm-20260212",
+    "songs": 0,
+    "members": 4
+   }
+  },
+  {
+   "archiveId": "8e781f0e-ad12-420d-9c35-9062481d5d18",
+   "name": "日野下図書館の時間だよ♪",
+   "liveStart": "2026-02-14T04:50:00.417Z",
+   "playingTime": 2100,
+   "thumbnail": "live/thumbnails/920907db-e20d-4a48-b170-89c5cb426b23.webp",
+   "characters": [
+    1031
+   ],
+   "recording": "alst",
+   "liveType": 2,
+   "hasAfter": true,
+   "video": true,
+   "stage": 6,
+   "venue": "花帆自室",
+   "viewer": {
+    "id": "wm-20260214",
+    "songs": 0,
+    "members": 1
+   }
+  },
+  {
+   "archiveId": "e5cf7814-d108-4185-9b98-db5913df6817",
+   "name": "大沢瑠璃乃のゆるゆるラジオ配信",
+   "liveStart": "2026-02-16T11:20:00.965Z",
+   "playingTime": 2340,
+   "thumbnail": "live/thumbnails/d3223eaf-a0c1-4ab2-91ad-f3bf154d5451.webp",
+   "characters": [
+    1033
+   ],
+   "recording": "alst",
+   "liveType": 2,
+   "hasAfter": true,
+   "video": true,
+   "stage": 3,
+   "venue": "部室",
+   "viewer": {
+    "id": "wm-20260216",
+    "songs": 0,
+    "members": 0
+   }
+  },
+  {
+   "archiveId": "e465a71b-e064-4766-a679-43d5a1e78d2d",
+   "name": "伝えたいことがあるんだ！",
+   "liveStart": "2026-02-19T11:20:00.831Z",
+   "playingTime": 2637,
+   "thumbnail": "live/thumbnails/c1b98e66-0534-46d8-8d9c-dd70de9a5f76.webp",
+   "characters": [
+    1031
+   ],
+   "recording": null,
+   "liveType": 2,
+   "hasAfter": true,
+   "video": false,
+   "stage": 3,
+   "venue": "部室"
+  },
+  {
+   "archiveId": "eaf603e9-4577-4f12-8099-66c9a869e3a2",
+   "name": "かほとさやでおしゃべり配信！",
+   "liveStart": "2026-02-21T04:50:00.713Z",
+   "playingTime": 1980,
+   "thumbnail": "live/thumbnails/eee9aace-7307-4ff3-8891-7e58fbf7eadf.webp",
+   "characters": [
+    1031,
+    1032
+   ],
+   "recording": "alst",
+   "liveType": 2,
+   "hasAfter": true,
+   "video": true,
+   "stage": 6,
+   "venue": "花帆自室",
+   "viewer": {
+    "id": "wm-20260221",
+    "songs": 0,
+    "members": 2
+   }
+  },
+  {
+   "archiveId": "a4b0659a-b280-4277-8c93-d9c0f23b8440",
+   "name": "カラオケ蓮ノ空 Edel Note編！",
+   "liveStart": "2026-02-23T11:20:02.13Z",
+   "playingTime": 1980,
+   "thumbnail": "live/thumbnails/688e4a15-f085-4501-aab8-c010556d342a.webp",
+   "characters": [
+    1052,
+    1051
+   ],
+   "recording": "alst",
+   "liveType": 2,
+   "hasAfter": true,
+   "video": true,
+   "stage": 7,
+   "venue": "レッスンルーム",
+   "viewer": {
+    "id": "wm-20260223",
+    "songs": 0,
+    "members": 2
+   }
+  },
+  {
+   "archiveId": "a9caf7f5-a45e-4aaa-adcf-1ec5a9f7a54c",
+   "name": "大先輩にインタビューしよう！103期大先輩編",
+   "liveStart": "2026-02-26T11:20:00.458Z",
+   "playingTime": 1800,
+   "thumbnail": "live/thumbnails/5af694ff-c3ba-491a-81e7-c634d989178b.webp",
+   "characters": [
+    1052,
+    1051,
+    1031,
+    1032,
+    1033
+   ],
+   "recording": "alst",
+   "liveType": 2,
+   "hasAfter": true,
+   "video": true,
+   "stage": 3,
+   "venue": "部室",
+   "viewer": {
+    "id": "wm-20260226",
+    "songs": 0,
+    "members": 5
+   }
+  },
+  {
+   "archiveId": "7723d28b-7d4a-41ca-bdbe-f3e287abee77",
+   "name": "徒町小鈴生誕祭 ~17歳編~",
+   "liveStart": "2026-03-01T11:50:01.064Z",
+   "playingTime": 2100,
+   "thumbnail": "live/thumbnails/56a535ec-2cd4-456a-9c97-4519d1daf9d2.webp",
+   "characters": [
+    1051,
+    1041,
+    1042,
+    1043,
+    1032
+   ],
+   "recording": "alst",
+   "liveType": 2,
+   "hasAfter": true,
+   "video": true,
+   "stage": 3,
+   "venue": "部室",
+   "viewer": {
+    "id": "wm-20260301",
+    "songs": 0,
+    "members": 5
+   }
+  },
+  {
+   "archiveId": "9da49067-c7f1-4639-aa80-a9e134f14f74",
+   "name": "三連華で見納めの会！",
+   "liveStart": "2026-03-05T11:20:00.941Z",
+   "playingTime": 1980,
+   "thumbnail": "live/thumbnails/b8f0633e-8695-4b94-bbfe-12a1c20af189.webp",
+   "characters": [
+    1031,
+    1032,
+    1033
+   ],
+   "recording": null,
+   "liveType": 2,
+   "hasAfter": true,
+   "video": true,
+   "stage": 3,
+   "venue": "部室"
+  },
+  {
+   "archiveId": "9e50d5b8-b5a6-44e5-878d-9d125d59457e",
+   "name": "見せびらかしの会。",
+   "liveStart": "2026-03-07T04:50:00.642Z",
+   "playingTime": 1920,
+   "thumbnail": "live/thumbnails/038a2dc8-acea-4d3a-8fec-32cee624978c.webp",
+   "characters": [
+    1052,
+    1051,
+    1041,
+    1042,
+    1043
+   ],
+   "recording": null,
+   "liveType": 2,
+   "hasAfter": true,
+   "video": true,
+   "stage": 3,
+   "venue": "部室"
+  },
+  {
+   "archiveId": "75fc1489-fdf6-46e1-8ca3-2b9c1f5f4e99",
+   "name": "思い出をいっぱい残そう！",
+   "liveStart": "2026-03-09T11:20:00.95Z",
+   "playingTime": 1980,
+   "thumbnail": "live/thumbnails/f7d2d7f8-206f-4d3f-8fec-e648f6daf25e.webp",
+   "characters": [
+    1041,
+    1042,
+    1043,
+    1031,
+    1032,
+    1033
+   ],
+   "recording": null,
+   "liveType": 2,
+   "hasAfter": true,
+   "video": true,
+   "stage": 3,
+   "venue": "部室"
+  },
+  {
+   "archiveId": "bbe8667d-a29d-46fa-a975-8168c6dadbb2",
+   "name": "スリーズブーケについて話したい！",
+   "liveStart": "2026-03-12T11:20:00.899Z",
+   "playingTime": 2100,
+   "thumbnail": null,
+   "characters": [
+    1041,
+    1031
+   ],
+   "recording": "alst",
+   "liveType": 2,
+   "hasAfter": true,
+   "video": true,
+   "stage": 27,
+   "venue": "吟子自室",
+   "viewer": {
+    "id": "wm-20260312",
+    "songs": 0,
+    "members": 2
+   }
+  },
+  {
+   "archiveId": "9118c1a8-be13-48ca-9faf-0aa3e284ad62",
+   "name": "これまでのDOLLCHESTRAについて。",
+   "liveStart": "2026-03-15T04:50:00.834Z",
+   "playingTime": 2040,
+   "thumbnail": "live/thumbnails/f442115e-933d-4711-9541-d891c6dacabb.webp",
+   "characters": [
+    1042,
+    1032
+   ],
+   "recording": "alst",
+   "liveType": 2,
+   "hasAfter": true,
+   "video": true,
+   "stage": 29,
+   "venue": "小鈴自室",
+   "viewer": {
+    "id": "wm-20260315",
+    "songs": 0,
+    "members": 2
+   }
+  },
+  {
+   "archiveId": "5bf40a7b-8259-4f1e-9dcc-b9fb20663ffd",
+   "name": "今日のテーマはみらくらぱーく！",
+   "liveStart": "2026-03-19T11:20:00.831Z",
+   "playingTime": 2040,
+   "thumbnail": "live/thumbnails/47aadd96-7a47-4647-8fc0-4ee280499360.webp",
+   "characters": [
+    1043,
+    1033
+   ],
+   "recording": "alst",
+   "liveType": 2,
+   "hasAfter": true,
+   "video": true,
+   "stage": 28,
+   "venue": "姫芽自室",
+   "viewer": {
+    "id": "wm-20260319",
+    "songs": 0,
+    "members": 2
+   }
+  },
+  {
+   "archiveId": "f7faa614-e103-44c1-a9d0-23fbcac38fc5",
+   "name": "Edel Noteについてお知らせがございます",
+   "liveStart": "2026-03-21T04:50:00.949Z",
+   "playingTime": 1980,
+   "thumbnail": "live/thumbnails/bf37f802-a35b-4ab2-9008-1fb2a16ddc6e.webp",
+   "characters": [
+    1052,
+    1051
+   ],
+   "recording": "alst",
+   "liveType": 2,
+   "hasAfter": true,
+   "video": true,
+   "stage": 34,
+   "venue": "セラス自室",
+   "viewer": {
+    "id": "wm-20260321",
+    "songs": 0,
+    "members": 2
+   }
+  },
+  {
+   "archiveId": "b74e628b-a16a-46b8-9e4d-4917d1ccea8b",
+   "name": "大沢瑠璃乃！最後のWith×MEETS！",
+   "liveStart": "2026-03-23T11:20:01.065Z",
+   "playingTime": 1860,
+   "thumbnail": "live/thumbnails/67c76d95-7fc5-4ac0-879b-2b4259f9ac31.webp",
+   "characters": [
+    1033
+   ],
+   "recording": "alst",
+   "liveType": 2,
+   "hasAfter": true,
+   "video": true,
+   "stage": 15,
+   "venue": "瑠璃乃自室",
+   "viewer": {
+    "id": "wm-20260323",
+    "songs": 0,
+    "members": 1
+   }
+  },
+  {
+   "archiveId": "37afc823-7f47-4d57-94c0-e11d75a22c73",
+   "name": "村野さやか、最後のWith×MEETSになります",
+   "liveStart": "2026-03-26T11:20:01.015Z",
+   "playingTime": 2160,
+   "thumbnail": "live/thumbnails/649ed131-d7e2-451a-97fd-b4e5cd801fac.webp",
+   "characters": [
+    1032
+   ],
+   "recording": "alst",
+   "liveType": 2,
+   "hasAfter": true,
+   "video": true,
+   "stage": 40,
+   "venue": "さやか自室(小物影無し)",
+   "viewer": {
+    "id": "wm-20260326",
+    "songs": 0,
+    "members": 1
+   }
+  },
+  {
+   "archiveId": "cb5b6ce0-0fcb-4fd2-8550-8c6628734e43",
+   "name": "日野下花帆、最後のWith×MEETSだよ！",
+   "liveStart": "2026-03-28T11:20:00.88Z",
+   "playingTime": 2400,
+   "thumbnail": "live/thumbnails/f9cd2880-941d-4cf5-b8e7-b764b532bc86.webp",
+   "characters": [
+    1031
+   ],
+   "recording": "alst",
+   "liveType": 2,
+   "hasAfter": true,
+   "video": true,
+   "stage": 41,
+   "venue": "花帆自室(家具無し)",
+   "viewer": {
+    "id": "wm-20260328",
+    "songs": 0,
+    "members": 1
+   }
   },
   {
    "archiveId": "8ccceeea-2c46-4ecd-a57d-703376ac5c81",
@@ -719,6 +7338,7 @@
     1023
    ],
    "recording": "alst",
+   "liveType": 1,
    "video": true,
    "stage": 39,
    "venue": "八重咲ステージ2603",

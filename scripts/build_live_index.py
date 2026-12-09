@@ -9,15 +9,16 @@ list is filtered by live type and per-character casting and sorted by a server-g
 the "Fes×LIVE archive list" notes in CLAUDE.md.
 
 Inputs (all git-ignored):
-  .inspect-tmp/llll-alfa/chocoie/archive.json   the API's archive list (all 398 archives; we keep
-                                                live_type 1 = Fes×LIVE)
+  .inspect-tmp/llll-alfa/chocoie/archive.json   the API's archive list (all 398 archives: live_type
+                                                1 = Fes×LIVE, 2 = With×MEETS)
   data-inspect/mega-metadata/archives/archives_metadata/<archives_id>.json
                                                 `get_fes_archive_data` per archive: characters,
                                                 live_location_id
   .inspect-tmp/gam0454/dl/masterdata-decoded/livelocations.tsv
                                                 venue names by live_location_id
   the feslive thumbnails: MEGA `Assets/llll-assets-feslive.7z` (the asset server's
-  /feslive/thumbnail_image/, 29 JPEGs), as the .7z or an extracted folder (--thumbs)
+  /feslive/thumbnail_image/, 29 JPEGs), as the .7z or an extracted folder (--thumbs), and the
+  With×MEETS ones: `Assets/llll-assets-with_meets.7z` (/with_meets/thumbnail_image/, 368; --wm-thumbs)
   the exported lives: gs://hasu-web-reader-assets/live/*/index.json (or public/assets/live with
                                                 --local); each is matched to its archive by
                                                 `liveStart` = the archive's live_start_time
@@ -62,6 +63,7 @@ ARCHIVE_LIST = DATA / ".inspect-tmp" / "llll-alfa" / "chocoie" / "archive.json"
 DETAILS_DIR = DATA / "data-inspect" / "mega-metadata" / "archives" / "archives_metadata"
 LOCATIONS = DATA / ".inspect-tmp" / "gam0454" / "dl" / "masterdata-decoded" / "livelocations.tsv"
 THUMBS_DEFAULT = DATA / ".inspect-tmp" / "feslive-thumbs" / "dl" / "llll-assets-feslive.7z"
+WM_THUMBS_DEFAULT = DATA / ".inspect-tmp" / "withmeets-thumbs" / "dl" / "llll-assets-with_meets.7z"
 LOCAL_LIVE = ROOT / "public" / "assets" / "live"
 BUCKET = "gs://hasu-web-reader-assets"
 OUT_JSON = ROOT / "public" / "data" / "live_index.json"
@@ -69,6 +71,7 @@ THUMB_REL = "live/thumbnails"
 THUMB_DIR = ROOT / "public" / "assets" / THUMB_REL
 
 FES_LIVE = 1  # LiveType / FilterLiveType.FesLive
+WITH_MEETS = 2  # FilterLiveType.WithMeets
 JST = timezone(timedelta(hours=9))
 
 # get_archive_list's `filterable_characters` and `sortable_fields`, as the server sent them in the
@@ -91,9 +94,14 @@ def read_json_bytes(raw: bytes):
     return json.loads(raw)
 
 
-def exported_lives(local: bool) -> dict[str, dict]:
-    """Live id -> its index.json, for every exported live."""
+def exported_lives(local: bool, with_local: bool = False) -> dict[str, dict]:
+    """Live id -> its index.json, for every exported live (with_local: the bucket's, then the local
+    folder's over them, to preview exports that aren't uploaded yet)."""
     out: dict[str, dict] = {}
+    if with_local:
+        out = exported_lives(False)
+        out.update(exported_lives(True))
+        return out
     if local:
         for p in sorted(LOCAL_LIVE.glob("*/index.json")):
             out[p.parent.name] = read_json_bytes(p.read_bytes())
@@ -212,14 +220,19 @@ def match_archive(live_id: str, ix: dict, archives: list[dict]) -> dict | None:
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--local", action="store_true", help="read exported lives from public/assets/live, not the bucket")
+    ap.add_argument("--with-local", action="store_true",
+                    help="the bucket's lives plus public/assets/live's (a preview before uploading; don't commit it)")
     ap.add_argument("--thumbs", type=Path, default=THUMBS_DEFAULT, help="llll-assets-feslive.7z or its extracted folder")
+    ap.add_argument("--wm-thumbs", type=Path, default=WM_THUMBS_DEFAULT,
+                    help="llll-assets-with_meets.7z (MEGA Assets/; the asset server's /with_meets/) or its extracted folder")
     ap.add_argument("--force", action="store_true", help="re-encode thumbnails that already exist")
     args = ap.parse_args()
 
-    archives = [a for a in json.loads(ARCHIVE_LIST.read_text(encoding="utf-8")) if a["live_type"] == FES_LIVE]
+    archives = [a for a in json.loads(ARCHIVE_LIST.read_text(encoding="utf-8")) if a["live_type"] in (FES_LIVE, WITH_MEETS)]
     venues = venue_names()
-    lives = exported_lives(args.local)
-    print(f"{len(archives)} Fes×LIVE archives, {len(lives)} exported lives")
+    lives = exported_lives(args.local, args.with_local)
+    n_fes = sum(a["live_type"] == FES_LIVE for a in archives)
+    print(f"{n_fes} Fes×LIVE and {len(archives) - n_fes} With×MEETS archives, {len(lives)} exported lives")
 
     viewer_for: dict[str, tuple[str, dict]] = {}
     unmatched = []
@@ -235,7 +248,8 @@ def main() -> None:
         else:
             viewer_for[a["archives_id"]] = (live_id, ix)
 
-    read_thumb = thumbnail_reader(args.thumbs) if args.thumbs.exists() else None
+    readers = [thumbnail_reader(p) for p in (args.thumbs, args.wm_thumbs) if p.exists()]
+    read_thumb = (lambda name: next((j for r in readers if (j := r(name))), None)) if readers else None
     uploaded = set() if args.local else bucket_thumbnails()
     # --local doesn't touch the bucket; then (or when listing fails) keep the previous index's values
     videos = None if args.local else bucket_videos()
@@ -244,7 +258,7 @@ def main() -> None:
         print(f"warning: can't list {BUCKET}/archive/hls/; keeping the previous `video` values "
               f"({len(kept_videos)} archives)", file=sys.stderr)
     if read_thumb is None:
-        print(f"warning: {args.thumbs} not found; only thumbnails already exported or uploaded are listed", file=sys.stderr)
+        print(f"warning: {args.thumbs} / {args.wm_thumbs} not found; only thumbnails already exported or uploaded are listed", file=sys.stderr)
     from PIL import Image
 
     entries = []
@@ -278,7 +292,12 @@ def main() -> None:
             "thumbnail": thumb,
             "characters": [c["character_id"] for c in details.get("characters", [])],
             "recording": recording_kind(a.get("external_link")),
+            "liveType": a["live_type"],
         }
+        if a["live_type"] == WITH_MEETS:
+            # the AFTER (LiveArchiveItemModel.GetAfterType: Fes×LIVE never has one); whether the player
+            # was admitted to it is per account, so only its existence (has_extra) is kept
+            entry["hasAfter"] = bool(a.get("has_extra"))
         # the stream video is in our bucket's archive/hls/ (the browser's "Video only" status);
         # left out when unknown, which the browser shows as "Not in the viewer" without a video claim
         if videos is not None:
@@ -309,7 +328,7 @@ def main() -> None:
         })
 
     out = {
-        "source": "get_archive_list (live_type 1 = Fes×LIVE) + get_fes_archive_data; see scripts/build_live_index.py",
+        "source": "get_archive_list (live_type 1 = Fes×LIVE, 2 = With×MEETS) + get_fes_archive_data; see scripts/build_live_index.py",
         "filterableCharacters": [{"characterId": c, "label": label} for c, label in FILTERABLE_CHARACTERS],
         "sortableFields": [{"key": k, "label": label} for k, label in SORTABLE_FIELDS],
         "lives": entries,

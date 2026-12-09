@@ -2,7 +2,7 @@
 
 How hasu-web-reader stores and serves its game assets: where they live, how to get access, how
 to download and upload, and how the app loads them. Checked against the live bucket and signer on
-2026-12-08.
+2026-12-09.
 
 ## The pieces
 
@@ -37,7 +37,7 @@ The bucket holds two kinds of things side by side:
 - **Source material and storage**: `dump/`, `archive/`, `tools/`, `docs/`. The app never loads
   these and the signer refuses them.
 
-Counts and sizes as of 2026-12-08 (about 570 GB in total, almost all of it `archive/hls/`):
+Counts and sizes as of 2026-12-09 (`live/` and `archive/alst/`; the rest 2026-12-08; about 577 GB in total, almost all of it `archive/hls/`):
 
 | Prefix | Objects | Size | Served? |
 | --- | ---: | ---: | --- |
@@ -46,10 +46,10 @@ Counts and sizes as of 2026-12-08 (about 570 GB in total, almost all of it `arch
 | `sound/effects/` | 172 | < 0.1 GB | yes |
 | `bgm/` | 58 | 0.2 GB | yes |
 | `assets/charaicon/` | 11 | < 0.1 GB | yes |
-| `live/` | 7,918 | 11.8 GB | yes |
+| `live/` | 13,705 | 18.5 GB | yes |
 | `pjsk/` | 27 | < 0.1 GB | dev key only |
 | `archive/hls/` | 2,417 | 503 GB | no |
-| `archive/alst/` | 14,783 | 11.3 GB | no |
+| `archive/alst/` | 24,257 | 17.2 GB | no |
 | `dump/` | 16 | 36.3 GB | no |
 | `tools/` | 183 | 0.7 GB | no |
 | `docs/` | 7 | < 0.1 GB | no |
@@ -90,7 +90,7 @@ are in CLAUDE.md under "Layout and naming".
 ```
 live/
   fes-<yyyymmdd>[-2]/      20 Fes×LIVE concerts (-2 = second show that day)
-  wm-<yyyymmdd>/           42 With×MEETS streams
+  wm-<yyyymmdd>/           84 With×MEETS streams (withmeets_batch.py; -2 would be a second stream that day)
     index.json               members, costumes, timing, setlist cues, stage (alst_export.py)
     audio.m4a                the stream's audio, the viewer's clock
     motion/chunk_NNNN.bin    body motion        ┐
@@ -99,15 +99,19 @@ live/
     expressions.json, items.json, moves.json (live_moves.py)
     Fes×LIVE only, when the venue's timeline bundles exist:
       renderers.json + renderers/ (lightmaps), dmx.json + dmx/ (per-timeline lighting)
-    With×MEETS only: props.json
+    With×MEETS only: props.json (room props, screen pictures), camera.json (the switcher's cameras)
   costume/<costumeId>/     203 live costumes shared by every live:
     <costumeId>.glb, <costumeId>_avatar.json, <costumeId>_materials.json
     <costumeId>_astc.glb     the same model with the game's own ASTC 6x6 textures as KTX2
                              (export_live_astc.py), loaded where the GPU has ASTC
   face/<costumeId>_face.json     face rig data (export_live_face.py)
   cloth/<costumeId>_cloth.json   MagicaCloth parameters
-  stage/3d_stage_NN.glb (+ _report.json)   venue models (export_live_stage.py)
-  item/<itemId>/<itemId>.glb, item/items.json   hand items
+  stage/3d_stage_NN.glb (+ _report.json)   venue models and With×MEETS rooms (export_live_stage.py)
+  prop/<3d_prop_NNN>/<3d_prop_NNN>.glb      With×MEETS room props (export_costume.py)
+  tv/<name>.webp                            whiteboard / TV pictures recovered from the videos
+  cover/<name>.webp                         the streams' full-screen stills, recovered from the videos
+                                            (both: scripts/withmeets_tv_images.py)
+  item/<itemId>/<itemId>.glb, item/items.json   hand items (43)
   icons/icon_charasymbol_<charId>.png           minimap icons
   thumbnails/<uuid>.webp                        archive thumbnails
   effect_forms.json
