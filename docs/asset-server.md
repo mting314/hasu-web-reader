@@ -102,6 +102,8 @@ live/
     With×MEETS only: props.json (room props, screen pictures), camera.json (the switcher's cameras)
   costume/<costumeId>/     203 live costumes shared by every live:
     <costumeId>.glb, <costumeId>_avatar.json, <costumeId>_materials.json
+    <costumeId>_astc.glb     the same model with the game's own ASTC 6x6 textures as KTX2
+                             (export_live_astc.py), loaded where the GPU has ASTC
   face/<costumeId>_face.json     face rig data (export_live_face.py)
   cloth/<costumeId>_cloth.json   MagicaCloth parameters
   stage/3d_stage_NN.glb (+ _report.json)   venue models and With×MEETS rooms (export_live_stage.py)
@@ -121,7 +123,11 @@ live/
 
 The viewer URL is `live.html?live=<folder>` (e.g. `live=fes-20251031`). Costumes live once in
 `live/costume/` rather than per live, so a new live only needs its own folder plus any costumes
-not already there. Bloom Garden Party (`fes-20260330`) has extra files from older work
+not already there. Where WebGL has `WEBGL_compressed_texture_astc` (iPhones, Android, Apple Silicon
+Macs) the viewer loads `<costumeId>_astc.glb` (~22 MB of GPU textures instead of 100-200 MB decoded)
+and falls back to `<costumeId>.glb` on a 404; `?astc=0` forces the plain one. A new or re-exported
+costume needs its `_astc.glb` regenerated from the new `.glb`
+(`export_live_astc.py <costumeId> --src <dir with <id>/<id>.glb>`). Bloom Garden Party (`fes-20260330`) has extra files from older work
 (`lighting/`, `beats.json`, `keyposes.json`); keep them (see CLAUDE.md, Bucket section).
 
 ### Project Sekai models (`pjsk/`)

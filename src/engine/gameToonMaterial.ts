@@ -368,11 +368,18 @@ export interface GameToonPasses {
   queue: number;
 }
 
+/**
+ * unityRows: the textures hold the game's own rows (bottom-up, as Unity stores them: the costume's ASTC
+ * data passed through) rather than a top-down glTF image, so the programs sample at the Unity UV as is.
+ */
+const rowDefines = (unityRows?: boolean): Record<string, string> => (unityRows ? { UNITY_TEXTURE_ROWS: "" } : {});
+
 /** Build both passes of a UberToonShader (or its HLSLMacros version) material. */
 export async function createGameToonPasses(
   name: string,
   unity: UnityMaterial,
-  loadTexture: (index: number) => Promise<THREE.Texture>
+  loadTexture: (index: number) => Promise<THREE.Texture>,
+  unityRows = false
 ): Promise<GameToonPasses> {
   const textures = new Map<string, THREE.Texture>();
   await Promise.all(
@@ -394,6 +401,7 @@ export async function createGameToonPasses(
   // Offset [_ZFactor], [_ZUnits], stencil from the material, blend fixed at One Zero.
   const forward = new THREE.ShaderMaterial({
     name: `${name} (ForwardLit)`,
+    defines: rowDefines(unityRows),
     vertexShader: programs.forward.vert,
     fragmentShader: programs.forward.frag,
     uniforms: uniformsFor(
@@ -421,6 +429,7 @@ export async function createGameToonPasses(
   const opaque = src === THREE.OneFactor && dst === THREE.ZeroFactor;
   const outline = new THREE.ShaderMaterial({
     name: `${name} (Outline)`,
+    defines: rowDefines(unityRows),
     vertexShader: programs.outline.vert,
     fragmentShader: programs.outline.frag,
     uniforms: uniformsFor(
@@ -449,7 +458,8 @@ export async function createGameToonPasses(
 export async function createGameEyeMaterial(
   name: string,
   unity: UnityMaterial,
-  loadTexture: (index: number) => Promise<THREE.Texture>
+  loadTexture: (index: number) => Promise<THREE.Texture>,
+  unityRows = false
 ): Promise<{ material: THREE.ShaderMaterial; queue: number }> {
   const textures = new Map<string, THREE.Texture>();
   await Promise.all(
@@ -474,6 +484,7 @@ export async function createGameEyeMaterial(
 
   const material = new THREE.ShaderMaterial({
     name: `${name} (CharacterEye)`,
+    defines: rowDefines(unityRows),
     vertexShader: programs.forward.vert,
     fragmentShader: programs.forward.frag,
     uniforms: uniformsFor(programs.forward.uniforms, unity, textures, defaults),

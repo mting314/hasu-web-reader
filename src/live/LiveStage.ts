@@ -10,6 +10,7 @@
 import type { ChunkCacheStats } from "./chunkCache";
 import * as THREE from "three";
 import { GLTFLoader, type GLTF } from "three/examples/jsm/loaders/GLTFLoader.js";
+import { KTX2Loader } from "three/examples/jsm/loaders/KTX2Loader.js";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { HumanoidSolver, qmul, qrot, toGltfQ, toGltfT, type AvatarJson, type Pose, type Quat, type Vec3 } from "./humanoid";
 import { ChunkStore, MUSCLE_COUNT, type LiveIndex } from "./motion";
@@ -86,6 +87,8 @@ export interface StageDiagnostics {
   textureMB: number;
   /** Largest costume texture side for new loads (0 = as exported). */
   textureCap: number;
+  /** Costumes loaded with the game's ASTC textures (the rest as decoded RGBA). */
+  astcRigs: number;
   rigsFreed: number;
   lowMemory: boolean;
   /** three.js resources uploaded to the GPU. */
@@ -127,6 +130,8 @@ interface Rig {
   lastUsed: number;
   /** Estimated GPU bytes of the model's textures (width × height × 4, + mipmaps), worked out on load. */
   textureBytes: number;
+  /** Loaded from <id>_astc.glb: the game's own ASTC textures (export_live_astc.py). */
+  astc: boolean;
 }
 
 interface LookMesh {
@@ -195,6 +200,12 @@ function textureBytes(model: THREE.Object3D, looks: LookMesh[]): number {
   }
   let bytes = 0;
   for (const tex of textures) {
+    // KTX2 (compressed or raw RGBA): the levels it carries, in the GPU format's own bytes
+    const mips = (tex as THREE.CompressedTexture).mipmaps as { data?: ArrayBufferView }[] | undefined;
+    if (mips?.length && mips[0]?.data) {
+      for (const m of mips) bytes += (m as { data: ArrayBufferView }).data.byteLength;
+      continue;
+    }
     const img = tex.image as { width?: number; height?: number } | null;
     const mip = tex.generateMipmaps && tex.minFilter !== THREE.NearestFilter && tex.minFilter !== THREE.LinearFilter;
     bytes += (img?.width ?? 0) * (img?.height ?? 0) * 4 * (mip ? 4 / 3 : 1);
@@ -322,6 +333,7 @@ export class LiveStage {
   time = 0;
 
   private loader = new GLTFLoader();
+  private ktx2 = new KTX2Loader();
   private lips: LipStore;
   private subs: SubBoneStore;
   /** Apply the packet's helper-bone transforms (toggle to compare). */
@@ -414,6 +426,12 @@ export class LiveStage {
   freedRigs = 0;
   /** Largest costume texture side (0 = as exported). */
   readonly textureCap = this.lowMemory ? TEXTURE_CAP_PX : 0;
+  /**
+   * Load costumes' ASTC versions (<id>_astc.glb: the game's own compressed textures, ~22 MB of GPU memory
+   * per costume instead of 100-200 MB decoded) where the GPU has ASTC: iPhones, Android, Apple Silicon.
+   * Elsewhere, or for a costume without one, <id>.glb. `?astc=0` turns it off to compare.
+   */
+  useAstc: boolean;
   private capper: TextureCapper | null = null;
 
   constructor(
@@ -461,6 +479,9 @@ export class LiveStage {
     useLiveLighting();
     this.renderer.setPixelRatio(this.pixelRatio());
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
+    // the ASTC costumes are raw-format KTX2 (no Basis transcoder needed)
+    this.loader.setKTX2Loader(this.ktx2.detectSupport(this.renderer));
+    this.useAstc = this.renderer.extensions.has("WEBGL_compressed_texture_astc");
     this.bloomSupported = InspixBloom.supported(this.renderer);
     this.mirrorCamera.matrixAutoUpdate = false;
     this.mirrorCamera.matrixWorldAutoUpdate = false;
@@ -522,6 +543,7 @@ export class LiveStage {
     this.controls.dispose();
     for (const b of this.bloomViews) b.dispose();
     this.capper?.dispose();
+    this.ktx2.dispose();
     for (const m of this.members.values()) m.shadow?.dispose();
     this.timed?.dispose();
     this.renderer.dispose();
@@ -804,16 +826,42 @@ export class LiveStage {
           trackSlots: new Map(),
           lastUsed: performance.now(),
           textureBytes: 0,
+          astc: false,
         };
         m.ready.set(costume, rig);
         this.invalidate(); // the skeleton can be drawn now
 
-        const [gltf, fj] = await Promise.all([
-          this.loader.loadAsync(`${dir}/${costume}.glb`).catch(() => null),
-          fetch(`${this.assetBase}/face/${costume}_face.json`)
-            .then((r) => (r.ok ? (r.json() as Promise<FaceJson>) : null))
-            .catch(() => null),
-        ]);
+        const facePromise = fetch(`${this.assetBase}/face/${costume}_face.json`)
+          .then((r) => (r.ok ? (r.json() as Promise<FaceJson>) : null))
+          .catch(() => null);
+        // The ASTC version where the GPU takes it; on any failure (not exported yet, a texture that
+        // won't load or parse) the plain one.
+        const urls = [...(this.useAstc ? [`${dir}/${costume}_astc.glb`] : []), `${dir}/${costume}.glb`];
+        let gltf: GLTF | null = null;
+        let game: GameCostume | null = null;
+        for (const url of urls) {
+          try {
+            const g = await this.loader.loadAsync(url);
+            if (this.disposed) break;
+            const cap = this.textureCap;
+            const capper = cap ? (this.capper ??= new TextureCapper(this.renderer)) : null;
+            const loadTexture = (i: number) =>
+              (g.parser.getDependency("texture", i) as Promise<THREE.Texture>).then((tex) =>
+                capper && !this.disposed ? capper.cap(tex, cap) : tex,
+              );
+            // an ASTC export keeps Unity's bottom-up texture rows (export_live_astc.py)
+            const astc = g.scene.userData.textureRows === "unity";
+            // the game's toon shading when the export carries the Unity materials, else MeshToon
+            game = hasUnityMaterials(g.scene) ? await prepareLiveCostume(g.scene, loadTexture, astc) : null;
+            gltf = g;
+            rig.astc = astc;
+            break;
+          } catch (e) {
+            if (url === urls[urls.length - 1]) throw e;
+            if (!url.endsWith("_astc.glb") || !String(e).includes("404")) console.warn(`[live] ${costume}: ${url} failed, using the plain GLB`, e);
+          }
+        }
+        const fj = await facePromise;
         if (this.disposed) {
           rig.loading = false;
           return rig;
@@ -821,19 +869,7 @@ export class LiveStage {
         const model = gltf?.scene ?? null;
         if (gltf && model) {
           const color = MEMBER_COLORS[m.cid] ?? "#ffffff";
-          // the game's toon shading when the export carries the Unity materials, else MeshToon
-          const cap = this.textureCap;
-          const capper = cap ? (this.capper ??= new TextureCapper(this.renderer)) : null;
-          const loadTexture = (i: number) =>
-            (gltf.parser.getDependency("texture", i) as Promise<THREE.Texture>).then((tex) =>
-              capper && !this.disposed ? capper.cap(tex, cap) : tex,
-            );
-          const game = hasUnityMaterials(model) ? await prepareLiveCostume(model, loadTexture) : null;
-          if (this.disposed) {
-            rig.loading = false;
-            return rig;
-          }
-          const looks = game ? this.gameLooks(game, color) : this.toonify(model, color);
+          const looks = game ? this.gameLooks(game, color, rig.astc) : this.toonify(model, color);
           rig.slots = game?.slots ?? [];
           reattachFace(model, av.nodes[av.hips].name);
           const faceFollow = faceFollowPairs(model, av.nodes[av.hips].name);
@@ -938,10 +974,16 @@ export class LiveStage {
   }
 
   /** Looks for a costume with the game's materials (memberToon.ts), plus the plain alternative. */
-  private gameLooks(game: GameCostume, memberColor: string): LookMesh[] {
+  private gameLooks(game: GameCostume, memberColor: string, unityRows = false): LookMesh[] {
     const plainColor = new THREE.Color(memberColor).lerp(new THREE.Color("#ffffff"), 0.35);
     const looks = game.meshes.map((g): LookMesh => {
       const src = g.src as THREE.MeshStandardMaterial;
+      // the plain look and the depth twins sample src.map through three's uv transform: flip v for an
+      // ASTC export's bottom-up rows (the game shaders ignore the transform; they use UNITY_TEXTURE_ROWS)
+      if (unityRows && src.map) {
+        src.map.repeat.set(1, -1);
+        src.map.offset.set(0, 1);
+      }
       const plain = this.plainMaterial(src, plainColor);
       plain.visible = !g.plainHidden;
       return {
@@ -1363,11 +1405,13 @@ export class LiveStage {
   /** Memory and load counters for the debug overlay and the crash detector (diagnostics.ts). */
   diagnostics(): StageDiagnostics {
     let rigs = 0;
+    let astcRigs = 0;
     let texBytes = 0;
     for (const m of this.members.values()) {
       for (const r of m.ready.values()) {
         if (!r.model) continue;
         rigs++;
+        if (r.astc) astcRigs++;
         texBytes += r.textureBytes;
       }
     }
@@ -1379,6 +1423,7 @@ export class LiveStage {
       sub: this.subs.stats(),
       rigs,
       textureMB: texBytes / 1e6,
+      astcRigs,
       textureCap: this.textureCap,
       rigsFreed: this.freedRigs,
       lowMemory: this.lowMemory,

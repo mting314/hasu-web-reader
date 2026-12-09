@@ -51,7 +51,9 @@ export class TextureCapper {
     const img = tex.image as { width?: number; height?: number } | null;
     const w = img?.width ?? 0;
     const h = img?.height ?? 0;
-    if (!max || !w || !h || Math.max(w, h) <= max) return tex;
+    // KTX2 textures are left alone: compressed ones would come out as RGBA again, and three uploads the
+    // levels a texture carries (tex.mipmaps) rather than its image
+    if (!max || !w || !h || Math.max(w, h) <= max || (tex as THREE.CompressedTexture).isCompressedTexture || tex.mipmaps?.length) return tex;
     const s = max / Math.max(w, h);
     const tw = Math.max(1, Math.round(w * s));
     const th = Math.max(1, Math.round(h * s));

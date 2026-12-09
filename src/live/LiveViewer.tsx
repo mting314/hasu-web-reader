@@ -432,6 +432,7 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
     const store = new ChunkStore(base, index);
     storeRef.current = store;
     const stage = new LiveStage(containerRef.current, store, index, ASSET_BASE, base);
+    if (params.get("astc") === "0") stage.useAstc = false;
     stageRef.current = stage;
     (window as unknown as { __liveStage?: LiveStage }).__liveStage = stage; // for debugging in devtools
     stage.onPosed = (t) =>
@@ -1802,7 +1803,7 @@ function DiagnosticsPanel({ diag, history, onClose }: { diag: StageDiagnostics |
           <div>{store("lip", diag.lip)}</div>
           <div>{store("sub-bone", diag.sub)}</div>
           <div>
-            costumes: {diag.rigs} loaded ({diag.textureMB.toFixed(0)} MB of textures, est.
+            costumes: {diag.rigs} loaded{diag.astcRigs ? ` (${diag.astcRigs} ASTC)` : ""} ({diag.textureMB.toFixed(0)} MB of textures, est.
             {diag.textureCap ? `, capped at ${diag.textureCap} px` : ""}), {diag.rigsFreed} freed
             {diag.lowMemory ? " (load as needed)" : ""}
           </div>
