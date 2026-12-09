@@ -58,7 +58,7 @@ import UnityPy  # noqa: E402
 
 import unity_assets as UA  # noqa: E402
 from export_live_costume import load_closure  # noqa: E402
-from export_live_lighting import TimelineReader  # noqa: E402
+from export_live_lighting import STAND_IN_HELP, TimelineReader, stand_in  # noqa: E402
 
 # FixtureProperty -> Fixture field (RangedFloat), as Fixture.GetDefaultProperty (RVA 0x4FAF478) reads them
 PROPERTY_FIELDS = {
@@ -453,6 +453,7 @@ def main():
     ap.add_argument("--stage", help="venue id (default: index.json's stage)")
     ap.add_argument("--forms", type=Path, help="client APK or its data.unity3d with XmlExportedFormData "
                     "(default: the first .inspect-tmp/llll-alfa/dl/*.apk)")
+    ap.add_argument("--stand-in-stages", nargs="*", default=[], metavar="NN", help=STAND_IN_HELP)
     a = ap.parse_args()
     main_dir = find_main(Path(__file__).resolve().parent)
     index = UA.BundleIndex(main_dir / ".inspect-tmp" / "ios_index.jsonl")
@@ -486,11 +487,14 @@ def main():
 
     timelines = {}
     for tl in sorted({t["timeline"] for t in live["timelines"]}):
-        if tl not in index.by_container:
+        src = stand_in(index, tl, a.stand_in_stages)
+        if src is None:
             print(f"  {tl}: not in the bundle index, skipped")
             timelines[tl] = None
             continue
-        tenv, _ = index.load_closure(tl)
+        if src != tl:
+            print(f"  {tl}: from {src}")
+        tenv, _ = index.load_closure(src)
         td = TimelineDmx(tenv)
         data = td.export()
         if not data["tracks"]:

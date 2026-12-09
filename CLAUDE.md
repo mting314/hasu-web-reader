@@ -118,7 +118,15 @@ recordings: the show timelines (`3d_timeline_*`) hold stage and camera clips, no
   `archive_fes_live_timelines`: one per song, MC and other segment, e.g. BGP 21 for 7 songs). The
   final catalog kept them only for the last three concerts, so only 竜胆祭 (14/14), The Buds (13/13)
   and BGP (21/21) have `renderers.json` / `dmx.json` (`export_live_lighting.py` / `export_live_dmx.py`);
-  every earlier 3D concert has 0 of its timelines and plays with the venue unlit per song. Setlist
+  every earlier 3D concert has 0 of its timelines and plays with the venue unlit per song. Unlit, the
+  hall's stage floor (`RS_LightBake_Ref`, lit only by the `_BaseColor` its timelines set) draws black.
+  Timeline ids are `<7-digit program><2-digit stage><variant>` (`0031036 35 1` = talk program 31036 on
+  stage 35) and stages 35/37/38/39 are one hall (same scene paths and fixture ids, bar a few props), so
+  both exporters take `--stand-in-stages 37 38 39`: a missing timeline is read from the same program and
+  variant made for another hall stage (marked `standIn` in renderers.json). 撫子祭 gets 10 of its 17 that
+  way (the talk/transition ones, the Overture from The Buds, 37.5℃のファンタジー and BLAST!! from 竜胆祭);
+  十六夜セレーネ, アイマイメーデー, アイドゥーミー！ and talk variants 5–8 exist for no stage. A Day in
+  Summer Light (beach, 36) has no stand-in. Setlist
   labels: from the timelines (`live_setlist.py`) where they exist, else from the archive details'
   `chapters` (song timelines are the `0050…`, `0031098…` (Overture) and `2031…` ids, a few seconds
   after each chapter starts).
