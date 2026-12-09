@@ -33,6 +33,25 @@ Takeaways:
   `LiveViewer`'s `tick` calls `stage.update(t)` on every `requestAnimationFrame`.
 - Moving the camera is what costs the most now (the depth pass is redrawn per moved frame).
 
+### Re-measured (2026-12-09), after #38, #64, #67
+
+MacBook (Apple silicon), VS Code browser, unloaded machine. BGP 47:32, 11 members, Game quality,
+3D stage on, 120 frames of playback stepped at 60 fps, each part of `update(t)` timed:
+
+| per frame | |
+| --- | --- |
+| render (incl. the passes) | 4.9 ms: members ~2.7, venue ~1.1, base passes and bloom ~1 |
+| `applyPose` (writing the solved pose into the bones) | 0.84 ms |
+| lighting tracks | 0.40 ms |
+| DMX engine + renderer | 0.34 ms |
+| humanoid solve (all members) | 0.23 ms |
+| faces, items, sampling, the rest | ~0.16 ms |
+
+The ~10 ms update above was a loaded machine: the solve is cheap. What cost most was work done
+more than once: every `renderer.render()` recomputed all ~7,400 world matrices (~0.8 ms each, three
+times in the pools' depth pass), and `applyPose` forced each member's whole model through it again.
+Fixed by #71 and #72 (K and L below).
+
 ## 1. Quality options (drop detail for speed)
 
 Proposed UI: a **Quality** select in the View section (`Game` / `Balanced` / `Light` / `Minimal`,
@@ -66,6 +85,8 @@ Suggested presets:
 
 ### A. Don't redo work while paused (render on demand)
 
+**Done (#38).** `LiveStage.needsUpdate(t)` gates the update: the time, OrbitControls' `change`, a fingerprint of the settings the viewer assigns, `invalidate()` from loads, and the chunk stores' load counters. Measured at 47:32 (Game, 3D stage): paused and idle went from an update every frame to 0; an orbit redraws during the drag and its damping glide (~3 s), a seek or a setting change once, a far seek twice (the DMX catch-up). Follow-up: the settings fingerprint is a hand-kept list; accessors that call `invalidate()` would catch new fields automatically.
+
 When paused and nothing changed (time, camera, settings, a model finishing loading), skip
 `stage.update` and the render entirely. Track a `dirty` flag set by seeks, OrbitControls `change`,
 settings, resize and asset loads; while playing, render every frame as now. Practice is mostly
@@ -92,12 +113,28 @@ The venue has 882 meshes and drives most of the 492 draw calls, but nothing in i
   Or keep one merged mesh per material with a per-vertex renderer id and a small data texture of
   per-renderer track values, written once per frame. Same image, far fewer calls.
 
+**Done for the untracked renderers (#64).** Not everything is static: 178 of 竜胆祭's 438 fixture
+housings pan and tilt. So renderers that draw alike (same source material, render order, layers,
+vertex layout, winding) become one `THREE.BatchedMesh` each (`src/live/venueBatch.ts`), which copies
+its originals' world matrices before every draw. Batches keep the receiver layers, so the depth pass
+batches too. Track-driven materials, DMX meshes, transparent and glass materials stay separate.
+竜胆祭: 455 renderers in 4 batches, draws 499 → 291 with the depth pass (28–41% fewer across the
+camera presets); 撫子祭: 540 → 325. Frames match to < 0.02% of pixels. Frame time on Apple silicon
+barely moves (it isn't draw-call-bound there). Left: the ~80 track-driven hall renderers (the data
+texture above).
+
 ### D. Instance the moving lights
 
 The 146 beam cones share one shader, and so do the 134 pools. Draw each kind as one
 `InstancedMesh` with per-instance attributes (colour/dim, zoom, source diameter, scroll, gobo index
 into a texture array, transform), updated from the DMX state each frame. ~280 draws → 2–4. Skip
 instances with dim 0 on the CPU (most fixtures are dark most of the time) and cull off-screen ones.
+
+**Measured, set aside (2026-12-09).** In 竜胆祭 at 69:45 (92 beams, 73 pools) all their draws cost
+~0.6 ms (front view: lights off 2.05 ms, beams only 2.30, full 2.64), so instancing would save ~0.4 ms.
+The pools' depth pass was the real cost (+3.1 ms per camera move for 37 draws), and that was the
+repeated matrix updates: fixed by #71 (K). Now that the pass is cheap, redrawing it when the moving
+lights move (their housings keep a stale pose in it today, a #64 follow-up) is affordable.
 
 ### E. Bake the members' bone rotations offline
 
@@ -111,6 +148,10 @@ exporter, where it is free. Keep the muscle path for live streams/debug.
 Cheaper interim version: cache solved poses per member per frame in a ring buffer, so an A–B loop
 only solves each frame once.
 
+**Measured, not worth it (2026-12-09).** The solve is 0.23 ms per frame for 11 members (~3% of the
+frame; see the re-measurement above). Baking it would need an exporter step, a new chunk format and a
+re-export of every live for ~0.2 ms, and scrubbing is bound by chunk downloads, not the solve.
+
 ### F. Skip what's off screen or too small
 
 - Member meshes have `frustumCulled = false` (skinned bounds don't follow the animation). Give
@@ -118,6 +159,15 @@ only solves each frame once.
   members outside the frustum: in fan cam or close-ups most of the group is off screen.
 - Skip face updates (morphs, blinks, lip-sync) and outlines for members whose head covers only a
   few pixels; skip sub-bones the same way.
+
+**Done in Light and Minimal (#67).** A quality detail (`cull`, Advanced "Skip unseen members"): each
+member's bounding sphere is her solved joints plus 0.4 m and the props she holds, and `prepareView`
+hides her in views whose frustum misses it (per view, so split and mirror keep their own); members
+under 60 px tall in a view lose their outline pass there. A rig is culled only once it has been
+drawn, so a costume that loaded out of view doesn't upload all at once on the frame she comes into
+view. BGP 47:36, fan cam on the end member: 240 → 96 draws, render 4.2 → 2.1 ms; culling never
+changed a pixel over ~480 test frames, the outline cutoff is the one visible change. Faces of far
+members are already skipped by the `faces` "near" option.
 
 ### G. Skip bloom when nothing is bright
 
@@ -151,6 +201,25 @@ states) back each frame, double-buffered, so input and rendering never wait on t
   doesn't compile duplicates (55 programs live at 47:32).
 - Split view renders the scene twice. In Light/Minimal, render the back view at half resolution.
 - Longer term: WebGPU renderer with render bundles for the static venue.
+
+### K. Work out the world matrices once per frame
+
+**Done (#71).** Every `renderer.render()` recomputed all ~7,400 world matrices (~0.8 ms; drawing an
+empty layer is 0.04 ms), and a frame has several renders: the pools' depth pass (one per cull side)
+and split view's back view. `LiveStage.render()` now updates them once after posing and turns the
+renderer's own update off for its passes; the mirrored view updates around its scale flip through
+`updateWorld()` (the flag also stops the scene's own matrix, which holds the mirror). 竜胆祭 69:45,
+Game: a camera-moving frame 6.07 → 2.94 ms, split view 13.67 → 5.13 ms, mirror 7.06 → 4.08 ms,
+pixel-identical frames.
+
+### L. Pose without forcing each member's whole model
+
+**Done (#72, #73).** `applyPose` forced a world-matrix update of the member's whole model (~250
+nodes) and each face bone's subtree to copy the body's spine/neck/head onto the face rig; the chain
+walks `getWorldQuaternion` does are enough, and K covers the rest. BGP 47:36: 0.83 → 0.24 ms per frame
+for 11 members, pixel-identical. #73 then replaced the viewer's own face follow with the story
+reader's port of the game's `FaceBonesCopier` (`src/engine/faceBonesCopier.ts`): faces unchanged, and
+the eyes now follow the stream's eye muscles like the game (they stayed straight ahead before).
 
 ## 3. Minimal as the data saver on mobile data (decided 2026-12-08, not built yet)
 
@@ -189,14 +258,18 @@ autoload small; Cache API layer medium. Depends on the Quality presets (PR #30).
 
 | # | Item | Impact | Effort | Fidelity risk |
 | --- | --- | --- | --- | --- |
-| 1 | A. Render on demand while paused | high (most practice time is paused) | low | none |
+| 1 | ~~A. Render on demand while paused~~ **done (#38)** | high (most practice time is paused) | low | none |
 | 2 | B. Scrub LOD | high for scrubbing | low–medium | none at rest |
-| 3 | Quality presets + Auto (section 1), starting with the switches that already exist | high on weak machines | medium | opt-in |
-| 4 | C. Merged receiver mesh for the depth pass | medium (camera moves) | low | none |
-| 5 | E. Baked bone rotations | high (CPU, scrubbing) | medium–high (exporter + format) | none (same solve, offline) |
-| 6 | D. Instanced beams/pools | medium | medium | none |
-| 7 | G. Skip bloom when nothing is bright | low–medium | low | none |
-| 8 | F, H, I, J | varies | varies | none |
+| 3 | ~~Quality presets + Auto (section 1)~~ **done (#30, Auto #43)** | high on weak machines | medium | opt-in |
+| 4 | C. Batch the venue: ~~untracked renderers, depth pass~~ **done (#64)**; track-driven ones not yet | medium (camera moves) | low | none |
+| 5 | ~~K. World matrices once per frame~~ **done (#71)** | high (camera moves, split view) | low | none |
+| 6 | ~~L. Posing without whole-model matrix updates~~ **done (#72, #73)** | medium (every frame, scales with members) | low | none |
+| 7 | ~~F. Skip unseen members, tiny members' outlines~~ **done in Light/Minimal (#67)** | high in close-ups | low–medium | outlines only |
+| 8 | Redraw the pools' depth when the moving lights move (#64 follow-up, affordable after K) | correctness | low | none (fixes a stale pose) |
+| 9 | G. Skip bloom when nothing is bright | low–medium | low | none |
+| 10 | Lighting tracks: write only changed values (J) | low (0.4 ms) | low | none |
+| — | ~~E. Baked bone rotations~~ measured, not worth it; ~~D. Instanced beams/pools~~ measured, ~0.4 ms, set aside | | | |
+| 11 | H, I, rest of J | varies | varies | none |
 
 Ruled out: **half-resolution pool depth** (the game's `_LowResolutionDepthTex`). Measured no gain
 here (7.6 vs 7.8 ms per pass) because the pass is draw-call-bound, and it would add slight halos at
