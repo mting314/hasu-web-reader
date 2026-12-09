@@ -280,6 +280,9 @@ export class LiveStage {
   private dirty = true;
   private drawnT = NaN;
   private drawnKey = "";
+  /** Called by update(t) after everyone is posed and before the render: overlays that follow the
+   *  members (the move-cue arrows), so they see this frame's pose, not the last one. */
+  onPosed: ((t: number) => void) | null = null;
   /**
    * Draws the mirrored main view: the main camera's world matrix conjugated by the x mirror, looking
    * at the scene scaled by -1 in x. That gives the mirror image of the main view, and since every
@@ -1294,6 +1297,10 @@ export class LiveStage {
 
   /** Whether update(t) would draw a different frame from the last one (see `dirty`). */
   needsUpdate(t: number): boolean {
+    // the stores retry a failed chunk on a later prefetch, and while idle update() doesn't run
+    this.store.prefetch(t);
+    this.lips.prefetch(t);
+    if (this.subBones) this.subs.prefetch(t);
     return this.dirty || t !== this.drawnT || this.settingsKey() !== this.drawnKey;
   }
 
@@ -1391,10 +1398,15 @@ export class LiveStage {
       else {
         this.dmx?.update(t);
         this.dmxRender?.update(t);
+        // after a seek the engine catches up in budgeted slices: keep drawing until it's there
+        if (this.dmx && !this.dmx.ready) this.dirty = true;
       }
     }
+    this.onPosed?.(t);
     const now = performance.now();
-    const dt = Math.min(0.1, (now - this.lastFrame) / 1000);
+    // after an idle stretch (nothing redrawn while paused) step one frame, not the whole gap
+    const gap = (now - this.lastFrame) / 1000;
+    const dt = gap > 0.25 ? 1 / 60 : Math.min(0.1, gap);
     this.lastFrame = now;
     if (this.follow !== null) {
       const m = this.members.get(this.follow);
@@ -1404,7 +1416,9 @@ export class LiveStage {
         this.controls.target.add(delta);
         this.camera.position.add(delta);
         const swinging = this.fanCamActive && this.fanCamFacing && this.swingToFront(m, dt) > 1e-3;
-        // the camera eases towards her over many frames: keep drawing until it arrives
+        // the camera eases towards her over many frames: keep drawing until it arrives. The controls'
+        // change event alone isn't enough: it stops below 1 mm of movement per frame, which would
+        // leave a fan-cam swing ~0.8° short at 3 m
         if (swinging || delta.lengthSq() > 1e-8) this.dirty = true;
       }
     }

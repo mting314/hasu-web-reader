@@ -234,6 +234,8 @@ export default function LiveViewer() {
     const stage = new LiveStage(containerRef.current, store, index, ASSET_BASE, base);
     stageRef.current = stage;
     (window as unknown as { __liveStage?: LiveStage }).__liveStage = stage; // for debugging in devtools
+    stage.onPosed = (t) =>
+      arrowsRef.current.update(stage, t, cueRef.current.events, cueRef.current.cid, cueRef.current.lead);
     const onResize = () => stage.resize();
     window.addEventListener("resize", onResize);
     const ro = new ResizeObserver(onResize);
@@ -303,8 +305,7 @@ export default function LiveViewer() {
         // finishing) the update and render are skipped; the cap only paces frames that change
         if (stage.needsUpdate(t) && (!fpsCap || now - lastDraw >= interval - 1)) {
           lastDraw = fpsCap && now - lastDraw < 2 * interval ? lastDraw + interval : now;
-          arrowsRef.current.update(stage, t, cueRef.current.events, cueRef.current.cid, cueRef.current.lead);
-          stage.update(t);
+          stage.update(t); // draws the move-cue arrows through onPosed, after posing
         }
         if (now - lastUi > 50) {
           lastUi = now;
