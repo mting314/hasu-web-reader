@@ -13,7 +13,8 @@ to download and upload, and how the app loads them. Checked against the live buc
 | GitHub Pages site | `https://mting314.github.io/hasu-web-reader/`, built by `.github/workflows/deploy-pages.yml`. Contains only the app and `public/data/` (scenario JSON); every `/assets/…` URL goes to the signer. |
 | `gs://hasu-web-reader-docs` | A separate **public** bucket for images/videos used in docs (renders of game models). Not involved in the app. |
 | `gs://hasu-web-reader-share` | A separate **public** bucket for the choreo viewer's shared clips ("Link with a video preview"): short clips recorded in the sharer's browser, their thumbnails and meta, deleted after 365 days. Only clips the signer has checked get here; see "Shared clips" below. |
-| `gs://hasu-web-reader-share-staging` | **Private** (public access prevention enforced): where those clips are uploaded before the check, plus the daily share counter. Everything is deleted after a day. |
+| `gs://hasu-web-reader-share-staging` | **Private** (public access prevention enforced): where those clips are uploaded before the check. Everything is deleted after a day. |
+| Firestore `hasu-share` | A small Firestore database (native mode, us-central1) holding only the share daily cap's counter, `shareQuota/<day>-<n>`, which a TTL policy removes. See "Shared clips" below. |
 
 ```
 browser (Pages or localhost)
@@ -396,8 +397,8 @@ the tags come from here instead:
        or more than 30% of frames dropped.
 2. `POST /api/share` (origin-checked like the assets) with `{live, t, seconds, mime, bytes, width,
    height, title, view}`. It checks `live` (`fes-`/`wm-` id whose `live/<id>/index.json` exists), the
-   type (`video/mp4` / `video/webm`), ≤ 10 MB, ≤ 15 s, 10 shares an hour per IP (in memory, per
-   instance) and the **daily cap** (below). It writes `u/<id>.json` (status `pending`) in the staging
+   type (`video/mp4` / `video/webm`), ≤ 10 MB, ≤ 15 s, then the **abuse limits** (below) in order:
+   per caller, bot check, daily cap. It writes `u/<id>.json` (status `pending`) in the staging
    bucket and returns two V4 signed **PUT** URLs (10 minutes) for staging `u/<id>.<mp4|webm>` and
    `u/<id>.jpg`. They sign `content-type` and `x-goog-content-length-range`, so the browser can't
    upload another type or more bytes.
@@ -420,14 +421,31 @@ the tags come from here instead:
    `SITE_URL`. `/live.html` without `clip` just 302s to the site with its query. The first links,
    `/s/<id>`, still give the same page. Unknown or pending ids get a plain card that opens the viewer.
 
-**Abuse limits.** A bot calling the API directly can fake the Origin header, so the real bounds are:
-- **The daily cap:** `SHARES_PER_DAY`, default 300. It's shared by every instance: a counter in staging
-  `_quota/<yyyy-mm-dd>.json` (UTC), updated with `ifGenerationMatch` and retried on conflict. Once
-  it's hit, creates return 429 until the next day, and it fails closed if the counter can't be
-  updated. With the signed size limit, a day's uploads are at most about 300 × 11 MB ≈ 3.3 GB, and
-  only checked clips are kept.
-- **The per-IP hourly limit,** which slows a single client.
-- **`--max-instances=5`.**
+**Abuse limits.** A bot calling the API directly can fake the Origin header, so the real bounds are,
+in the order a create checks them:
+1. **10 creates an hour per caller,** in memory per instance. The caller is the **right-most**
+   `X-Forwarded-For` entry (`clientKey`): Cloud Run's front end appends the address it saw after
+   whatever the client sent. The first version read the first entry, and on 2026-12-09, 11 creates with
+   different made-up first entries all passed. IPv6 is grouped by /64 (`ipKey`), since one connection
+   usually gets a whole /64.
+2. **A bot check.** The viewer sends an invisible reCAPTCHA Enterprise token (action `share`; the
+   script loads only when someone makes a preview, and its badge is hidden behind the notice in the
+   Share popover). The signer asks reCAPTCHA for an assessment and needs: a valid token, for `share`,
+   from an `ALLOWED_HOSTS` page, scoring at least `RECAPTCHA_MIN_SCORE` (0.5). Failures get 403 and
+   are logged as `share-bot-check` with the score. It runs after the per-caller limit, so a bot can't
+   spend our assessments (free up to 10k a month), and fails closed if reCAPTCHA is unreachable.
+   Site key `6Ldpr0MuAAAAAPn0AEWdDUIkFOSeME8HicQWR7T-` (score type; domains `mting314.github.io`,
+   `localhost`, `127.0.0.1`).
+3. **A daily cap,** `SHARES_PER_DAY` (default 300), shared by every instance. It's a counter in the
+   Firestore database `hasu-share` (native mode, us-central1), split over 8 documents per day,
+   `shareQuota/<yyyy-mm-dd>-<n>`. A create reads all eight (one batchGet), stops at the cap, else
+   increments a random one with an atomic transform. A TTL policy on `expireAt` removes old days. The
+   first version used one GCS object, and GCS's ~1 write a second per object threw 429s in bursts.
+   Concurrent creates can pass the check together, so the cap can be overshot by about as many
+   requests as arrive at once. Once it's hit, creates return 429 until the next UTC day, and it fails
+   closed if Firestore can't be reached. With the signed size limit, a day's uploads are at most about
+   300 × 11 MB ≈ 3.3 GB, and only checked clips are kept.
+4. **`--max-instances=5`.**
 
 Nothing stops someone repeatedly downloading a public clip (GCS egress); Discord caches the clips it
 embeds.
@@ -436,8 +454,13 @@ embeds.
 split), so old previews could be re-rendered someday. Re-exporting models doesn't touch existing
 clips: they're snapshots, and the link opens the viewer with the current models. Env:
 `SHARE_BUCKET`, `SHARE_STAGING_BUCKET` (default `<SHARE_BUCKET>-staging`), `SITE_URL`,
-`SHARES_PER_DAY`. The service account is `objectAdmin` on these two buckets only (still
-`objectViewer` on the asset bucket). `deploy.sh` creates both if missing and (re)applies:
+`SHARES_PER_DAY`, `PROJECT_ID`, `FIRESTORE_DATABASE` (`hasu-share`), `RECAPTCHA_SITE_KEY` (none = no
+bot check, for local runs) and `RECAPTCHA_MIN_SCORE`. The Pages build needs `VITE_RECAPTCHA_SITE_KEY`
+(in the workflow). The service account is `objectAdmin` on these two buckets only (still
+`objectViewer` on the asset bucket), `datastore.user` limited by an IAM condition to the `hasu-share`
+database, and `recaptchaenterprise.agent`. `deploy.sh` also creates the Firestore database and its
+TTL policy if missing, and enables the APIs. The site key itself is made once by hand (the command is
+in `deploy.sh`). `deploy.sh` creates both buckets if missing and (re)applies:
 - CORS: PUT/GET from any origin, since uploads need a signature anyway.
 - The lifecycles: 365 days for the public bucket, 1 day for staging.
 - `allUsers:objectViewer`, on the public bucket only.

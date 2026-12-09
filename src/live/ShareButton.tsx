@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Check, Copy, Film, History, Loader2, Share2, X } from "lucide-react";
 import { fmtSec } from "./format";
-import { PREVIEW_LENGTHS } from "./shareClip";
+import { PREVIEW_LENGTHS, botCheckEnabled } from "./shareClip";
 
 /**
  * YouTube-style sharing for the choreo viewer: a link to this live, optionally starting at the time
@@ -266,6 +266,16 @@ export default function ShareButton({
                     : "For Discord and other chats: records what's on screen and plays it in the link's embed."}
               </div>
               {previewError && <div className="mt-1 text-rose-300">Couldn't make the preview: {previewError}</div>}
+              {botCheckEnabled() && (
+                // the notice reCAPTCHA requires when its badge is hidden (shareClip.ts botCheckToken)
+                <div className="mt-1.5 text-[10px] leading-snug text-slate-500">
+                  Protected by reCAPTCHA: the Google{" "}
+                  <a href="https://policies.google.com/privacy" target="_blank" rel="noreferrer" className="underline hover:text-slate-300">Privacy Policy</a>{" "}
+                  and{" "}
+                  <a href="https://policies.google.com/terms" target="_blank" rel="noreferrer" className="underline hover:text-slate-300">Terms of Service</a>{" "}
+                  apply.
+                </div>
+              )}
             </div>
           )}
           {copyFailed && <div className="mt-1 text-amber-300">Couldn't copy: the link is selected, press Ctrl/⌘+C.</div>}

@@ -6,8 +6,12 @@ import { join } from "node:path";
 import { Readable } from "node:stream";
 import {
   SHARE_LIMITS,
+  clientKey,
+  createFirestoreCounter,
+  createRecaptchaVerifier,
   createShareHandler,
   ffmpegMuxAudio,
+  ipKey,
   fmtClock,
   looksLikeVideo,
   newShareId,
@@ -282,10 +286,8 @@ assert.equal(fmtClock(3725), "1:02:05");
 /** An in-memory bucket store standing in for createGcs. */
 function fakeGcs(objects = {}) {
   const store = new Map(Object.entries(objects));
-  const gens = new Map(); // key -> generation, for the counter's preconditions
   return {
     store,
-    gens,
     async head(bucket, key) {
       const v = store.get(`${bucket}/${key}`);
       return v === undefined ? null : { size: Buffer.byteLength(v), contentType: "" };
@@ -297,16 +299,8 @@ function fakeGcs(objects = {}) {
       const v = store.get(`${bucket}/${key}`);
       return v === undefined ? null : JSON.parse(v);
     },
-    async readJsonGen(bucket, key) {
-      const v = store.get(`${bucket}/${key}`);
-      return { value: v === undefined ? null : JSON.parse(v), generation: String(gens.get(`${bucket}/${key}`) ?? 0) };
-    },
-    async writeJson(bucket, key, value, _cc, ifGenerationMatch = null) {
-      const k = `${bucket}/${key}`;
-      if (ifGenerationMatch !== null && String(gens.get(k) ?? 0) !== String(ifGenerationMatch)) return false;
-      store.set(k, JSON.stringify(value));
-      gens.set(k, (gens.get(k) ?? 0) + 1);
-      return true;
+    async writeJson(bucket, key, value) {
+      store.set(`${bucket}/${key}`, JSON.stringify(value));
     },
     async copy(bucket, from, toBucket, to) {
       store.set(`${toBucket}/${to}`, store.get(`${bucket}/${from}`));
@@ -322,6 +316,39 @@ function fakeGcs(objects = {}) {
     },
   };
 }
+
+/**
+ * Firestore's REST API for the daily counter, in memory: batchGet returns found/missing per document,
+ * commit applies an update (fields + mask) with a count increment. calls records what was sent.
+ */
+function fakeFirestore() {
+  const docs = new Map(); // name -> { count, expireAt }
+  const calls = [];
+  const fetchImpl = async (url, init) => {
+    const body = JSON.parse(init.body);
+    calls.push({ url, body });
+    let out;
+    if (url.endsWith(":batchGet")) {
+      out = body.documents.map((name) =>
+        docs.has(name)
+          ? { found: { name, fields: { count: { integerValue: String(docs.get(name).count) } } } }
+          : { missing: name }
+      );
+    } else if (url.endsWith(":commit")) {
+      for (const w of body.writes) {
+        const d = docs.get(w.update.name) ?? { count: 0 };
+        d.expireAt = w.update.fields.expireAt.timestampValue;
+        d.count += Number(w.updateTransforms[0].increment.integerValue);
+        docs.set(w.update.name, d);
+      }
+      out = { writeResults: [{}] };
+    }
+    return { ok: true, status: 200, json: async () => out };
+  };
+  return { docs, calls, fetchImpl };
+}
+/** A daily counter that's never full, for the handlers whose tests aren't about the cap. */
+const unlimited = async () => true;
 
 function invokeBody(h, { method = "POST", url, headers = {}, body = "" }) {
   const req = Readable.from(body ? [Buffer.from(typeof body === "string" ? body : JSON.stringify(body))] : []);
@@ -362,6 +389,7 @@ const shareHandler = createSignerHandler({
     checkOrigin: (h) => checkRequestOrigin(h),
     limits: { ...SHARE_LIMITS, sharesPerHour: 3 },
     newId: () => `abcdefghi${ids++}`,
+    takeDailyShare: unlimited,
   }),
 });
 const site = { origin: "https://mting314.github.io", host: "hasu-asset-signer-1.us-central1.run.app" };
@@ -462,10 +490,26 @@ assert.equal(unknown.status, 200);
 assert.doesNotMatch(unknown.body, /og:video/);
 assert.ok(unknown.body.includes("https://mting314.github.io/hasu-web-reader/live.html"));
 assert.equal((await invokeBody(shareHandler, { method: "GET", url: "/s/../../etc", headers: {} })).status, 403); // not a share path
-// rate limit: 3 an hour per IP in this test (one already used above, plus the 404 for the unknown live)
+// rate limit: 3 an hour per caller in this test
 const ipHeaders = { ...site, "x-forwarded-for": "203.0.113.9" };
 for (let i = 0; i < 3; i++) assert.equal((await invokeBody(shareHandler, { url: "/api/share", headers: ipHeaders, body: goodShare })).status, 200);
 assert.equal((await invokeBody(shareHandler, { url: "/api/share", headers: ipHeaders, body: goodShare })).status, 429);
+// the caller is the address Cloud Run's front end appended (right-most), not what the client wrote
+// before it: made-up first entries all count against the real one (each of these got through before)
+const realIp = "198.51.100.200";
+const spoofed = [];
+for (let i = 0; i < 4; i++) {
+  const headers = { ...site, "x-forwarded-for": `10.0.0.${i}, 192.0.2.${i}, ${realIp}` };
+  spoofed.push((await invokeBody(shareHandler, { url: "/api/share", headers, body: goodShare })).status);
+}
+assert.deepEqual(spoofed, [200, 200, 200, 429]);
+assert.equal(clientKey({ headers: { "x-forwarded-for": "6.6.6.6, 1.2.3.4" } }), "1.2.3.4");
+assert.equal(clientKey({ headers: {}, socket: { remoteAddress: "::ffff:9.9.9.9" } }), "9.9.9.9");
+// IPv6 by /64: one connection's addresses share a limit
+assert.equal(ipKey("2001:db8:abcd:12:1:2:3:4"), "2001:db8:abcd:12::/64");
+assert.equal(ipKey("2001:db8:abcd:12::ffff"), "2001:db8:abcd:12::/64");
+assert.equal(ipKey("2001:db8::1"), "2001:db8:0:0::/64");
+assert.equal(ipKey("203.0.113.9"), "203.0.113.9");
 // an offline-rendered clip (video only): done muxes the live's audio for [t, t + seconds) in, from a
 // signed GET of audio.m4a, and publishes the muxed file instead of copying the upload
 const muxCalls = [];
@@ -478,6 +522,7 @@ const audioHandler = createShareHandler({
   signUrl: async (req) => `https://storage.googleapis.com/${req.bucket}/${req.objectKey}?m=${req.method}`,
   gcs: audioGcs,
   checkOrigin: () => true,
+  takeDailyShare: unlimited,
   muxAudio: async (video, url, t, seconds) => {
     muxCalls.push({ video: video.toString("latin1"), url, t, seconds });
     return Buffer.from("\0\0\0\x18ftypisom muxed with audio", "latin1");
@@ -521,8 +566,18 @@ if (haveFfmpeg) {
   console.log("(ffmpeg not installed: skipped the real audio mux test)");
 }
 
-// the daily cap is shared by every instance: two handlers on one bucket, a cap of 4 between them
+// the daily cap is shared by every instance: two handlers (each with its own counter client, as on two
+// Cloud Run instances) on one Firestore, a cap of 4 between them
+const fs = fakeFirestore();
 const capGcs = fakeGcs({ "hasu-web-reader-assets/live/fes-20250629/index.json": "{}" });
+const counterFor = () =>
+  createFirestoreCounter({
+    project: "p",
+    database: "hasu-share",
+    getAccessToken: async () => "tok",
+    fetchImpl: fs.fetchImpl,
+    clock: () => Date.UTC(2026, 11, 9, 12),
+  });
 const capped = () =>
   createShareHandler({
     assetBucket: "hasu-web-reader-assets",
@@ -533,7 +588,7 @@ const capped = () =>
     gcs: capGcs,
     checkOrigin: () => true,
     limits: { ...SHARE_LIMITS, sharesPerHour: 100, sharesPerDay: 4 },
-    clock: () => Date.UTC(2026, 11, 9, 12),
+    takeDailyShare: counterFor(),
   });
 const [instA, instB] = [capped(), capped()];
 const statuses = [];
@@ -542,7 +597,50 @@ for (let i = 0; i < 6; i++) {
   statuses.push((await invokeBody((req, res) => h(req, res, "/api/share"), { url: "/api/share", headers: site, body: goodShare })).status);
 }
 assert.deepEqual(statuses, [200, 200, 200, 200, 429, 429]);
-assert.equal(JSON.parse(capGcs.store.get("hasu-web-reader-share-staging/_quota/2026-12-09.json")).count, 4);
+// spread over the day's shards, which add up to the cap; each expires two days after its day starts
+const shardDocs = [...fs.docs.entries()];
+assert.ok(shardDocs.every(([name]) => /^projects\/p\/databases\/hasu-share\/documents\/shareQuota\/2026-12-09-[0-7]$/.test(name)));
+assert.equal(shardDocs.reduce((n, [, d]) => n + d.count, 0), 4);
+assert.ok(shardDocs.every(([, d]) => d.expireAt === "2026-12-11T00:00:00.000Z"));
+// one batchGet of all 8 shards per create, and an increment transform (no read-modify-write)
+const commit = fs.calls.find((c) => c.url.endsWith(":commit")).body.writes[0];
+assert.deepEqual(commit.updateMask, { fieldPaths: ["expireAt"] });
+assert.deepEqual(commit.updateTransforms, [{ fieldPath: "count", increment: { integerValue: "1" } }]);
+assert.equal(fs.calls.find((c) => c.url.endsWith(":batchGet")).body.documents.length, 8);
+
+// the bot check: reCAPTCHA's verdict, read strictly
+const verdict = (over) => async () => ({
+  ok: true,
+  status: 200,
+  json: async () => ({ tokenProperties: { valid: true, action: "share", hostname: "mting314.github.io" }, riskAnalysis: { score: 0.9 }, ...over }),
+});
+const verifier = (over, minScore = 0.5) =>
+  createRecaptchaVerifier({ project: "p", siteKey: "k", minScore, hostnames: ["mting314.github.io", "localhost"], getAccessToken: async () => "tok", fetchImpl: verdict(over) });
+assert.equal((await verifier({})("tok")).ok, true);
+assert.equal((await verifier({})("")).ok, false); // no token: no assessment
+assert.equal((await verifier({ riskAnalysis: { score: 0.1 } })("tok")).ok, false);
+assert.equal((await verifier({ tokenProperties: { valid: false, invalidReason: "EXPIRED" } })("tok")).reason, "invalid token (EXPIRED)");
+assert.equal((await verifier({ tokenProperties: { valid: true, action: "login", hostname: "mting314.github.io" } })("tok")).ok, false);
+assert.equal((await verifier({ tokenProperties: { valid: true, action: "share", hostname: "evil.example.com" } })("tok")).ok, false);
+// in the handler: refused with 403 before the daily cap is touched, and the token comes from the body
+let capTaken = 0;
+const botChecked = createShareHandler({
+  assetBucket: "hasu-web-reader-assets",
+  shareBucket: "hasu-web-reader-share",
+  stagingBucket: "hasu-web-reader-share-staging",
+  siteUrl: "https://mting314.github.io/hasu-web-reader/",
+  signUrl: async (req) => `https://storage.googleapis.com/${req.bucket}/${req.objectKey}?sig`,
+  gcs: capGcs,
+  checkOrigin: () => true,
+  takeDailyShare: async () => (capTaken++, true),
+  verifyHuman: async (token) => (token === "human" ? { ok: true, score: 0.9 } : { ok: false, score: 0.1, reason: "looks automated" }),
+});
+const bc = (body) => invokeBody((req, res) => botChecked(req, res, "/api/share"), { url: "/api/share", headers: site, body });
+assert.equal((await bc({ ...goodShare })).status, 403);
+assert.equal((await bc({ ...goodShare, captcha: "bot" })).status, 403);
+assert.equal(capTaken, 0);
+assert.equal((await bc({ ...goodShare, captcha: "human" })).status, 200);
+assert.equal(capTaken, 1);
 
 // assets still go through the redirects untouched
 assert.equal((await invoke(shareHandler, { url: "/3d/a.glb", headers: site })).status, 302);

@@ -57,8 +57,8 @@ gcloud storage buckets add-iam-policy-binding "gs://${SHARE_BUCKET}" \
   --role="roles/storage.objectAdmin" >/dev/null
 
 # Uploads land in a private staging bucket first and only checked clips are copied into the public one,
-# so a refused or abandoned upload is never downloadable. Everything there (u/ uploads and the
-# _quota/ daily counters) is deleted after a day.
+# so a refused or abandoned upload is never downloadable. Everything there (u/ uploads) is deleted
+# after a day.
 STAGING_BUCKET="${HASU_SHARE_STAGING_BUCKET:-${SHARE_BUCKET}-staging}"
 if ! gcloud storage buckets describe "gs://${STAGING_BUCKET}" --project="$PROJECT" >/dev/null 2>&1; then
   gcloud storage buckets create "gs://${STAGING_BUCKET}" \
@@ -78,6 +78,32 @@ gcloud storage buckets add-iam-policy-binding "gs://${STAGING_BUCKET}" \
   --project="$PROJECT" \
   --member="serviceAccount:${SA_EMAIL}" \
   --role="roles/storage.objectAdmin" >/dev/null
+
+# Share abuse limits (share.mjs): the daily cap's counter lives in its own Firestore database, and
+# creates carry a reCAPTCHA Enterprise token the signer scores. The site key is made once (by hand,
+# public; it's RECAPTCHA_SITE_KEY in env.yaml and VITE_RECAPTCHA_SITE_KEY in the Pages workflow):
+#   gcloud recaptcha keys create --web --integration-type=score \
+#     --domains=mting314.github.io,localhost,127.0.0.1 --display-name="hasu-web-reader share"
+FIRESTORE_DB="${HASU_FIRESTORE_DB:-hasu-share}"
+gcloud services enable firestore.googleapis.com recaptchaenterprise.googleapis.com --project="$PROJECT" >/dev/null
+if ! gcloud firestore databases describe --database="$FIRESTORE_DB" --project="$PROJECT" >/dev/null 2>&1; then
+  gcloud firestore databases create --database="$FIRESTORE_DB" --project="$PROJECT" \
+    --location="$REGION" --type=firestore-native
+fi
+# old days' counter documents go by their expireAt
+gcloud firestore fields ttls update expireAt --database="$FIRESTORE_DB" --project="$PROJECT" \
+  --collection-group=shareQuota --enable-ttl --async >/dev/null
+# Firestore access for this one database only (an IAM condition), and reCAPTCHA assessments
+gcloud projects add-iam-policy-binding "$PROJECT" \
+  --member="serviceAccount:${SA_EMAIL}" \
+  --role="roles/datastore.user" \
+  --condition="expression=resource.name==\"projects/${PROJECT}/databases/${FIRESTORE_DB}\",title=hasu-share-db-only,description=Share counter database only" \
+  --format=none
+gcloud projects add-iam-policy-binding "$PROJECT" \
+  --member="serviceAccount:${SA_EMAIL}" \
+  --role="roles/recaptchaenterprise.agent" \
+  --condition=None \
+  --format=none
 
 gcloud iam service-accounts add-iam-policy-binding "$SA_EMAIL" \
   --project="$PROJECT" \

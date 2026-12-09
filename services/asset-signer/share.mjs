@@ -26,13 +26,18 @@ import { join } from "node:path";
  *
  * Buckets: the private staging bucket holds u/<id>.json|mp4|webm|jpg while pending (its lifecycle
  * deletes everything after a day, so uploads never finished or refused don't stay, and they're never
- * public) and _quota/<yyyy-mm-dd>.json, the day's count. Only checked clips reach the public share
- * bucket: s/<id>.json (meta, status "ready"), s/<id>.mp4|webm, s/<id>.jpg.
+ * public). Only checked clips reach the public share bucket: s/<id>.json (meta, status "ready"),
+ * s/<id>.mp4|webm, s/<id>.jpg.
  *
- * Abuse limits (a bot could otherwise fill the bucket): every create counts against a daily cap shared
- * by all instances (a GCS counter updated with generation preconditions), and against a per-IP hourly
- * limit (in memory, per instance). Together with the signed size limit that bounds a day's uploads
- * to sharesPerDay x (clipBytes + thumbBytes). The Origin check is only a speed bump: headers are forgeable.
+ * Abuse limits (a bot could otherwise fill the bucket or use up the day's shares), in the order a
+ * create checks them:
+ * 1. per caller, 10 an hour (in memory, per instance): the caller is the address Google's front end
+ *    appended to X-Forwarded-For (clientKey), not anything the client wrote there, with IPv6 grouped
+ *    by /64;
+ * 2. a bot check (verifyHuman): an invisible reCAPTCHA Enterprise token, scored server-side;
+ * 3. a daily cap shared by every instance (takeDailyShare): a sharded counter in Firestore.
+ * With the signed size limit that bounds a day's uploads to sharesPerDay x (clipBytes + thumbBytes).
+ * The Origin check is only a speed bump: headers are forgeable.
  */
 
 export const SHARE_ID_RE = /^[A-Za-z0-9]{10}$/;
@@ -42,7 +47,7 @@ export const SHARE_LIMITS = {
   thumbBytes: 1_000_000,
   seconds: 15,
   titleChars: 150,
-  sharesPerHour: 10, // per IP, per instance
+  sharesPerHour: 10, // per caller (clientKey), per instance
   sharesPerDay: Number(process.env.SHARES_PER_DAY) || 300, // all instances: <= ~3.3 GB of uploads a day
   uploadExpiresSec: 600,
 };
@@ -131,13 +136,6 @@ export function createGcs({ getAccessToken, fetchImpl = globalThis.fetch }) {
       if (!res.ok) throw new Error(`GCS read ${key}: HTTP ${res.status}`);
       return Buffer.from(await res.arrayBuffer());
     },
-    /** { value, generation } (generation "0" when missing), for a precondition on the next write. */
-    async readJsonGen(bucket, key) {
-      const res = await fetchImpl(`${api}/download/storage/v1/b/${obj(bucket, key)}?alt=media`, { headers: await auth() });
-      if (res.status === 404) return { value: null, generation: "0" };
-      if (!res.ok) throw new Error(`GCS read ${key}: HTTP ${res.status}`);
-      return { value: await res.json(), generation: res.headers.get("x-goog-generation") || "0" };
-    },
     /** Server-side copy (no download): the rewrite API, looping on large objects. */
     async copy(bucket, from, toBucket, to) {
       let token = "";
@@ -186,26 +184,19 @@ export function createGcs({ getAccessToken, fetchImpl = globalThis.fetch }) {
       if (!res.ok) throw new Error(`GCS read ${key}: HTTP ${res.status}`);
       return res.json();
     },
-    /**
-     * ifGenerationMatch ("0" = only if absent): false when another writer got there first (412), so a
-     * counter can retry instead of losing an increment.
-     */
-    async writeJson(bucket, key, value, cacheControl = "no-cache", ifGenerationMatch = null) {
+    async writeJson(bucket, key, value, cacheControl = "no-cache") {
       // multipart: the object's Cache-Control goes in with the data
       const boundary = `share${randomBytes(8).toString("hex")}`;
       const meta = JSON.stringify({ name: key, contentType: "application/json", cacheControl });
       const body =
         `--${boundary}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${meta}\r\n` +
         `--${boundary}\r\nContent-Type: application/json\r\n\r\n${JSON.stringify(value)}\r\n--${boundary}--`;
-      const pre = ifGenerationMatch === null ? "" : `&ifGenerationMatch=${ifGenerationMatch}`;
-      const res = await fetchImpl(`${api}/upload/storage/v1/b/${encodeURIComponent(bucket)}/o?uploadType=multipart${pre}`, {
+      const res = await fetchImpl(`${api}/upload/storage/v1/b/${encodeURIComponent(bucket)}/o?uploadType=multipart`, {
         method: "POST",
         headers: await auth({ "Content-Type": `multipart/related; boundary=${boundary}` }),
         body,
       });
-      if (res.status === 412) return false;
       if (!res.ok) throw new Error(`GCS write ${key}: HTTP ${res.status}`);
-      return true;
     },
   };
 }
@@ -346,9 +337,99 @@ async function readBody(req, max) {
   return Buffer.concat(chunks).toString("utf8");
 }
 
-function clientIp(req) {
-  const fwd = String(req.headers["x-forwarded-for"] || "").split(",")[0].trim();
-  return fwd || req.socket?.remoteAddress || "unknown";
+/**
+ * The rate-limit key for an address: IPv4 as is, IPv6 by its /64 (one connection is usually given a
+ * whole /64, so per-address limits on IPv6 are trivially rotated around).
+ */
+export function ipKey(ip) {
+  const v4 = String(ip).replace(/^::ffff:/i, "");
+  if (/^\d{1,3}(\.\d{1,3}){3}$/.test(v4)) return v4;
+  if (!v4.includes(":")) return v4 || "unknown";
+  const [head, tail] = v4.split("::");
+  const h = head ? head.split(":") : [];
+  const t = tail ? tail.split(":") : [];
+  const groups = tail === undefined ? h : [...h, ...Array(Math.max(0, 8 - h.length - t.length)).fill("0"), ...t];
+  return `${groups.slice(0, 4).map((g) => (parseInt(g, 16) || 0).toString(16)).join(":")}::/64`;
+}
+
+/**
+ * Who's calling, for rate limits. Cloud Run's front end appends the address it saw to
+ * X-Forwarded-For, after anything the client sent in that header, so only the right-most entry can
+ * be trusted: reading the first let anyone pick their own key (verified 2026-12-09: 11 creates with
+ * different made-up first entries all passed a limit of 10).
+ */
+export function clientKey(req) {
+  const entries = String(req.headers["x-forwarded-for"] || "")
+    .split(",")
+    .map((e) => e.trim())
+    .filter(Boolean);
+  return ipKey(entries.at(-1) || req.socket?.remoteAddress || "unknown");
+}
+
+/**
+ * The daily cap as a Firestore counter shared by every instance. One GCS object (the first version)
+ * can't take bursts: GCS allows about one write a second to an object, and a quick loop of creates
+ * got HTTP 429s on it. So the day is split over `shards` documents (shareQuota/<day>-<n>): a create
+ * reads them all (one batchGet), stops at the cap, and otherwise increments a random one atomically
+ * (a field transform, no read-modify-write). Concurrent creates can pass the check together, so the
+ * cap can be overshot by about as many requests as arrive at once; that's fine for a budget. Each
+ * document carries expireAt, which a TTL policy uses to delete old days.
+ * Returns take(cap) -> Promise<boolean>.
+ */
+export function createFirestoreCounter({ project, database, getAccessToken, fetchImpl = globalThis.fetch, shards = 8, clock = () => Date.now() }) {
+  const root = `projects/${project}/databases/${database}/documents`;
+  const api = `https://firestore.googleapis.com/v1/${root}`;
+  return async function take(cap) {
+    const day = new Date(clock()).toISOString().slice(0, 10);
+    const names = Array.from({ length: shards }, (_, i) => `${root}/shareQuota/${day}-${i}`);
+    const headers = { Authorization: `Bearer ${await getAccessToken()}`, "Content-Type": "application/json" };
+    const read = await fetchImpl(`${api}:batchGet`, { method: "POST", headers, body: JSON.stringify({ documents: names }) });
+    if (!read.ok) throw new Error(`Firestore read: HTTP ${read.status}`);
+    const used = (await read.json()).reduce((n, r) => n + Number(r.found?.fields?.count?.integerValue ?? 0), 0);
+    if (used >= cap) return false;
+    const expireAt = new Date(Date.parse(day) + 2 * 86_400_000).toISOString();
+    const write = await fetchImpl(`${api}:commit`, {
+      method: "POST",
+      headers,
+      body: JSON.stringify({
+        writes: [
+          {
+            update: { name: names[Math.floor(Math.random() * shards)], fields: { expireAt: { timestampValue: expireAt } } },
+            updateMask: { fieldPaths: ["expireAt"] },
+            updateTransforms: [{ fieldPath: "count", increment: { integerValue: "1" } }],
+          },
+        ],
+      }),
+    });
+    if (!write.ok) throw new Error(`Firestore write: HTTP ${write.status}`);
+    return true;
+  };
+}
+
+/**
+ * The bot check: the viewer sends an invisible reCAPTCHA Enterprise token (action "share") with each
+ * create, and this asks reCAPTCHA how likely it is to be a person. A token must be valid, for the
+ * "share" action, from one of our pages' hosts, and score at least minScore (0 = bot, 1 = person).
+ * Returns verify(token) -> Promise<{ ok, score?, reason? }>; throws if reCAPTCHA can't be reached
+ * (the create then fails closed).
+ */
+export function createRecaptchaVerifier({ project, siteKey, minScore = 0.5, hostnames, getAccessToken, fetchImpl = globalThis.fetch }) {
+  return async function verify(token) {
+    if (typeof token !== "string" || !token || token.length > 8192) return { ok: false, reason: "no bot-check token" };
+    const res = await fetchImpl(`https://recaptchaenterprise.googleapis.com/v1/projects/${project}/assessments`, {
+      method: "POST",
+      headers: { Authorization: `Bearer ${await getAccessToken()}`, "Content-Type": "application/json" },
+      body: JSON.stringify({ event: { token, siteKey, expectedAction: "share" } }),
+    });
+    if (!res.ok) throw new Error(`reCAPTCHA: HTTP ${res.status}`);
+    const a = await res.json();
+    const tp = a.tokenProperties ?? {};
+    if (!tp.valid) return { ok: false, reason: `invalid token (${tp.invalidReason ?? "unknown"})` };
+    if (tp.action !== "share") return { ok: false, reason: `wrong action (${tp.action})` };
+    if (hostnames && !hostnames.includes(tp.hostname)) return { ok: false, reason: `wrong site (${tp.hostname})` };
+    const score = Number(a.riskAnalysis?.score ?? 0);
+    return score >= minScore ? { ok: true, score } : { ok: false, score, reason: "looks automated" };
+  };
 }
 
 const API_CORS = {
@@ -361,7 +442,9 @@ const API_CORS = {
 /**
  * Routes /api/share…, the share pages (/live.html?…&clip=<id>, and /s/<id> from the first links) and
  * /oembed. Returns false for any other path (the asset redirects handle it).
- * gcs: createGcs(); signUrl: the signer's signUrl (extraHeaders support); checkOrigin(headers) -> bool.
+ * gcs: createGcs(); signUrl: the signer's signUrl (extraHeaders support); checkOrigin(headers) -> bool;
+ * takeDailyShare(cap) -> Promise<boolean> (createFirestoreCounter); verifyHuman(token) ->
+ * Promise<{ ok }> (createRecaptchaVerifier), or null to skip the bot check (local runs, tests).
  */
 export function createShareHandler({
   assetBucket,
@@ -375,6 +458,8 @@ export function createShareHandler({
   clock = () => Date.now(),
   newId = newShareId,
   muxAudio = ffmpegMuxAudio,
+  takeDailyShare,
+  verifyHuman = null,
 }) {
   const liveExists = new Map(); // live id -> { ok, until }
   const readyMeta = new Map(); // share id -> meta (ready shares never change)
@@ -400,22 +485,6 @@ export function createShareHandler({
     return h.count > limits.sharesPerHour;
   }
 
-  /**
-   * Take one of today's shares (UTC) from the cap shared by every instance: a read-modify-write of
-   * _quota/<day>.json guarded by its generation, retried when another instance wrote in between.
-   * Fails closed (no share) if the counter can't be updated.
-   */
-  async function takeDailyShare() {
-    const key = `_quota/${new Date(clock()).toISOString().slice(0, 10)}.json`;
-    for (let i = 0; i < 8; i++) {
-      const { value, generation } = await gcs.readJsonGen(stagingBucket, key);
-      const count = Number(value?.count) || 0;
-      if (count >= limits.sharesPerDay) return false;
-      if (await gcs.writeJson(stagingBucket, key, { count: count + 1 }, "no-store", generation)) return true;
-    }
-    return false;
-  }
-
   function json(res, status, value) {
     res.writeHead(status, { ...API_CORS, "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store" });
     res.end(JSON.stringify(value));
@@ -436,9 +505,16 @@ export function createShareHandler({
     }
     const v = validateShareRequest(body, limits);
     if (!v.ok) return json(res, 400, { error: v.reason });
-    if (overLimit(clientIp(req))) return json(res, 429, { error: "too many shares, try again later" });
+    // cheapest first: the per-caller limit also stops a bot from spending our reCAPTCHA assessments
+    const caller = clientKey(req);
+    if (overLimit(caller)) return json(res, 429, { error: "too many shares, try again later" });
+    if (verifyHuman) {
+      const human = await verifyHuman(body.captcha);
+      console.log(JSON.stringify({ event: "share-bot-check", ok: human.ok, score: human.score, reason: human.reason }));
+      if (!human.ok) return json(res, 403, { error: "couldn't confirm this came from a person, please try again" });
+    }
     if (!(await hasLive(v.share.live))) return json(res, 404, { error: "unknown live" });
-    if (!(await takeDailyShare())) return json(res, 429, { error: "today's shares are used up, try again tomorrow" });
+    if (!(await takeDailyShare(limits.sharesPerDay))) return json(res, 429, { error: "today's shares are used up, try again tomorrow" });
 
     const id = newId();
     const ext = MIME_EXT[v.share.mime];

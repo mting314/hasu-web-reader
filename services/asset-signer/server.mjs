@@ -1,6 +1,6 @@
 import { createHash, timingSafeEqual } from "node:crypto";
 import http from "node:http";
-import { createGcs, createShareHandler } from "./share.mjs";
+import { createFirestoreCounter, createGcs, createRecaptchaVerifier, createShareHandler } from "./share.mjs";
 
 /**
  * Cloud Run GCS V4 Signed-URL Redirect Service for hasu-web-reader.
@@ -504,6 +504,8 @@ if (import.meta.url === `file://${process.argv[1]}`) {
   const signUrl = createIamBlobSigner({ auth });
   const allowedHosts = parseCsv(process.env.ALLOWED_HOSTS, DEFAULT_HOSTS);
   const shareBucket = process.env.SHARE_BUCKET || "";
+  const project = process.env.PROJECT_ID || "";
+  const siteKey = process.env.RECAPTCHA_SITE_KEY || "";
   const share = shareBucket
     ? createShareHandler({
         assetBucket: BUCKET,
@@ -513,6 +515,21 @@ if (import.meta.url === `file://${process.argv[1]}`) {
         signUrl,
         gcs: createGcs(auth),
         checkOrigin: (headers) => checkRequestOrigin(headers, allowedHosts),
+        takeDailyShare: createFirestoreCounter({
+          project,
+          database: process.env.FIRESTORE_DATABASE || "hasu-share",
+          getAccessToken: auth.getAccessToken,
+        }),
+        // without a site key (a local run) there's no bot check
+        verifyHuman: siteKey
+          ? createRecaptchaVerifier({
+              project,
+              siteKey,
+              minScore: Number(process.env.RECAPTCHA_MIN_SCORE) || 0.5,
+              hostnames: allowedHosts,
+              getAccessToken: auth.getAccessToken,
+            })
+          : null,
       })
     : null;
   const server = http.createServer(createSignerHandler({ signUrl, allowedHosts, share }));

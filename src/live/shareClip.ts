@@ -9,6 +9,42 @@
  */
 
 const SHARE_BASE = String(import.meta.env.VITE_SHARE_BASE_URL ?? import.meta.env.VITE_ASSET_BASE_URL ?? "").replace(/\/+$/, "");
+/** reCAPTCHA Enterprise site key (public, like every page that uses reCAPTCHA): the bot check on creates. */
+const RECAPTCHA_SITE_KEY = String(import.meta.env.VITE_RECAPTCHA_SITE_KEY ?? "");
+
+type Grecaptcha = { enterprise: { ready: (cb: () => void) => void; execute: (key: string, opts: { action: string }) => Promise<string> } };
+let recaptcha: Promise<Grecaptcha> | null = null;
+
+/**
+ * A fresh reCAPTCHA token for one create ("share" action; the signer scores it, share.mjs
+ * createRecaptchaVerifier). The script is loaded the first time someone makes a preview, not with the
+ * page, and its badge is hidden: the Share popover shows the notice Google asks for instead.
+ */
+export async function botCheckToken(): Promise<string | undefined> {
+  if (!RECAPTCHA_SITE_KEY) return undefined;
+  recaptcha ??= new Promise<Grecaptcha>((resolve, reject) => {
+    const style = document.createElement("style");
+    style.textContent = ".grecaptcha-badge { visibility: hidden; }";
+    document.head.appendChild(style);
+    const script = document.createElement("script");
+    script.src = `https://www.google.com/recaptcha/enterprise.js?render=${encodeURIComponent(RECAPTCHA_SITE_KEY)}`;
+    script.async = true;
+    script.onload = () => {
+      const g = (window as unknown as { grecaptcha?: Grecaptcha }).grecaptcha;
+      if (g) g.enterprise.ready(() => resolve(g));
+      else reject(new Error("reCAPTCHA didn't load"));
+    };
+    script.onerror = () => reject(new Error("couldn't load the bot check (reCAPTCHA): is it blocked?"));
+    document.head.appendChild(script);
+  }).catch((e) => {
+    recaptcha = null; // let a later share try again
+    throw e;
+  });
+  const g = await recaptcha;
+  return g.enterprise.execute(RECAPTCHA_SITE_KEY, { action: "share" });
+}
+
+export const botCheckEnabled = (): boolean => RECAPTCHA_SITE_KEY !== "";
 
 /** Requested bitrate: Chromium doubles it, so ~4 Mbit/s, i.e. ~4 MB for 8 s. */
 export const PREVIEW_BITRATE = 2_000_000;
@@ -113,8 +149,11 @@ export async function uploadShare(req: ShareRequest, clip: PreviewClip, onStage?
   // the upload is signed for one exact type: "video/mp4;codecs=avc1,..." -> "video/mp4"
   const mime = clip.mime.split(";")[0].trim();
   type Target = { url: string; headers: Record<string, string> };
+  // tokens expire after two minutes, so it's fetched right before the create, not ahead of the render
+  const captcha = await botCheckToken();
   const created = await postJson<{ id: string; url: string; clip: Target; thumb: Target }>("/api/share", {
     ...req,
+    captcha,
     mime,
     bytes: clip.blob.size,
     width: thumb.width || clip.width,
