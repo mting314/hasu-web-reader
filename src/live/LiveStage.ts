@@ -94,6 +94,8 @@ interface Rig {
   slots: MemberMaterialSlot[];
   /** trackSlots per avatar track, worked out once. */
   trackSlots: Map<RendererTrack, MemberMaterialSlot[]>;
+  /** performance.now() when last drawn or needed (lowMemory frees rigs unused for a while). */
+  lastUsed: number;
 }
 
 interface LookMesh {
@@ -114,6 +116,16 @@ interface LookMesh {
   /** The game material's per-draw object-space binding, detached while the plain look is on. */
   objectSpace: THREE.Object3D["onBeforeRender"] | null;
 }
+
+/**
+ * Phones and tablets (a touch screen): the viewer used to load every costume of the live in the
+ * background and keep them all, 22 for Bloom Garden Party, most of an iPhone tab's memory before any
+ * scrubbing. With lowMemory it loads only the costumes needed around the playhead (update() already
+ * starts those) and frees a costume's geometry, materials and textures once it hasn't been needed for
+ * RIG_IDLE_MS, checked every RIG_SWEEP_MS.
+ */
+const RIG_IDLE_MS = 30_000;
+const RIG_SWEEP_MS = 5_000;
 
 /** Render-order stride between ghosted members (above every Unity render queue). */
 const GHOST_ORDER = 10000;
@@ -298,6 +310,11 @@ export class LiveStage {
   private itemTable: ItemTable["items"] = {};
   /** One placed holder per member and prop id ("cid:item"), its model added once loaded. */
   private itemHolders = new Map<string, THREE.Object3D>();
+  /** Load costumes only as needed and free idle ones (phones/tablets; see RIG_IDLE_MS). */
+  readonly lowMemory = typeof matchMedia !== "undefined" && matchMedia("(pointer: coarse)").matches;
+  private lastRigSweep = 0;
+  /** Costumes freed so far (lowMemory), for the debug overlay. */
+  freedRigs = 0;
 
   constructor(
     private container: HTMLElement,
@@ -646,6 +663,7 @@ export class LiveStage {
           lookKey: "",
           slots: [],
           trackSlots: new Map(),
+          lastUsed: performance.now(),
         };
         m.ready.set(costume, rig);
         this.invalidate(); // the skeleton can be drawn now
@@ -1076,6 +1094,7 @@ export class LiveStage {
       }
     }
     later.sort((a, b) => a.sortKey - b.sortKey);
+    if (this.lowMemory) return; // the rest load when the playhead needs them (update)
     void Promise.all(first).then(async () => {
       let idx = 0;
       const worker = async () => {
@@ -1202,6 +1221,73 @@ export class LiveStage {
     m.heldItems = held;
   }
 
+  /** lowMemory: free costumes that aren't the one needed at t and haven't been used for RIG_IDLE_MS. */
+  private sweepRigs(t: number) {
+    const now = performance.now();
+    if (now - this.lastRigSweep < RIG_SWEEP_MS) return;
+    this.lastRigSweep = now;
+    for (const m of this.members.values()) {
+      const needed = this.costumeEntryAt(m, t)?.costume;
+      for (const [costume, rig] of m.ready) {
+        if (costume !== needed && !rig.loading && rig.model && now - rig.lastUsed > RIG_IDLE_MS) this.unloadRig(m, costume, rig);
+      }
+    }
+  }
+
+  /**
+   * Free a loaded costume's GPU memory: its geometry, materials (both looks) and textures. Props held
+   * on it are detached first (their holders are reused by the next costume), and the stage's shared
+   * toon gradient is kept. loadRig fetches it again (from the browser cache) if it's needed later.
+   */
+  private unloadRig(m: Member, costume: string, rig: Rig) {
+    const model = rig.model;
+    if (!model) return;
+    const holders = new Set(this.itemHolders.values());
+    for (const child of [...model.children]) {
+      if (holders.has(child)) {
+        model.remove(child);
+        child.visible = false;
+        m.heldItems.delete(child);
+      }
+    }
+    const geometries = new Set<THREE.BufferGeometry>();
+    const materials = new Set<THREE.Material>();
+    const textures = new Set<THREE.Texture>();
+    const skeletons = new Set<THREE.Skeleton>();
+    const addMaterial = (mat: THREE.Material | THREE.Material[] | null | undefined) => {
+      for (const x of Array.isArray(mat) ? mat : mat ? [mat] : []) {
+        if (materials.has(x)) continue;
+        materials.add(x);
+        for (const v of Object.values(x)) if (v instanceof THREE.Texture) textures.add(v);
+        const uniforms = (x as THREE.ShaderMaterial).uniforms;
+        if (uniforms) for (const u of Object.values(uniforms)) if (u?.value instanceof THREE.Texture) textures.add(u.value);
+      }
+    };
+    model.traverse((o) => {
+      const mesh = o as THREE.Mesh;
+      if (!mesh.isMesh) return;
+      geometries.add(mesh.geometry);
+      addMaterial(mesh.material);
+      const skin = (o as THREE.SkinnedMesh).skeleton;
+      if (skin) skeletons.add(skin); // its bone texture
+    });
+    for (const l of rig.looks) {
+      addMaterial(l.costume);
+      addMaterial(l.plain);
+      addMaterial(l.twinSrc);
+    }
+    textures.delete(this.gradient);
+    this.scene.remove(model);
+    for (const g of geometries) g.dispose();
+    for (const mat of materials) mat.dispose();
+    for (const tex of textures) tex.dispose();
+    for (const s of skeletons) s.dispose();
+    if (m.active === rig) m.active = null;
+    m.ready.delete(costume);
+    m.rigs.delete(costume);
+    this.freedRigs++;
+  }
+
   /** Start loading the props member m is given anywhere in the live (a few small GLBs each). */
   private preloadItems(m: Member) {
     for (const e of this.items[String(m.cid)] ?? []) this.itemHolder(m.cid, e.item);
@@ -1315,6 +1401,7 @@ export class LiveStage {
   /** Pose everyone for time t and render. */
   update(t: number) {
     if (this.disposed) return;
+    if (this.lowMemory) this.sweepRigs(t);
     // before the work, so anything it sets off (controls' change, a load) asks for the next frame
     this.dirty = false;
     this.drawnT = t;
@@ -1335,6 +1422,7 @@ export class LiveStage {
         this.preloadItems(m);
       }
       const rig = m.ready.get(costume) ?? null;
+      if (rig) rig.lastUsed = performance.now();
       for (const r of m.ready.values()) if (r !== rig && r.model) r.model.visible = false;
       const s = m.onStage ? this.store.sample(m.cid, t, this.muscles) : null;
       m.present = !!s;
