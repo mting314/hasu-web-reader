@@ -599,6 +599,9 @@ def main() -> None:
     ap.add_argument("--details", type=Path,
                     help="the archive's details JSON (archives_metadata/<id>.json): chapters and stage (With×MEETS)")
     ap.add_argument("--items", action="store_true", help="only write items.json (hand props) and props.json (room props); a full export writes them too")
+    ap.add_argument("--portrait", action="store_true",
+                    help="the stream was broadcast upright (a 1080×1920 video, LiveScreenOrientation Portrait): index.json "
+                         "portrait, and the viewer frames it 9:16 (its fixed cameras keep their vertical fov on that screen)")
     a = ap.parse_args()
 
     live_start = datetime.datetime.fromisoformat(a.live_start.replace("Z", "+00:00"))
@@ -766,6 +769,7 @@ def main() -> None:
         "video": a.video,
         "liveStart": a.live_start,
         **({"videoOffset": a.video_offset} if a.video_offset else {}),
+        **({"portrait": True} if a.portrait else {}),
         # the director's fixed cameras the stream created (a With×MEETS room's broadcast framing)
         **({"cameras": items["cameras"]} if items and items.get("cameras") else {}),
         # the full-screen stills (CoverImageReceiver): [[t, image name or ""]], from the video's start

@@ -183,7 +183,7 @@ class Video:
         return None if native is None else native.resize((VIDEO_W, VIDEO_H))
 
     def native_frame(self, t: float) -> Image.Image | None:
-        """The frame at t at the video's own size (With×MEETS archives are portrait, 1080×1920). Each
+        """The frame at t at the video's own size (1920×1080, or 1080×1920 for an upright stream). Each
         segment is fetched once (several sample times often fall in one)."""
         k = next((i for i, s in enumerate(self.segs) if s[0] <= t < s[0] + s[1]), None)
         if k is None:
