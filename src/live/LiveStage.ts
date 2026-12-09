@@ -101,6 +101,8 @@ export interface StageDiagnostics {
   venue: boolean;
   /** Venue renderers drawn by batches (venueBatch.ts), and how many batches. */
   venueBatched: { batched: number; batches: number };
+  /** cullMembers is on, and what it skipped in the last view drawn. */
+  culled: { members: number; outlines: number } | null;
 }
 
 interface Rig {
@@ -151,6 +153,8 @@ interface LookMesh {
   twinSrc: THREE.Material[];
   /** The game's Outline pass (memberToon.ts), drawn only with the costume look. */
   outline: THREE.Mesh | null;
+  /** Whether the look draws its outline (setLook); prepareView may still drop it per view (cullMembers). */
+  outlineOn?: boolean;
   /** Draw order among the member's meshes (the game's render queue; 0 for MeshToon looks). */
   order: number;
   /** The game material's per-draw object-space binding, detached while the plain look is on. */
@@ -230,6 +234,20 @@ const FACE_MIN_PX = 20;
 const FACE_HEAD = 0.25;
 const TMP_SIZE = new THREE.Vector2();
 
+/**
+ * cullMembers: a member's bounds are her solved joints' sphere plus this much for what the joints
+ * don't reach (the top of her head and hair, a flared skirt, fingertips, a held mic or fan).
+ */
+const MEMBER_MARGIN = 0.4;
+/** cullMembers: below this height on screen (CSS px) a member's outline pass is dropped. */
+const OUTLINE_MIN_PX = 60;
+/** The top of the head above the head joint (m), for a member's height on screen. */
+const HEAD_TOP = 0.15;
+const TMP_FRUSTUM = new THREE.Frustum();
+const TMP_PROJ = new THREE.Matrix4();
+const TMP_BOX = new THREE.Box3();
+const TMP_V = new THREE.Vector3();
+
 const FACE_BONES = ["Spine_03", "Neck", "Head"];
 
 /**
@@ -286,6 +304,9 @@ interface Member {
   present: boolean;
   /** Opacity the model was drawn at in the last update (0 = not drawn). */
   drawnAlpha: number;
+  /** Where she is this frame (world space; radius 0 until worked out), and how tall, for cullMembers. */
+  bounds: THREE.Sphere;
+  height: number;
   /** The props she was holding at the last update, hidden when they aren't held any more. */
   heldItems: Set<THREE.Object3D>;
   /** Her foot shadow and its on/off commands (index.json footShadow; absent in older exports: no shadow). */
@@ -351,6 +372,13 @@ export class LiveStage {
    */
   movingLights: "full" | "beams" | "off" = "full";
   faces: "all" | "near" | "off" = "all";
+  /**
+   * Skip members outside a view (per view, so split and mirror keep theirs), and the outline pass of
+   * members under OUTLINE_MIN_PX tall in it (LiveViewer's Light and Minimal).
+   */
+  cullMembers = false;
+  /** Members skipped in the last view drawn: outside it, and drawn without outlines (diagnostics). */
+  culled = { members: 0, outlines: 0 };
   private resolution = 1;
   private muscles = new Float32Array(MUSCLE_COUNT);
   /** Scratch for positionAt, which only needs the root. */
@@ -539,7 +567,7 @@ export class LiveStage {
         costumes: m.costumes.map((c) => ({ ...c, root: c.root ?? LEGACY_ROOT, rootRotation: c.rootRotation ?? [0, 0, 0, 1] })),
         visibility: m.visibility ?? [], onStage: true, rigs: new Map(), ready: new Map(), failed: new Set(),
         active: null, skeleton, hips: new THREE.Vector3(), facing: new THREE.Vector3(0, 0, 1),
-        visible: true, present: false, drawnAlpha: 0, heldItems: new Set(),
+        visible: true, present: false, drawnAlpha: 0, bounds: new THREE.Sphere(new THREE.Vector3(), 0), height: 0, heldItems: new Set(),
         shadow, shadowChanges: m.footShadow,
       });
     }
@@ -667,14 +695,27 @@ export class LiveStage {
    * Per-view visibility and order: hide whoever blocks this camera's fan-cam shot, and sort the
    * ghosted members back to front, each one's depth twins just before her colour (see depthTwin).
    */
-  private prepareView(cam: THREE.Camera) {
+  private prepareView(cam: THREE.PerspectiveCamera) {
     const ghosts: Member[] = [];
+    const cull = this.cullMembers;
+    if (cull) {
+      cam.updateMatrixWorld(); // the back camera was just re-aimed
+      TMP_FRUSTUM.setFromProjectionMatrix(TMP_PROJ.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse));
+    }
+    const culled = { members: 0, outlines: 0 };
     for (const m of this.members.values()) {
       const model = m.active?.model;
       if (!model || m.drawnAlpha <= 0) continue;
-      model.visible = !this.occludesFanCam(m, cam.position);
+      const seen = !cull || m.bounds.radius <= 0 || TMP_FRUSTUM.intersectsSphere(m.bounds);
+      if (!seen) culled.members++;
+      model.visible = seen && !this.occludesFanCam(m, cam.position);
+      // her outlines, unless she's too small in this view for them to show
+      const thin = cull && model.visible && m.bounds.radius > 0 && this.screenHeight(m, cam) < OUTLINE_MIN_PX;
+      if (thin) culled.outlines++;
+      for (const l of m.active!.looks) if (l.outline) l.outline.visible = (l.outlineOn ?? true) && !thin;
       if (model.visible && m.drawnAlpha < 0.999) ghosts.push(m);
     }
+    this.culled = culled;
     const d = (m: Member) => m.hips.distanceToSquared(cam.position);
     ghosts.sort((a, b) => d(b) - d(a));
     ghosts.forEach((m, i) => {
@@ -1356,7 +1397,7 @@ export class LiveStage {
       if (l.outline) {
         const om = l.outline.material as THREE.Material;
         // a blended outline (brows) can't be faded by a constant alpha too, so it sits out ghosting
-        l.outline.visible = !plain && (!ghost || isOpaquePass(om));
+        l.outline.visible = l.outlineOn = !plain && (!ghost || isOpaquePass(om));
         setGhostAlpha(om, alpha);
       }
       if (l.depth) l.depth.visible = ghost;
@@ -1418,6 +1459,24 @@ export class LiveStage {
   }
 
   /** Is member m between the camera at `cam` and the fan-cam target (within ~0.45 m of the sight line)? */
+  /** Member m's bounds for cullMembers: the sphere round her solved joints, plus MEMBER_MARGIN. */
+  private memberBounds(m: Member, rig: Rig, pose: Pose) {
+    TMP_BOX.makeEmpty();
+    rig.solver.globalPositions(pose).forEach((p, i) => {
+      // the hips' ancestors (the avatar root) sit at the stage origin, not on her
+      if (!rig.solver.hipsAncestors.has(i)) TMP_BOX.expandByPoint(TMP_V.set(-p[0], p[1], p[2])); // toGltfT
+    });
+    TMP_BOX.getBoundingSphere(m.bounds);
+    m.bounds.radius += MEMBER_MARGIN;
+    m.height = TMP_BOX.max.y - TMP_BOX.min.y + HEAD_TOP;
+  }
+
+  /** How tall (CSS px) member m looks in a view, at her distance from it. */
+  private screenHeight(m: Member, cam: THREE.PerspectiveCamera): number {
+    const d = Math.max(0.1, cam.position.distanceTo(m.bounds.center));
+    return (m.height / (2 * d * Math.tan(THREE.MathUtils.degToRad(cam.fov / 2)))) * this.renderer.getSize(TMP_SIZE).y;
+  }
+
   private occludesFanCam(m: Member, cam: THREE.Vector3): boolean {
     if (!this.fanCamActive || this.follow === null || m.cid === this.follow) return false;
     const target = this.members.get(this.follow);
@@ -1477,6 +1536,7 @@ export class LiveStage {
       canvas: `${canvas.width}×${canvas.height}`,
       venue: this.showStage,
       venueBatched: this.venueBatched,
+      culled: this.cullMembers ? this.culled : null,
     };
   }
 
@@ -1788,7 +1848,7 @@ export class LiveStage {
   private settingsKey(): string {
     return [
       this.plain, this.split, this.mirror, this.follow, this.fanCamActive, this.fanCamFacing,
-      this.othersOpacity, this.showSkeleton, this.subBones, this.movingLights, this.faces, this.bloom,
+      this.othersOpacity, this.showSkeleton, this.subBones, this.movingLights, this.faces, this.bloom, this.cullMembers,
       this.store.version, this.lips.version, this.subs.version,
     ].join();
   }
@@ -1837,6 +1897,7 @@ export class LiveStage {
       const rootT = this.stageRoot(entry, s.pos, m.scales.get(costume) ?? 1, [0, 0, 0]);
       const rootQ = this.stageRotation(entry, s.rot);
       const pose = rig.solver.solve(s.muscles, rootT, rootQ);
+      if (this.cullMembers && rig.model) this.memberBounds(m, rig, pose);
       const hipsWorld = toGltfT(rootT);
       m.hips.set(hipsWorld[0], hipsWorld[1], hipsWorld[2]);
       const rq = toGltfQ(rootQ);
