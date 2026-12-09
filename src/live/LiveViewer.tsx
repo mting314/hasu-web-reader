@@ -168,7 +168,6 @@ const DEFAULTS: Settings = {
 const SETTINGS_RESETS: Record<number, { keys: (keyof Settings)[]; lives?: string }> = {
   2: { keys: ["moves", "fanFacing"] }, // the spin & walk cues and the fan cam staying in front start off
   3: { keys: ["covers"] }, // the stream's still images start off: the 3D room shows through the breaks
-  4: { keys: ["minimap"], lives: "wm-" }, // With×MEETS: no formation minimap (a room, not a formation)
 };
 const SETTINGS_VERSION_KEY = "live-viewer:settings-version";
 function migrateSavedSettings() {
@@ -231,15 +230,29 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
       // a first visit on a phone or tablet starts on Light rather than everything the game draws
       const first = device === null && isTouch() ? QUALITY.light.detail : {};
       // a With×MEETS opens in its room: the stream is the members in it, not a choreography on a floor
-      // and without the formation minimap, which is for choreography
-      const room = liveId.startsWith("wm-") ? { stage: true, minimap: false } : {};
+      const room = liveId.startsWith("wm-") ? { stage: true } : {};
       return { ...DEFAULTS, ...room, ...first, ...live, ...device };
     } catch {
-      return liveId.startsWith("wm-") ? { ...DEFAULTS, stage: true, minimap: false } : DEFAULTS;
+      return liveId.startsWith("wm-") ? { ...DEFAULTS, stage: true } : DEFAULTS;
     }
   });
-  const { rate, mirror, offsetMs, hidden, skeleton, volume, muted, othersOpacity, plain, fanFacing, loopGap, segments } = settings;
-  const { split, minimap, stage: showStage, covers: showCovers } = settings;
+  /**
+   * The choreography tools (formation minimap, spin & walk cues, split view, mirror, skeleton, fan cam in
+   * front, practice loops) are for Fes×LIVE dances. A With×MEETS is mostly talk in a room: they're hidden
+   * there and treated as off, whatever a live's saved settings say.
+   */
+  const choreo = !liveId.startsWith("wm-");
+  const { rate, offsetMs, hidden, volume, muted, othersOpacity, plain, loopGap, segments } = settings;
+  const mirror = choreo && settings.mirror;
+  const skeleton = choreo && settings.skeleton;
+  const fanFacing = choreo && settings.fanFacing;
+  const split = choreo && settings.split;
+  const minimap = choreo && settings.minimap;
+  const { stage: showStage } = settings;
+  // a stream nobody was on screen in (an ASMR, a radio show) showed its stills the whole time: they're
+  // all there is to see, so they stay on (its room, livelocation 3 in the archive, was never on air)
+  const audioOnly = !!index && index.members.length === 0 && !!index.covers?.length;
+  const showCovers = settings.covers || audioOnly;
   const { lights, bloom, faces, secondary, resolution, fpsCap } = settings;
   const quality = qualityOf(settings);
   /** Wall-clock time (performance.now) when a paused loop repeat resumes, during a loop gap. */
@@ -387,7 +400,7 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
   const duration = index?.duration ?? 0;
 
   // spin/walk markers: cues for the followed (or only visible) member
-  const { moves } = settings;
+  const moves = choreo && settings.moves;
   const movesFile = useMoves(base);
   const cueMember = moves && movesFile ? cueMemberFor(follow, onStage, hidden) : null;
   const cueEvents = cueMember === null ? undefined : movesFile?.members[String(cueMember)];
@@ -1001,19 +1014,19 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
         setLoopA(null);
         setLoopB(null);
         setLoopOn(false);
-      } else if (k === "s") saveSegment();
+      } else if (k === "s" && choreo) saveSegment();
       else if (k === "p") updateDetail({ plain: !plain });
-      else if (k === "m") update({ mirror: !mirror });
-      else if (k === "d") update({ split: !split });
-      else if (k === "k") update({ skeleton: !skeleton });
-      else if (k === "n") update({ minimap: !minimap });
+      else if (k === "m" && choreo) update({ mirror: !mirror });
+      else if (k === "d" && choreo) update({ split: !split });
+      else if (k === "k" && choreo) update({ skeleton: !skeleton });
+      else if (k === "n" && choreo) update({ minimap: !minimap });
       else if (/^[1-5]$/.test(k)) setCamera(CAMERAS[Number(k) - 1]);
       else if (k === "6" && index?.camera) setOnAir(!onAir);
       else if (k === "f") setFollowMember(null);
       else if (k === "v" && follow !== null) startFanCam(fanCam ? null : follow);
-      else if (k === "w") update({ moves: !moves });
+      else if (k === "w" && choreo) update({ moves: !moves });
       else if (k === "t" && index?.stage) update({ stage: !showStage });
-      else if (k === "i" && index?.covers?.length) update({ covers: !showCovers });
+      else if (k === "i" && index?.covers?.length && !audioOnly) update({ covers: !settings.covers });
       else if (k === "r" && recSupported) toggleRecording();
       else if (k === "z") {
         if (!e.repeat) startSlow();
@@ -1404,15 +1417,17 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
               >
                 <Repeat size={12} /><span className="hidden wide:inline">Loop</span>
               </button>
-              <button
-                onClick={saveSegment}
-                disabled={loopA === null || loopB === null}
-                className="flex items-center gap-1 rounded bg-slate-800 px-1.5 py-0.5 touch:min-h-9 touch:px-3 touch:py-2 hover:bg-slate-700 disabled:opacity-40"
-                title="Save this loop to Practice loops (S)"
-                aria-label="Save loop"
-              >
-                <BookmarkPlus size={12} /><span className="hidden wide:inline">Save</span>
-              </button>
+              {choreo && (
+                <button
+                  onClick={saveSegment}
+                  disabled={loopA === null || loopB === null}
+                  className="flex items-center gap-1 rounded bg-slate-800 px-1.5 py-0.5 touch:min-h-9 touch:px-3 touch:py-2 hover:bg-slate-700 disabled:opacity-40"
+                  title="Save this loop to Practice loops (S)"
+                  aria-label="Save loop"
+                >
+                  <BookmarkPlus size={12} /><span className="hidden wide:inline">Save</span>
+                </button>
+              )}
               {(loopA !== null || loopB !== null) && (
                 <button
                   onClick={() => {
@@ -1428,20 +1443,24 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
                 </button>
               )}
             </div>
-            <button
-              onClick={() => update({ mirror: !mirror })}
-              aria-label="Mirror"
-              className={`flex items-center gap-1 rounded px-1.5 py-0.5 touch:min-h-9 touch:px-3 touch:py-2 text-xs ${mirror ? "bg-sky-600 text-white" : "bg-slate-800 hover:bg-slate-700"}`}
-            >
-              <FlipHorizontal2 size={12} /><span className="hidden wide:inline">Mirror</span>
-            </button>
-            <button
-              onClick={() => update({ skeleton: !skeleton })}
-              aria-label="Skeleton"
-              className={`flex items-center gap-1 rounded px-1.5 py-0.5 touch:min-h-9 touch:px-3 touch:py-2 text-xs ${skeleton ? "bg-violet-600 text-white" : "bg-slate-800 hover:bg-slate-700"}`}
-            >
-              <Bone size={12} /><span className="hidden wide:inline">Skeleton</span>
-            </button>
+            {choreo && (
+              <button
+                onClick={() => update({ mirror: !mirror })}
+                aria-label="Mirror"
+                className={`flex items-center gap-1 rounded px-1.5 py-0.5 touch:min-h-9 touch:px-3 touch:py-2 text-xs ${mirror ? "bg-sky-600 text-white" : "bg-slate-800 hover:bg-slate-700"}`}
+              >
+                <FlipHorizontal2 size={12} /><span className="hidden wide:inline">Mirror</span>
+              </button>
+            )}
+            {choreo && (
+              <button
+                onClick={() => update({ skeleton: !skeleton })}
+                aria-label="Skeleton"
+                className={`flex items-center gap-1 rounded px-1.5 py-0.5 touch:min-h-9 touch:px-3 touch:py-2 text-xs ${skeleton ? "bg-violet-600 text-white" : "bg-slate-800 hover:bg-slate-700"}`}
+              >
+                <Bone size={12} /><span className="hidden wide:inline">Skeleton</span>
+              </button>
+            )}
             <button
               onClick={() => toggleRecording()}
               aria-label={rec ? "Stop recording" : "Record"}
@@ -1492,7 +1511,7 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
           </div>
           {index && index.members.length === 0 && (
             <div className="text-xs text-slate-500">
-              Nobody was on screen in 3D: this stream showed a still image the whole time. The room and its sound are here.
+              Nobody was on screen in 3D: this stream showed still images the whole time, so they're shown here with its sound.
             </div>
           )}
           {index?.members.map((m) => {
@@ -1553,8 +1572,13 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
           {!!index?.covers?.length && (
             <LabeledCheckbox
               label="The stream's still images (I)"
-              title="Show the full-screen images the stream put up instead of the 3D view (waiting screens, title cards, slides). Off: the 3D room and members during those breaks (I)"
+              title={
+                audioOnly
+                  ? "Nobody was on screen in 3D in this stream: it showed these images the whole time"
+                  : "Show the full-screen images the stream put up instead of the 3D view (waiting screens, title cards, slides). Off: the 3D room and members during those breaks (I)"
+              }
               checked={showCovers}
+              disabled={audioOnly}
               onChange={(v) => update({ covers: v })}
             />
           )}
@@ -1564,24 +1588,30 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
             checked={plain}
             onChange={(v) => updateDetail({ plain: v })}
           />
-          <LabeledCheckbox
-            label="Fan cam stays in front of her"
-            title="The fan cam swings round to stay in front of her, instead of watching from the audience side"
-            checked={fanFacing}
-            onChange={(v) => update({ fanFacing: v })}
-          />
-          <LabeledCheckbox
-            label="Split view: front and back (D)"
-            title="Front and back side by side: the right half always shows the left half's camera from behind (D)"
-            checked={split}
-            onChange={(v) => update({ split: v })}
-          />
-          <LabeledCheckbox
-            label="Formation minimap (N)"
-            title="Top-down stage map with each member's next 2 s of movement; click a member to follow her (N)"
-            checked={minimap}
-            onChange={(v) => update({ minimap: v })}
-          />
+          {choreo && (
+            <LabeledCheckbox
+              label="Fan cam stays in front of her"
+              title="The fan cam swings round to stay in front of her, instead of watching from the audience side"
+              checked={fanFacing}
+              onChange={(v) => update({ fanFacing: v })}
+            />
+          )}
+          {choreo && (
+            <LabeledCheckbox
+              label="Split view: front and back (D)"
+              title="Front and back side by side: the right half always shows the left half's camera from behind (D)"
+              checked={split}
+              onChange={(v) => update({ split: v })}
+            />
+          )}
+          {choreo && (
+            <LabeledCheckbox
+              label="Formation minimap (N)"
+              title="Top-down stage map with each member's next 2 s of movement; click a member to follow her (N)"
+              checked={minimap}
+              onChange={(v) => update({ minimap: v })}
+            />
+          )}
           {index?.stage && (
             <LabeledCheckbox
               label="3D stage (T)"
@@ -1649,12 +1679,14 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
               />
             </div>
           </details>
-          <LabeledCheckbox
-            label="Spin &amp; walk cues"
-            title="Spin and walk markers on the timeline, plus a cue and a floor arrow shortly before each of the followed member's moves (W)"
-            checked={moves}
-            onChange={(v) => update({ moves: v })}
-          />
+          {choreo && (
+            <LabeledCheckbox
+              label="Spin &amp; walk cues"
+              title="Spin and walk markers on the timeline, plus a cue and a floor arrow shortly before each of the followed member's moves (W)"
+              checked={moves}
+              onChange={(v) => update({ moves: v })}
+            />
+          )}
           {moves && !movesFile && <div className="text-[11px] text-slate-500">No move data (moves.json) for this live.</div>}
           {moves && movesFile && cueMember === null && (
             <div className="text-[11px] text-slate-500">Follow a member to get cues before her spins and walks.</div>
@@ -1677,46 +1709,48 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
             </div>
           ))}
         </section>
-        <section className="border-b border-slate-800 px-3 py-2 text-xs">
-          <div className="mb-1 text-sm font-medium text-slate-300">Practice loops</div>
-          {segments.length === 0 && (
-            <div className="text-slate-500">Set A and B, then press Save (S) to keep a loop here.</div>
-          )}
-          {segments.map((s) => (
-            <div key={s.id} className="flex items-center gap-1.5 py-0.5">
-              <button onClick={() => playSegment(s)} className="text-slate-400 hover:text-emerald-300 touch:p-2.5" title="Loop this segment">
-                <Repeat size={13} />
-              </button>
-              <input
-                value={s.name}
-                onChange={(e) => renameSegment(s.id, e.target.value)}
-                className="min-w-0 flex-1 rounded bg-transparent px-1 py-0.5 text-slate-200 hover:bg-slate-900 focus:bg-slate-900 focus:outline-none focus:ring-1 focus:ring-slate-700"
-                title={`${fmt(s.a)} – ${fmt(s.b)}`}
-              />
-              <button onClick={() => deleteSegment(s.id)} className="text-slate-600 hover:text-rose-300 touch:p-2.5" title="Delete">
-                <X size={13} />
-              </button>
-            </div>
-          ))}
-          <label className="mt-1.5 flex items-center gap-2 text-slate-400">
-            Pause between repeats
-            <select
-              value={loopGap}
-              onChange={(e) => update({ loopGap: Number(e.target.value) })}
-              className="rounded bg-slate-900 px-1 py-0.5 text-slate-200 ring-1 ring-slate-700 touch:py-2"
-            >
-              {LOOP_GAPS.map((g) => (
-                <option key={g} value={g}>{g === 0 ? "none" : `${g} s`}</option>
-              ))}
-            </select>
-          </label>
-        </section>
+        {choreo && (
+          <section className="border-b border-slate-800 px-3 py-2 text-xs">
+            <div className="mb-1 text-sm font-medium text-slate-300">Practice loops</div>
+            {segments.length === 0 && (
+              <div className="text-slate-500">Set A and B, then press Save (S) to keep a loop here.</div>
+            )}
+            {segments.map((s) => (
+              <div key={s.id} className="flex items-center gap-1.5 py-0.5">
+                <button onClick={() => playSegment(s)} className="text-slate-400 hover:text-emerald-300 touch:p-2.5" title="Loop this segment">
+                  <Repeat size={13} />
+                </button>
+                <input
+                  value={s.name}
+                  onChange={(e) => renameSegment(s.id, e.target.value)}
+                  className="min-w-0 flex-1 rounded bg-transparent px-1 py-0.5 text-slate-200 hover:bg-slate-900 focus:bg-slate-900 focus:outline-none focus:ring-1 focus:ring-slate-700"
+                  title={`${fmt(s.a)} – ${fmt(s.b)}`}
+                />
+                <button onClick={() => deleteSegment(s.id)} className="text-slate-600 hover:text-rose-300 touch:p-2.5" title="Delete">
+                  <X size={13} />
+                </button>
+              </div>
+            ))}
+            <label className="mt-1.5 flex items-center gap-2 text-slate-400">
+              Pause between repeats
+              <select
+                value={loopGap}
+                onChange={(e) => update({ loopGap: Number(e.target.value) })}
+                className="rounded bg-slate-900 px-1 py-0.5 text-slate-200 ring-1 ring-slate-700 touch:py-2"
+              >
+                {LOOP_GAPS.map((g) => (
+                  <option key={g} value={g}>{g === 0 ? "none" : `${g} s`}</option>
+                ))}
+              </select>
+            </label>
+          </section>
+        )}
         <section className="px-3 py-2 text-xs leading-5 text-slate-500">
           <div className="touch:hidden">
             <div><kbd>Space</kbd> play · <kbd>,</kbd>/<kbd>.</kbd> frame · <kbd>←</kbd>/<kbd>→</kbd> ±5s (<kbd>Shift</kbd> ±1s)</div>
-          <div><kbd>[</kbd>/<kbd>]</kbd> speed · hold <kbd>Z</kbd> 0.5× (<kbd>Shift</kbd> 0.25×) · <kbd>A</kbd>/<kbd>B</kbd>/<kbd>L</kbd>/<kbd>C</kbd> loop · <kbd>S</kbd> save loop</div>
-          <div><kbd>M</kbd> mirror · <kbd>K</kbd> skeleton · <kbd>P</kbd> plain · <kbd>N</kbd> minimap · <kbd>1</kbd>–<kbd>5</kbd> cameras{index?.camera ? <> · <kbd>6</kbd> on air</> : null} · <kbd>F</kbd> unfollow · <kbd>V</kbd> fan cam · <kbd>D</kbd> split</div>
-          <div><kbd>W</kbd> spin &amp; walk cues · <kbd>T</kbd> 3D stage · <kbd>I</kbd> still images · <kbd>R</kbd> record</div>
+          <div><kbd>[</kbd>/<kbd>]</kbd> speed · hold <kbd>Z</kbd> 0.5× (<kbd>Shift</kbd> 0.25×) · <kbd>A</kbd>/<kbd>B</kbd>/<kbd>L</kbd>/<kbd>C</kbd> loop{choreo && <> · <kbd>S</kbd> save loop</>}</div>
+          <div>{choreo && <><kbd>M</kbd> mirror · <kbd>K</kbd> skeleton · </>}<kbd>P</kbd> plain{choreo && <> · <kbd>N</kbd> minimap</>} · <kbd>1</kbd>–<kbd>5</kbd> cameras{index?.camera ? <> · <kbd>6</kbd> on air</> : null} · <kbd>F</kbd> unfollow · <kbd>V</kbd> fan cam{choreo && <> · <kbd>D</kbd> split</>}</div>
+          <div>{choreo && <><kbd>W</kbd> spin &amp; walk cues · </>}<kbd>T</kbd> 3D stage{index?.covers?.length ? <> · <kbd>I</kbd> still images</> : null} · <kbd>R</kbd> record</div>
           <div>Drag to orbit, right-drag to pan, wheel to zoom.</div>
             </div>
             <div className="hidden touch:block">Drag to orbit, pinch to zoom, drag with two fingers to pan.</div>
@@ -1925,16 +1959,17 @@ function Spark({ label, history, pick, format }: {
 }
 
 /** A checkbox row in the View panel, with its title as touch-screen help. */
-function LabeledCheckbox({ label, title, checked, onChange }: {
+function LabeledCheckbox({ label, title, checked, onChange, disabled }: {
   label: string;
   title: string;
   checked: boolean;
   onChange: (checked: boolean) => void;
+  disabled?: boolean;
 }) {
   return (
     <div className="relative flex items-center gap-2" title={title}>
-      <label className="flex min-w-0 flex-1 items-center gap-2">
-        <input type="checkbox" checked={checked} onChange={(e) => onChange(e.target.checked)} className="accent-amber-500 touch:h-5 touch:w-5" />
+      <label className={`flex min-w-0 flex-1 items-center gap-2 ${disabled ? "opacity-60" : ""}`}>
+        <input type="checkbox" checked={checked} disabled={disabled} onChange={(e) => onChange(e.target.checked)} className="accent-amber-500 touch:h-5 touch:w-5" />
         {label}
       </label>
       <Help />
