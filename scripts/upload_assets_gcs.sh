@@ -8,18 +8,20 @@
 #
 # Env:
 #   HASU_ASSET_BUCKET         destination bucket (default gs://hasu-web-reader-assets)
-#   HASU_ASSET_CACHE_CONTROL  Cache-Control header (default "public, max-age=3600").
+#   HASU_ASSET_CACHE_CONTROL  Cache-Control header (default "public, max-age=604800": 7 days, safe
+#                             because asset URLs are versioned; see update_asset_versions.py).
 #
 # Afterwards it refreshes src/assetVersions.ts (scripts/update_asset_versions.py): asset URLs carry
 # their directory's version, so commit and deploy that file for browsers to pick up the new files at
-# once (otherwise they can keep the old ones for up to an hour).
+# once (otherwise they can keep the old ones for up to 6 days). Upload only what changed: re-uploading
+# unchanged GLB/JSON still bumps their directory's version (gzip timestamps), costing re-downloads.
 #
 # GLB/JSON are stored gzip-encoded (GLBs shrink to ~60%); browsers decompress transparently.
 # The bucket is public-read for objects (no listing) with CORS for GET/HEAD from any origin.
 set -euo pipefail
 
 BUCKET="${HASU_ASSET_BUCKET:-gs://hasu-web-reader-assets}"
-CACHE_CONTROL="${HASU_ASSET_CACHE_CONTROL:-public, max-age=3600}"
+CACHE_CONTROL="${HASU_ASSET_CACHE_CONTROL:-public, max-age=604800}"
 ROOT="$(cd "$(dirname "$0")/.." && pwd)/public/assets"
 
 if [ $# -eq 0 ]; then

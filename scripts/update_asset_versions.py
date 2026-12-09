@@ -3,13 +3,14 @@
 The reader appends `?v=<hash of the file's directory>` to every bucket URL (remoteAssets.assetUrl), and
 the signer (services/asset-signer) keys its signed URLs on it. So once a re-export is uploaded and
 this file is regenerated, committed and deployed, browsers ask for URLs they have never cached and
-get the new files at once, instead of old copies for up to an hour.
+get the new files at once, instead of old copies for up to 6 days (a versioned signed link stays the
+same for a 6-day window, and the objects are cached for 7).
 
 A directory's hash covers the names and MD5s (CRC32C or generation for objects without one) of the
 files directly in it. GLB/JSON uploaded with --gzip-local get a new MD5 even when unchanged (gcloud's
-gzip header holds a timestamp), which only means one extra download: signed-URL rotation (45 min)
-evicts browser caches anyway. Per directory, not per file: 1.5k entries instead of 50k, for the same
-reason. Only the prefixes the signer serves publicly are listed, so the bundle doesn't name anything
+gzip header holds a timestamp), so re-uploading unchanged files makes returning users re-download
+that directory: upload only what changed. Per directory, not per file: 1.5k entries instead of 50k
+(a changed file also re-keys its neighbours, a cost directories with real changes pay anyway). Only the prefixes the signer serves publicly are listed, so the bundle doesn't name anything
 behind the dev key (pjsk/, whose URLs stay unversioned) or in the private dumps.
 
 Run after any write to the bucket (upload_assets_gcs.sh and update_store_manifest.sh run it; a direct

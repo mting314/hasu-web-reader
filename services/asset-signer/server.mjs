@@ -16,6 +16,22 @@ const SIGN_EXPIRES_SEC = Number(process.env.SIGN_EXPIRES_SEC || 3600); // 60 min
 const CACHE_TTL_MS = Number(process.env.CACHE_TTL_MS || 2700_000); // 45 min server cache
 const BROWSER_MAX_AGE_SEC = Number(process.env.BROWSER_MAX_AGE_SEC || 900); // 15 min browser cache
 const MAX_CACHE_ENTRIES = 20_000;
+// Versioned requests (?v=, the client's directory hash) get a link that stays identical for a whole
+// window: signed as of the window's start, so every instance produces the same URL and browsers keep
+// the file (Cache-Control on the objects) instead of re-downloading it each time the link rotates.
+// A new version changes the link anyway (v is signed into it). Unversioned requests (pjsk/, old pages)
+// keep the short rotating links above, since nothing would bust a long cache for them.
+// Google rotates the signBlob key now and then; a re-sign after that gives a different link (one
+// extra download), so "identical for the whole window" holds per signing key.
+const STABLE_EXPIRES_SEC = 604_800; // 7 days, the V4 maximum: at a window's end a link has a day left
+const STABLE_REDIRECT_MAX_AGE_SEC = 86_400; // the 302, never past the link's expiry (less an hour)
+/** The window must leave a link valid past its end (a day at least): anything else falls back to 6 days. */
+export function parseStableWindowSec(raw) {
+  const sec = Number(raw);
+  return Number.isFinite(sec) && sec >= 3600 && sec <= STABLE_EXPIRES_SEC - 86_400 ? sec : 6 * 86_400;
+}
+const STABLE_WINDOW_SEC = parseStableWindowSec(process.env.STABLE_WINDOW_SEC);
+const VERSIONS_PER_OBJECT = 2; // e.g. the current page and an older tab during a rollout
 
 const DEFAULT_PREFIXES = ["3d/", "assets/", "bgm/", "live/", "sound/", "story/"];
 const DEFAULT_PROTECTED_PREFIXES = ["pjsk/"];
@@ -52,8 +68,8 @@ export function formatGoogDate(date) {
 
 /**
  * The client's `?v=` (a content hash of the file's directory, src/assetVersions.ts), or "" if absent or
- * malformed. It's part of the signed-URL cache key, so a new version gets a fresh signature: a URL the
- * browser has never cached, instead of the previous upload's bytes for up to an hour.
+ * malformed. A new version gets a fresh signature (v is signed into the link): a URL the browser has never
+ * cached, instead of the previous upload's bytes, which a versioned link keeps for up to 6 days.
  */
 export function parseVersion(rawUrl) {
   const qIdx = rawUrl.indexOf("?");
@@ -162,7 +178,7 @@ export function checkRequestOrigin(headers, allowedHosts = DEFAULT_HOSTS) {
 /**
  * Build the GCS V4 canonical request, string-to-sign, and unsigned query string.
  */
-export function prepareV4SignInput({ bucket, objectKey, method, serviceAccountEmail, now, expiresSec }) {
+export function prepareV4SignInput({ bucket, objectKey, method, serviceAccountEmail, now, expiresSec, extraQuery = [] }) {
   const { timestamp, datestamp } = formatGoogDate(now);
   const credentialScope = `${datestamp}/auto/storage/goog4_request`;
   const credential = `${serviceAccountEmail}/${credentialScope}`;
@@ -174,9 +190,12 @@ export function prepareV4SignInput({ bucket, objectKey, method, serviceAccountEm
     ["X-Goog-Date", timestamp],
     ["X-Goog-Expires", String(expiresSec)],
     ["X-Goog-SignedHeaders", "host"],
+    ...extraQuery,
   ];
   const canonicalQuery = queryEntries
-    .map(([k, v]) => `${encodeRfc3986(k)}=${encodeRfc3986(v)}`)
+    .map(([k, v]) => [encodeRfc3986(k), encodeRfc3986(v)])
+    .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)) // V4 wants the query sorted by name
+    .map(([k, v]) => `${k}=${v}`)
     .join("&");
 
   const canonicalRequest = [
@@ -248,7 +267,7 @@ export function createIamBlobSigner({
     return inflightToken;
   }
 
-  return async function signUrl({ bucket, objectKey, method, now = new Date(), expiresSec = SIGN_EXPIRES_SEC }) {
+  return async function signUrl({ bucket, objectKey, method, now = new Date(), expiresSec = SIGN_EXPIRES_SEC, extraQuery = [] }) {
     const [email, token] = await Promise.all([getEmail(), getAccessToken()]);
     const { resourcePath, canonicalQuery, stringToSign } = prepareV4SignInput({
       bucket,
@@ -257,6 +276,7 @@ export function createIamBlobSigner({
       serviceAccountEmail: email,
       now,
       expiresSec,
+      extraQuery,
     });
     const iamUrl = `https://iamcredentials.googleapis.com/v1/projects/-/serviceAccounts/${encodeURIComponent(
       email
@@ -281,6 +301,13 @@ export function createIamBlobSigner({
   };
 }
 
+/** The epoch-aligned window a versioned link belongs to (its signing date is `start`). */
+export function stableWindow(nowMs, windowSec = STABLE_WINDOW_SEC) {
+  const w = windowSec * 1000;
+  const start = Math.floor(nowMs / w) * w;
+  return { start, end: start + w };
+}
+
 const CORS_HEADERS = {
   "Access-Control-Allow-Origin": "*",
   "Access-Control-Allow-Methods": "GET, HEAD, OPTIONS",
@@ -297,32 +324,49 @@ export function createSignerHandler({
   signUrl = createIamBlobSigner(),
   cacheTtlMs = CACHE_TTL_MS,
   browserMaxAgeSec = BROWSER_MAX_AGE_SEC,
+  stableWindowSec = STABLE_WINDOW_SEC,
+  clock = () => Date.now(),
 } = {}) {
   const cache = new Map();
   const inflight = new Map();
 
-  // one entry per object, re-signed when the client's version changes: random ?v= values can't grow
-  // the cache or evict other objects' signatures
+  // Per object, the signed links of its last few versions (VERSIONS_PER_OBJECT): clients on two versions
+  // don't evict each other, and made-up ?v= values only churn their own object's slot, never other
+  // objects' signatures. Resolves to { url, expiresAt, linkExpiresAt } (ms).
   async function getCachedSignedUrl(method, objectKey, version = "") {
     const cacheKey = `${method}:${objectKey}`;
-    const nowMs = Date.now();
-    const hit = cache.get(cacheKey);
-    if (hit && hit.version === version && nowMs < hit.expiresAt) {
-      return hit.url;
-    }
-    if (hit) cache.delete(cacheKey);
+    const nowMs = clock();
+    const slot = cache.get(cacheKey);
+    const hit = slot?.get(version);
+    if (hit && nowMs < hit.expiresAt) return hit;
 
-    const flightKey = `${cacheKey}:${version}`;
+    const win = version ? stableWindow(nowMs, stableWindowSec) : null;
+    const flightKey = `${cacheKey}:${version}:${win ? win.start : ""}`;
     let pending = inflight.get(flightKey);
     if (!pending) {
-      pending = signUrl({ bucket, objectKey, method })
+      const request = win
+        ? { bucket, objectKey, method, now: new Date(win.start), expiresSec: STABLE_EXPIRES_SEC, extraQuery: [["v", version]] }
+        : { bucket, objectKey, method };
+      pending = signUrl(request)
         .then((url) => {
-          if (cache.size >= MAX_CACHE_ENTRIES) {
-            const oldestKey = cache.keys().next().value;
-            if (oldestKey !== undefined) cache.delete(oldestKey);
+          const signedAt = clock();
+          const linkExpiresAt = win ? win.start + STABLE_EXPIRES_SEC * 1000 : signedAt + SIGN_EXPIRES_SEC * 1000;
+          // reused until the window ends (or 45 min), and never within an hour of the link's expiry
+          const expiresAt = Math.min(win ? win.end : signedAt + cacheTtlMs, linkExpiresAt - 3600_000);
+          const entry = { url, expiresAt, linkExpiresAt };
+          let s = cache.get(cacheKey);
+          if (!s) {
+            if (cache.size >= MAX_CACHE_ENTRIES) {
+              const oldestKey = cache.keys().next().value;
+              if (oldestKey !== undefined) cache.delete(oldestKey);
+            }
+            s = new Map();
+            cache.set(cacheKey, s);
           }
-          cache.set(cacheKey, { url, version, expiresAt: Date.now() + cacheTtlMs });
-          return url;
+          s.delete(version);
+          s.set(version, entry);
+          while (s.size > VERSIONS_PER_OBJECT) s.delete(s.keys().next().value);
+          return entry;
         })
         .finally(() => {
           inflight.delete(flightKey);
@@ -387,11 +431,15 @@ export function createSignerHandler({
     }
 
     try {
-      const signed = await getCachedSignedUrl(req.method, validated.key, parseVersion(rawUrl));
+      const version = parseVersion(rawUrl);
+      const signed = await getCachedSignedUrl(req.method, validated.key, version);
+      const maxAge = version
+        ? Math.max(0, Math.min(STABLE_REDIRECT_MAX_AGE_SEC, Math.floor((signed.linkExpiresAt - clock()) / 1000) - 3600))
+        : browserMaxAgeSec;
       res.writeHead(302, {
         ...CORS_HEADERS,
-        Location: signed,
-        "Cache-Control": `private, max-age=${browserMaxAgeSec}`,
+        Location: signed.url,
+        "Cache-Control": `private, max-age=${maxAge}`,
       });
       res.end();
     } catch (err) {

@@ -8,6 +8,8 @@ import {
   validateObjectPath,
   verifyDevKey,
   parseVersion,
+  parseStableWindowSec,
+  stableWindow,
 } from "./server.mjs";
 
 function invoke(handler, { method = "GET", url = "/", headers = {} } = {}) {
@@ -148,5 +150,70 @@ assert.equal(v2.status, 302);
 assert.equal(signCalls - before, 2);
 assert.equal(v1.headers.location, v1again.headers.location);
 assert.notEqual(v1.headers.location, v2.headers.location);
+
+// Versioned links: v is signed in (sorted after the X-Goog-* names), dated at the 6-day window's start
+// with the 7-day maximum expiry, identical for the whole window, and the 302 never outlives the link
+const withV = prepareV4SignInput({
+  bucket: "hasu-web-reader-assets",
+  objectKey: "3d/a.glb",
+  method: "GET",
+  serviceAccountEmail: "signer@future-name-201021.iam.gserviceaccount.com",
+  now: new Date("2026-11-27T04:00:00Z"),
+  expiresSec: 604800,
+  extraQuery: [["v", "ab12cd34"]],
+});
+assert.ok(withV.canonicalQuery.endsWith("&X-Goog-SignedHeaders=host&v=ab12cd34"));
+const day = 86_400_000;
+const w = stableWindow(Date.UTC(2026, 11, 9, 5, 0, 0));
+assert.equal(w.end - w.start, 6 * day);
+assert.equal(w.start % (6 * day), 0);
+assert.deepEqual(stableWindow(w.start), w);
+assert.deepEqual(stableWindow(w.end - 1), w);
+assert.notDeepEqual(stableWindow(w.end), w);
+
+// a window must leave its links valid past its end; bad values fall back to 6 days
+assert.equal(parseStableWindowSec(undefined), 6 * 86400);
+assert.equal(parseStableWindowSec("abc"), 6 * 86400);
+assert.equal(parseStableWindowSec(String(10 * 86400)), 6 * 86400);
+assert.equal(parseStableWindowSec(String(86400)), 86400);
+
+let clockMs = w.start + 3 * day; // mid-window
+const seen = [];
+const stable = createSignerHandler({
+  clock: () => clockMs,
+  signUrl: async (req) => {
+    seen.push(req);
+    return `https://storage.googleapis.com/${req.bucket}/${req.objectKey}?d=${req.now?.toISOString() ?? "now"}&v=${req.extraQuery?.[0]?.[1] ?? ""}`;
+  },
+});
+const ask = (url) => invoke(stable, { url, headers: { origin: "https://mting314.github.io" } });
+const sv1 = await ask("/live/x/index.json?v=aaaa1111");
+const sv1b = await ask("/live/x/index.json?v=aaaa1111");
+assert.equal(sv1.headers.location, sv1b.headers.location);
+assert.equal(seen.length, 1);
+assert.equal(seen[0].expiresSec, 604800);
+assert.deepEqual(seen[0].extraQuery, [["v", "aaaa1111"]]);
+assert.equal(seen[0].now.getTime(), w.start);
+assert.equal(sv1.headers["cache-control"], "private, max-age=86400"); // 4 days of link left
+// two versions alternating (a new page and an old tab) don't re-sign each other's links
+await ask("/live/x/index.json?v=bbbb2222");
+await ask("/live/x/index.json?v=aaaa1111");
+await ask("/live/x/index.json?v=bbbb2222");
+assert.equal(seen.length, 2);
+// near the window's end the 302 is capped an hour before the link expires (a day left)
+clockMs = w.end - 60_000;
+const late = await ask("/live/x/index.json?v=aaaa1111");
+assert.equal(late.headers.location, sv1.headers.location);
+const lateAge = Number(/max-age=(\d+)/.exec(late.headers["cache-control"])[1]);
+assert.ok(lateAge <= 86400 - 3600 + 60 && lateAge > 0, `late 302 max-age ${lateAge}`);
+// the next window signs a new link, dated at its start
+clockMs = w.end + 1000;
+const next = await ask("/live/x/index.json?v=aaaa1111");
+assert.notEqual(next.headers.location, sv1.headers.location);
+assert.equal(seen.at(-1).now.getTime(), w.end);
+// unversioned: dated now, 1-hour links, 15-min 302
+const unv = await ask("/live/x/other.json");
+assert.equal(unv.headers["cache-control"], "private, max-age=900");
+assert.equal(seen.at(-1).now, undefined);
 
 console.log("All asset-signer tests passed.");

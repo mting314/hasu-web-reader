@@ -9,7 +9,7 @@ to download and upload, and how the app loads them. Checked against the live buc
 | Piece | What it is |
 | --- | --- |
 | `gs://hasu-web-reader-assets` | The asset store: a private GCS bucket in project `future-name-201021` (location `US`, uniform bucket-level access, **public access prevention enforced**). Same layout as `public/assets/`. |
-| `hasu-asset-signer` | A Cloud Run service (`us-central1`) at `https://hasu-asset-signer-278890546984.us-central1.run.app`. Code in `services/asset-signer/`. Takes `GET /<path>` and 302-redirects the browser to a short-lived signed URL for `gs://hasu-web-reader-assets/<path>`. |
+| `hasu-asset-signer` | A Cloud Run service (`us-central1`) at `https://hasu-asset-signer-278890546984.us-central1.run.app`. Code in `services/asset-signer/`. Takes `GET /<path>` and 302-redirects the browser to a signed URL (up to 7 days for versioned requests, 1 hour otherwise) for `gs://hasu-web-reader-assets/<path>`. |
 | GitHub Pages site | `https://mting314.github.io/hasu-web-reader/`, built by `.github/workflows/deploy-pages.yml`. Contains only the app and `public/data/` (scenario JSON); every `/assets/…` URL goes to the signer. |
 | `gs://hasu-web-reader-docs` | A separate **public** bucket for images/videos used in docs (renders of game models). Not involved in the app. |
 
@@ -211,8 +211,9 @@ scripts/update_store_manifest.sh
 - mirrors `public/assets/<rel>` to `gs://hasu-web-reader-assets/<rel>` (`gcloud storage cp
   --recursive`);
 - gzip-encodes `.glb` and `.json` (`--gzip-local=glb,json`; GLBs shrink to about 60%);
-- sets `Cache-Control: public, max-age=3600` (`HASU_ASSET_CACHE_CONTROL` to override). Long or
-  immutable caching isn't on: the signed URL changes every time it's re-signed, so it wouldn't help;
+- sets `Cache-Control: public, max-age=604800`, 7 days (`HASU_ASSET_CACHE_CONTROL` to override). Safe
+  because asset URLs are versioned and versioned signed links stay identical for 6 days (see "Asset
+  versions and caching"). Every object under the six public prefixes was set to this on 2026-12-09;
 - fixes content types gcloud guesses wrong: `.glb` → `model/gltf-binary`, `.webm` → `audio/webm`;
 - finally runs `scripts/update_asset_versions.py`, which regenerates `src/assetVersions.ts` (see
   "Asset versions" below).
@@ -225,7 +226,9 @@ Its header comment still says the bucket is public-read; that's out of date.
 **re-run it after every upload** or the build will report assets as missing.
 
 **After any write to the bucket, commit `src/assetVersions.ts` and deploy the site**, or browsers
-can keep showing the old files for up to an hour. Uploads made some other way (a direct
+can keep showing the old files for up to 6 days (a versioned link's window). Upload only what changed:
+re-uploading unchanged GLB/JSON still bumps their directory's version (gcloud's gzip header holds a
+timestamp), and returning users then re-download that whole directory. Uploads made some other way (a direct
 `gcloud storage cp`, `.inspect-tmp/tools/fetch_alst.py`) don't regenerate it; run
 `uv run scripts/update_asset_versions.py` yourself.
 
@@ -278,10 +281,16 @@ Paths in the bucket aren't versioned, so the URLs are:
 Re-uploading GLB/JSON that didn't change still changes its directory's hash, because gzip writes a
 timestamp into the file. That only costs one extra download.
 
-Without a new version, the old file can stick for up to an hour:
-- the browser caches the signer's 302 for 15 minutes;
-- an instance reuses a signed URL for 45 minutes;
-- the object itself is cached for 1 hour.
+How long browsers keep a file:
+- **Versioned requests** (`?v=`, everything under the public prefixes): the signer signs `v` into the
+  GCS URL and dates it at the start of the current 6-day window (epoch-aligned, `STABLE_WINDOW_SEC`),
+  valid 7 days (the V4 maximum). Every instance hands out the identical link for the whole window, the
+  302 is cached for a day (never past the link's expiry, less an hour), and the object's 7-day
+  `Cache-Control` lets the browser reuse the file. So a file is downloaded at most once per window, and a
+  new version always means a new link. **A file overwritten without regenerating the versions can stay
+  stale for up to 6 days**, until the window rolls over.
+- **Unversioned requests** (`pjsk/`, pages from before versioning): 1-hour links re-signed every 45
+  minutes and a 15-minute 302, so at most about an hour.
 
 **Reload latest files** (`ReloadLatestFilesButton`, `refreshAssets()` in `remoteAssets.ts`) reloads
 the page and sends each fetch to the network once (`cache: "reload"`), replacing the cached copies.
@@ -314,19 +323,25 @@ Per request:
    hotlinking: headers are easy to forge.
 4. Strips an optional `/_k/<key>/` prefix, then validates the path (no `..`, `//`, `\`, NUL,
    trailing `/`) and the prefix (403 `prefix not allowed`); `pjsk/` needs a valid key.
-5. Signs a GCS V4 URL valid for 60 min (`SIGN_EXPIRES_SEC`) without a key file: it gets a token
-   from the metadata server and calls IAM Credentials `signBlob` as its own service account.
-   Signed URLs are cached in memory for 45 min (`CACHE_TTL_MS`, max 20,000 entries). The cache
-   keeps one entry per object along with the request's `?v=` (`parseVersion`). A request with a
-   different version gets a fresh signature, so made-up `v` values can't grow the cache.
-6. 302 with `Cache-Control: private, max-age=900`. It never checks that the object exists: a
+5. Signs a GCS V4 URL without a key file: it gets a token from the metadata server and calls IAM
+   Credentials `signBlob` as its own service account. With a valid `?v=` (`parseVersion`) the URL
+   includes `v` as a signed query parameter and is dated at the start of the current 6-day window
+   (`stableWindow`, `STABLE_WINDOW_SEC`) with a 7-day expiry, so it's identical across instances for
+   the whole window; it's cached until the window ends. Without `v` it's dated now, valid 60 min
+   (`SIGN_EXPIRES_SEC`) and cached 45 min (`CACHE_TTL_MS`). The cache (max 20,000 entries) keeps one
+   entry per object; a different version replaces it, so made-up `v` values can't grow it.
+6. 302 with `Cache-Control: private, max-age=86400` for versioned requests (capped an hour before the
+   link expires), `max-age=900` otherwise. It never checks that the object exists: a
    missing file shows up as a 404 from `storage.googleapis.com` after the redirect.
 
 Signing errors return 502 `Signing unavailable` and are logged as `[asset-signer] failed to sign`
 (Cloud Run logs). For how long things are cached, see "Asset versions and caching" above.
 
 **Deploy / change config**: edit `env.yaml` or `server.mjs`, then
-`services/asset-signer/deploy.sh`. It creates the service account if missing, (re)applies the
+`services/asset-signer/deploy.sh`. Traffic follows the latest revision; if it was ever pinned (`gcloud run
+services update-traffic --to-revisions=…`, e.g. after testing a `--no-traffic --tag` revision), a deploy
+leaves it on the old one until `gcloud run services update-traffic hasu-asset-signer --region=us-central1
+--to-latest`. It creates the service account if missing, (re)applies the
 three IAM bindings, and runs `gcloud run deploy --source` (1 CPU, 256 MiB, concurrency 250,
 max 5 instances, unauthenticated invocations allowed). Overrides: `GCP_PROJECT`, `GCP_REGION`,
 `CLOUD_RUN_SERVICE`, `HASU_ASSET_BUCKET`, `DEV_KEY_SECRET`. To serve a new site origin, add its
