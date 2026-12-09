@@ -167,7 +167,8 @@ recordings: the show timelines (`3d_timeline_*`) hold stage and camera clips, no
   mostly from the DMX washes' floor pools, so a lighting-only fallback leaves it black. Setlist
   labels: from the timelines (`live_setlist.py`) where they exist, else from the archive details'
   `chapters` (song timelines are the `0050…`, `0031098…` (Overture) and `2031…` ids, a few seconds
-  after each chapter starts).
+  after each chapter starts). Then `live_song_titles.py` gives the song timelines llernote's titles
+  (`titleEn` / `titleJa` from mting314/llernote `data/song-info.json`), which the viewer's setlist shows.
 - **BGP extras.** The viewer doesn't read `lighting/` (the older per-timeline format), `live/cloth/`,
   `beats.json` / `keyposes.json` (no committed producer; rhythm-game chart beats, then key poses) or
   `videoDelay`, but keep them: about 20 MB, and older branches read `lighting/`.
