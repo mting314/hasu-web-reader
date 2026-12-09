@@ -74,6 +74,11 @@ export interface StageDiagnostics {
   sub: ChunkCacheStats;
   /** Costume models loaded (lowMemory frees idle ones). */
   rigs: number;
+  /**
+   * Their textures' estimated GPU memory (MB). This, not the JS heap, is what runs a phone out of
+   * memory: about 100–200 MB per costume as exported, and no browser reports GPU memory to pages.
+   */
+  textureMB: number;
   rigsFreed: number;
   lowMemory: boolean;
   /** three.js resources uploaded to the GPU. */
@@ -113,6 +118,8 @@ interface Rig {
   trackSlots: Map<RendererTrack, MemberMaterialSlot[]>;
   /** performance.now() when last drawn or needed (lowMemory frees rigs unused for a while). */
   lastUsed: number;
+  /** Estimated GPU bytes of the model's textures (width × height × 4, + mipmaps), worked out on load. */
+  textureBytes: number;
 }
 
 interface LookMesh {
@@ -148,6 +155,30 @@ const RIG_LOOKAHEAD_S = 15;
 /** A touch screen (phone or tablet): lighter defaults (LiveViewer) and lowMemory. */
 export const isTouch = () => typeof matchMedia !== "undefined" && matchMedia("(pointer: coarse)").matches;
 const RIG_SWEEP_MS = 5_000;
+
+/** Estimated GPU bytes of the textures a costume's materials (both looks) use: w × h × 4, + ⅓ for mipmaps. */
+function textureBytes(model: THREE.Object3D, looks: LookMesh[]): number {
+  const textures = new Set<THREE.Texture>();
+  const add = (mat: THREE.Material | THREE.Material[] | null | undefined) => {
+    for (const x of Array.isArray(mat) ? mat : mat ? [mat] : []) {
+      for (const v of Object.values(x)) if (v instanceof THREE.Texture) textures.add(v);
+      const uniforms = (x as THREE.ShaderMaterial).uniforms;
+      if (uniforms) for (const u of Object.values(uniforms)) if (u?.value instanceof THREE.Texture) textures.add(u.value);
+    }
+  };
+  model.traverse((o) => add((o as THREE.Mesh).isMesh ? (o as THREE.Mesh).material : null));
+  for (const l of looks) {
+    add(l.costume);
+    add(l.plain);
+  }
+  let bytes = 0;
+  for (const tex of textures) {
+    const img = tex.image as { width?: number; height?: number } | null;
+    const mip = tex.generateMipmaps && tex.minFilter !== THREE.NearestFilter && tex.minFilter !== THREE.LinearFilter;
+    bytes += (img?.width ?? 0) * (img?.height ?? 0) * 4 * (mip ? 4 / 3 : 1);
+  }
+  return bytes;
+}
 
 /** Render-order stride between ghosted members (above every Unity render queue). */
 const GHOST_ORDER = 10000;
@@ -686,6 +717,7 @@ export class LiveStage {
           slots: [],
           trackSlots: new Map(),
           lastUsed: performance.now(),
+          textureBytes: 0,
         };
         m.ready.set(costume, rig);
         this.invalidate(); // the skeleton can be drawn now
@@ -730,6 +762,7 @@ export class LiveStage {
           rig.looks = looks;
           rig.lookKey = "";
           rig.model = model;
+          rig.textureBytes = textureBytes(model, looks);
         }
         rig.loading = false;
         this.invalidate();
@@ -1161,7 +1194,14 @@ export class LiveStage {
   /** Memory and load counters for the debug overlay and the crash detector (diagnostics.ts). */
   diagnostics(): StageDiagnostics {
     let rigs = 0;
-    for (const m of this.members.values()) for (const r of m.ready.values()) if (r.model) rigs++;
+    let texBytes = 0;
+    for (const m of this.members.values()) {
+      for (const r of m.ready.values()) {
+        if (!r.model) continue;
+        rigs++;
+        texBytes += r.textureBytes;
+      }
+    }
     const mem = this.renderer.info.memory;
     const canvas = this.renderer.domElement;
     return {
@@ -1169,6 +1209,7 @@ export class LiveStage {
       lip: this.lips.stats(),
       sub: this.subs.stats(),
       rigs,
+      textureMB: texBytes / 1e6,
       rigsFreed: this.freedRigs,
       lowMemory: this.lowMemory,
       geometries: mem.geometries,

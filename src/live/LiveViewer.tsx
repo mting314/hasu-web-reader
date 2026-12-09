@@ -545,6 +545,7 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
               dataMB: (d.motion.bytes + d.lip.bytes + d.sub.bytes) / 1e6,
               downloads: d.motion.inflight + d.lip.inflight + d.sub.inflight,
               costumes: d.rigs,
+              textureMB: d.textureMB,
               textures: d.textures,
               fps: lastDiag ? (drawsSinceDiag * 1000) / (now - lastDiag) : 0,
             });
@@ -1701,6 +1702,7 @@ function DiagnosticsPanel({ diag, history, onClose }: { diag: StageDiagnostics |
         </button>
       </div>
       <div className="mb-1.5 grid gap-y-1.5 font-sans">
+        <Spark label="Texture memory (est.)" history={history} pick={(s) => s.textureMB} format={(v) => `${v.toFixed(0)} MB`} />
         {hasHeap && <Spark label="JS heap" history={history} pick={(s) => s.heapMB ?? 0} format={(v) => `${v.toFixed(0)} MB`} />}
         <Spark label="Motion data held" history={history} pick={(s) => s.dataMB} format={(v) => `${v.toFixed(1)} MB`} />
         <Spark label="Downloads in flight" history={history} pick={(s) => s.downloads} format={(v) => v.toFixed(0)} />
@@ -1714,7 +1716,8 @@ function DiagnosticsPanel({ diag, history, onClose }: { diag: StageDiagnostics |
           <div>{store("lip", diag.lip)}</div>
           <div>{store("sub-bone", diag.sub)}</div>
           <div>
-            costumes: {diag.rigs} loaded, {diag.rigsFreed} freed{diag.lowMemory ? " (load as needed)" : ""}
+            costumes: {diag.rigs} loaded ({diag.textureMB.toFixed(0)} MB of textures, est.), {diag.rigsFreed} freed
+            {diag.lowMemory ? " (load as needed)" : ""}
           </div>
           <div>
             GPU: {diag.geometries} geometries, {diag.textures} textures, {diag.drawCalls} draws, canvas {diag.canvas}
@@ -1735,7 +1738,7 @@ function DiagnosticsPanel({ diag, history, onClose }: { diag: StageDiagnostics |
           </div>
           {r.stats && (
             <div className="text-slate-400">
-              costumes {r.stats.rigs}, motion {mb(r.stats.motion.bytes)} + {r.stats.motion.inflight} loading, textures {r.stats.textures}
+              costumes {r.stats.rigs} ({Math.round(r.stats.textureMB ?? 0)} MB textures), motion {mb(r.stats.motion.bytes)} + {r.stats.motion.inflight} loading
             </div>
           )}
           {r.actions.length > 0 && <div className="text-slate-400">last: {r.actions.slice(-4).join(", ")}</div>}
@@ -1765,6 +1768,8 @@ interface DiagSample {
   dataMB: number;
   downloads: number;
   costumes: number;
+  /** Estimated GPU texture memory of the loaded costumes (MB): the number that matters on phones. */
+  textureMB: number;
   textures: number;
   /** Frames actually drawn per second (render on demand: 0 while nothing changes). */
   fps: number;
