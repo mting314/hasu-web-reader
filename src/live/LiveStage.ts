@@ -257,6 +257,8 @@ const TMP_PROJ = new THREE.Matrix4();
 const TMP_BOX = new THREE.Box3();
 const TMP_V = new THREE.Vector3();
 const TMP_SPHERE = new THREE.Sphere();
+const TMP_QW = new THREE.Quaternion();
+const TMP_QP = new THREE.Quaternion();
 const TMP_MAT = new THREE.Matrix4();
 
 const FACE_BONES = ["Spine_03", "Neck", "Head"];
@@ -1512,6 +1514,7 @@ export class LiveStage {
     // her largest extent, so a kneeling or lying member (or one seen from above) isn't taken for a far one
     TMP_BOX.getSize(TMP_V);
     m.height = Math.max(TMP_V.x, TMP_V.y, TMP_V.z) + HEAD_TOP;
+    model.updateWorldMatrix(true, false); // posing leaves world matrices to render()
     for (const h of m.heldItems) {
       const local = h.userData.sphere as THREE.Sphere | undefined; // prepared on load (itemHolder)
       if (h.visible && local) m.bounds.union(TMP_SPHERE.copy(local).applyMatrix4(TMP_MAT.multiplyMatrices(model.matrixWorld, h.matrix)));
@@ -1614,6 +1617,12 @@ export class LiveStage {
     return out;
   }
 
+  /**
+   * Write a solved pose into the rig's bones (local transforms) and copy the body's spine/neck/head onto
+   * the face rig. It leaves the model's world matrices for render() to work out (once per frame), so
+   * code that reads a bone's matrixWorld before then updates that bone's chain itself (placeItems,
+   * placeShadow, memberBounds).
+   */
   private applyPose(rig: Rig, pose: Pose) {
     const { solver, nodes } = rig;
     for (const i of solver.hipsAncestors) {
@@ -1635,16 +1644,14 @@ export class LiveStage {
       const t = toGltfT(pose.hipsT);
       hn.position.set(t[0], t[1], t[2]);
     }
-    if (rig.model && rig.faceFollow.length) {
-      rig.model.updateMatrixWorld(true);
-      const world = new THREE.Quaternion();
-      const parent = new THREE.Quaternion();
-      for (const { face, body, offset } of rig.faceFollow) {
-        body.getWorldQuaternion(world).multiply(offset);
-        face.parent!.getWorldQuaternion(parent);
-        face.quaternion.copy(parent.invert().multiply(world));
-        face.updateMatrixWorld(true);
-      }
+    // getWorldQuaternion works out just that node's chain of ancestors, afresh from the local transforms
+    // set above (and from the face bone copied before, parents first). The rest of the model's world
+    // matrices are worked out once per frame in render(): forcing the whole model (~250 nodes) here,
+    // and each face bone's subtree, cost most of a member's posing.
+    for (const { face, body, offset } of rig.faceFollow) {
+      body.getWorldQuaternion(TMP_QW).multiply(offset);
+      face.parent!.getWorldQuaternion(TMP_QP);
+      face.quaternion.copy(TMP_QP.invert().multiply(TMP_QW));
     }
   }
 
