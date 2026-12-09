@@ -246,11 +246,19 @@ def main() -> None:
                     binds = ct["m_ClipBindingConstant"]["genericBindings"]
                     if [(b["attribute"], b["typeID"]) for b in binds] != [(1, 4)]:
                         raise SystemExit(f"{name}: unexpected clip bindings {binds}")
+                    # the clip's own offset (AnimationPlayableAsset position / rotation; Timeline puts the
+                    # curve through an AnimationOffsetPlayable): localPosition = offset + rotation * curve
+                    off = np.array([pa["m_Position"][k] for k in "xyz"])
+                    x, y, z, w = (pa["m_Rotation"][k] for k in "xyzw")
+                    rot = np.array([[1 - 2 * (y * y + z * z), 2 * (x * y - z * w), 2 * (x * z + y * w)],
+                                    [2 * (x * y + z * w), 1 - 2 * (x * x + z * z), 2 * (y * z - x * w)],
+                                    [2 * (x * z - y * w), 2 * (y * z + x * w), 1 - 2 * (x * x + y * y)]])
+                    pos = np.array([vals[0], vals[1], vals[2]], dtype=float).T @ rot.T + off
                     # localPosition (Unity) at 10 Hz is plenty for a train gliding on a straight track
                     step = max(1, int(round(len(times) / max(1, times[-1] * 10))))
                     curve = {"times": [round(float(x), 3) for x in times[::step]],
-                             "position": [[round(float(-vals[0][i]), 3), round(float(vals[1][i]), 3), round(float(vals[2][i]), 3)]
-                                          for i in range(0, len(times), step)]}
+                             "position": [[round(float(-p[0]), 3), round(float(p[1]), 3), round(float(p[2]), 3)]
+                                          for p in pos[::step]]}
                     if bound is not None and bound.type.name == "Animator":
                         train_go = scene.resolve(bound, bound.read_typetree()["m_GameObject"])
             if train_go is None:  # the animated object is the director's child

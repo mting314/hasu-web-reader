@@ -157,7 +157,7 @@ export class TimedAssets {
       this.clocks.push({ json: c, slots, roots: c.roots.map(mat4), colon, shown: "" });
     }
     for (const t of json.triggers) {
-      const src = glb?.scene.getObjectByName(t.node);
+      const src = glb?.scene.getObjectByName(THREE.PropertyBinding.sanitizeNodeName(t.node)); // GLTFLoader drops the "/"
       if (!src) continue;
       const holder = new THREE.Group();
       holder.matrixAutoUpdate = false;
