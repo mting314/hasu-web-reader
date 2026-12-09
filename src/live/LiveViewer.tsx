@@ -165,14 +165,15 @@ const DEFAULTS: Settings = {
  * live's saved settings, so they take the new default (anything set again afterwards sticks). The
  * version reached is kept device-wide, so a tab still on an older build can't make it run again.
  */
-const SETTINGS_RESETS: Record<number, (keyof Settings)[]> = {
-  2: ["moves", "fanFacing"], // the spin & walk cues and the fan cam staying in front start off
-  3: ["covers"], // the stream's still images start off: the 3D room shows through the breaks
+const SETTINGS_RESETS: Record<number, { keys: (keyof Settings)[]; lives?: string }> = {
+  2: { keys: ["moves", "fanFacing"] }, // the spin & walk cues and the fan cam staying in front start off
+  3: { keys: ["covers"] }, // the stream's still images start off: the 3D room shows through the breaks
+  4: { keys: ["minimap"], lives: "wm-" }, // With×MEETS: no formation minimap (a room, not a formation)
 };
 const SETTINGS_VERSION_KEY = "live-viewer:settings-version";
 function migrateSavedSettings() {
   const from = Number(localStorage.getItem(SETTINGS_VERSION_KEY) ?? 1);
-  const drop = Object.entries(SETTINGS_RESETS).flatMap(([v, keys]) => (Number(v) > from ? keys : []));
+  const drop = Object.entries(SETTINGS_RESETS).filter(([v]) => Number(v) > from).map(([, r]) => r);
   if (drop.length === 0) return;
   for (let i = 0; i < localStorage.length; i++) {
     const key = localStorage.key(i);
@@ -180,7 +181,8 @@ function migrateSavedSettings() {
     try {
       const saved = JSON.parse(localStorage.getItem(key) ?? "");
       if (!saved || typeof saved !== "object" || !("rate" in saved)) continue; // not a live's settings
-      for (const k of drop) delete saved[k];
+      const live = key.slice("live-viewer:".length);
+      for (const r of drop) if (!r.lives || live.startsWith(r.lives)) for (const k of r.keys) delete saved[k];
       localStorage.setItem(key, JSON.stringify(saved));
     } catch {
       // not JSON: not ours to fix
@@ -229,10 +231,11 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
       // a first visit on a phone or tablet starts on Light rather than everything the game draws
       const first = device === null && isTouch() ? QUALITY.light.detail : {};
       // a With×MEETS opens in its room: the stream is the members in it, not a choreography on a floor
-      const room = liveId.startsWith("wm-") ? { stage: true } : {};
+      // and without the formation minimap, which is for choreography
+      const room = liveId.startsWith("wm-") ? { stage: true, minimap: false } : {};
       return { ...DEFAULTS, ...room, ...first, ...live, ...device };
     } catch {
-      return liveId.startsWith("wm-") ? { ...DEFAULTS, stage: true } : DEFAULTS;
+      return liveId.startsWith("wm-") ? { ...DEFAULTS, stage: true, minimap: false } : DEFAULTS;
     }
   });
   const { rate, mirror, offsetMs, hidden, skeleton, volume, muted, othersOpacity, plain, fanFacing, loopGap, segments } = settings;
