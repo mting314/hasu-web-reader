@@ -257,6 +257,8 @@ const TMP_PROJ = new THREE.Matrix4();
 const TMP_BOX = new THREE.Box3();
 const TMP_V = new THREE.Vector3();
 const TMP_SPHERE = new THREE.Sphere();
+const TMP_QW = new THREE.Quaternion();
+const TMP_QP = new THREE.Quaternion();
 const TMP_MAT = new THREE.Matrix4();
 
 const FACE_BONES = ["Spine_03", "Neck", "Head"];
@@ -1635,16 +1637,14 @@ export class LiveStage {
       const t = toGltfT(pose.hipsT);
       hn.position.set(t[0], t[1], t[2]);
     }
-    if (rig.model && rig.faceFollow.length) {
-      rig.model.updateMatrixWorld(true);
-      const world = new THREE.Quaternion();
-      const parent = new THREE.Quaternion();
-      for (const { face, body, offset } of rig.faceFollow) {
-        body.getWorldQuaternion(world).multiply(offset);
-        face.parent!.getWorldQuaternion(parent);
-        face.quaternion.copy(parent.invert().multiply(world));
-        face.updateMatrixWorld(true);
-      }
+    // getWorldQuaternion works out just that node's chain of ancestors, afresh from the local transforms
+    // set above (and from the face bone copied before, parents first). The rest of the model's world
+    // matrices are worked out once per frame in render(): forcing the whole model (~250 nodes) here,
+    // and each face bone's subtree, cost most of a member's posing.
+    for (const { face, body, offset } of rig.faceFollow) {
+      body.getWorldQuaternion(TMP_QW).multiply(offset);
+      face.parent!.getWorldQuaternion(TMP_QP);
+      face.quaternion.copy(TMP_QP.invert().multiply(TMP_QW));
     }
   }
 
