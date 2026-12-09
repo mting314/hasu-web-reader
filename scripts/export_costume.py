@@ -40,6 +40,7 @@ from UnityPy.helpers.MeshHelper import MeshHandler
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import unity_assets as UA  # noqa: E402
+import export_astc  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
 DEFAULT_INDEX = ROOT / ".inspect-tmp" / "ios_index.jsonl"
@@ -494,6 +495,8 @@ def main() -> None:
     ap.add_argument("costumes", nargs="+")
     ap.add_argument("--index", default=str(DEFAULT_INDEX))
     ap.add_argument("--out", default=str(DEFAULT_OUT))
+    ap.add_argument("--no-astc", action="store_true",
+                    help="don't write <id>_astc.glb for costumes (the game's ASTC textures, export_astc.py)")
     ap.add_argument("--replace", action="store_true",
                     help="write into a folder that holds hamproductions' GLBs (their extra GLBs stay; "
                          "see CLAUDE.md before using this for a prop)")
@@ -503,7 +506,7 @@ def main() -> None:
         # A few early props are hamproductions files (main GLB + extra GLBs + textures) that the
         # build uses as their index describes while every file is in the store. Writing our
         # self-contained GLB over their main file would make the reader load both.
-        others = [p.name for p in (Path(args.out) / cid).glob("*.glb") if p.name != f"{cid}.glb"]
+        others = [p.name for p in (Path(args.out) / cid).glob("*.glb") if p.name not in (f"{cid}.glb", f"{cid}_astc.glb")]
         if others and not args.replace:
             print(f"[skip] {cid}: {Path(args.out) / cid} holds other GLBs ({', '.join(others[:3])}); "
                   "pass --replace to export alongside them")
@@ -518,6 +521,9 @@ def main() -> None:
         g = glb.gltf
         print(f"{cid}: {len(g['nodes'])} nodes, {len(g.get('meshes', []))} meshes, {len(g.get('materials', []))} materials, "
               f"{len(g.get('textures', []))} textures -> {out} ({out.stat().st_size / 1e6:.1f} MB)")
+        # costumes get their ASTC version too (props aren't loaded that way)
+        if cid.startswith("3d_costume_"):
+            export_astc.after_export(cid, index, Path(args.out), env, skip=args.no_astc)
 
 
 if __name__ == "__main__":

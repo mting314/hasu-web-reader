@@ -126,10 +126,11 @@ recordings: the show timelines (`3d_timeline_*`) hold stage and camera clips, no
   costume's `<id>_avatar.json` from `costume/` beside the live folder.
 - **ASTC costumes.** The game's costume textures are ASTC 6×6 (Unity format 50, full mips, no
   streaming): ~22 MB of GPU memory per costume, against 100–200 MB for our PNG/WebP decoded to RGBA.
-  `export_live_astc.py` writes `<id>_astc.glb` beside each `<id>.glb` with that data passed through as
+  `export_astc.py` writes `<id>_astc.glb` beside each `<id>.glb` with that data passed through as
   KTX2 (rows bottom-up as Unity stores them; the shaders compile with `UNITY_TEXTURE_ROWS` and fetch
-  at the Unity UV), and the viewer loads it where WebGL has ASTC. After (re-)exporting a live costume,
-  regenerate its `_astc.glb` (docs/asset-server.md).
+  at the Unity UV), and the choreo viewer and the story reader load it where WebGL has ASTC.
+  `export_live_costume.py` and `export_costume.py` write it after each costume (`--no-astc` skips);
+  upload it with the `.glb` (docs/asset-server.md).
 - **Venue.** The archive details' `live_location_id` is the stage number (`3d_stage_<n>`, names in
   masterdata `livelocations`), exported with `export_live_stage.py` and set as `index.json` `stage`:
   BGP 39, The Buds 38, 竜胆祭 37, A Day in Summer Light 36, 撫子祭 35, 105期OPENING 33, the 2025-01
@@ -180,6 +181,7 @@ loads and `fetch()` as a backstop. `VITE_REMOTE_ASSET_PREFIXES` limits which pat
 
 ```
 3d/costume/<costumeId>/<costumeId>.glb              character model (body + face)
+3d/costume/<costumeId>/<costumeId>_astc.glb         the same with the game's ASTC textures (export_astc.py)
 3d/costume/<costumeId>/<costumeId>_materials.json   toon material values from the game
 3d/costume/<costumeId>/SCSch0NN<Chr>_Eye_highlightmain.png
 3d/ppadv/<propId>/<propId>.glb (+ extra GLBs, .webp textures)   story props / sets

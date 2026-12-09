@@ -136,7 +136,7 @@ interface Rig {
   lastUsed: number;
   /** Estimated GPU bytes of the model's textures (width × height × 4, + mipmaps), worked out on load. */
   textureBytes: number;
-  /** Loaded from <id>_astc.glb: the game's own ASTC textures (export_live_astc.py). */
+  /** Loaded from <id>_astc.glb: the game's own ASTC textures (export_astc.py). */
   astc: boolean;
   /**
    * Drawn at least once, so its textures, buffers and programs are on the GPU. cullMembers never skips
@@ -908,7 +908,7 @@ export class LiveStage {
               (g.parser.getDependency("texture", i) as Promise<THREE.Texture>).then((tex) =>
                 capper && !this.disposed ? capper.cap(tex, cap) : tex,
               );
-            // an ASTC export keeps Unity's bottom-up texture rows (export_live_astc.py)
+            // an ASTC export keeps Unity's bottom-up texture rows (export_astc.py)
             const astc = g.scene.userData.textureRows === "unity";
             // the game's toon shading when the export carries the Unity materials, else MeshToon
             game = hasUnityMaterials(g.scene) ? await prepareLiveCostume(g.scene, loadTexture, astc) : null;

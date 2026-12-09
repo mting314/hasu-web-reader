@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Write an ASTC version of exported live costumes: the game's own compressed textures, passed through.
+"""Write an ASTC version of exported costumes: the game's own compressed textures, passed through.
 
 The costume textures in the iOS bundles are ASTC 6x6 (Unity TextureFormat 50) with full mip chains:
 about 2.5 MB of GPU memory for a 2048 px texture and ~22 MB for a whole costume, where the PNG/WebP
@@ -7,7 +7,9 @@ in <id>.glb decode to RGBA, ~22 MB per 2048 px texture and 100-200 MB per costum
 iPhones out of memory in the choreo viewer. For each costume this writes <id>/<id>_astc.glb next to
 <id>.glb: the same file with every image replaced by a KTX2 of the Texture2D's raw data (no decoding,
 no re-encoding), which three's KTX2Loader uploads as is where the GPU has ASTC (iPhone, Android,
-Apple Silicon Macs). Elsewhere the viewer keeps loading <id>.glb.
+Apple Silicon Macs). Elsewhere the readers keep loading <id>.glb. Used for both the live costumes
+(live/costume/, export_live_costume.py) and the story ones (3d/costume/, export_costume.py); both
+exporters call convert() after writing a costume's GLB (skip with --no-astc).
 
 - Each glTF image is matched to the Texture2D of the same name and size in the costume's bundle
   closure (export_live_costume.load_closure). --check decodes the ASTC data and compares it with the
@@ -17,15 +19,17 @@ Apple Silicon Macs). Elsewhere the viewer keeps loading <id>.glb.
   with UNITY_TEXTURE_ROWS (fetch at the Unity UV instead of flipping v back for a top-down image).
 - Textures use KHR_texture_basisu, which three's GLTFLoader routes to KTX2Loader; strictly that
   extension is for Basis payloads, but KTX2Loader reads any KTX2 it has a format for (ASTC 6x6, RGBA8).
-- A texture in another format (none in the costumes checked so far) is decoded and stored as RGBA8
-  KTX2, flipped to the same bottom-up rows, with box-filtered mips.
+- A texture in a format KTX2Loader can't take raw (two story costumes, 3003102201 and 3003103202, have
+  ASTC 10x10 colour maps) is decoded, flipped to the same bottom-up rows and stored as lossless WebP:
+  RGBA on the GPU like <id>.glb, but a small download (raw RGBA8 in a KTX2 made those files ~67 MB).
 - Single-level textures get a sampler without mipmap filtering (a mip filter on one level samples black).
 
 Usage (main checkout's uv environment):
-  uv run --with pygltflib python -I scripts/export_live_astc.py <costume ids ...> --src <dir> [--out <dir>] [--check]
-  uv run --with pygltflib python -I scripts/export_live_astc.py --all --src <dir>
+  uv run --with pygltflib python -I scripts/export_astc.py <costume ids ...> --src <dir> [--out <dir>] [--check]
+  uv run --with pygltflib python -I scripts/export_astc.py --all --src <dir>
 
-<dir> holds <id>/<id>.glb as in the bucket's live/costume/ (gcloud storage cp -r them there first).
+<dir> holds <id>/<id>.glb as in the bucket's live/costume/ or 3d/costume/ (gcloud storage cp -r them
+there first).
 The dump is untrusted input: always run with `python -I`.
 """
 from __future__ import annotations
@@ -44,7 +48,6 @@ from PIL import Image
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
-import export_live_costume as E  # noqa: E402  (load_closure, MAIN, UA)
 import pygltflib as G  # noqa: E402
 
 ASTC_6x6 = 50  # Unity TextureFormat
@@ -64,14 +67,11 @@ def astc_levels(data: bytes, width: int, height: int, mips: int) -> list[bytes]:
     return out
 
 
-def rgba_levels(img: Image.Image) -> list[bytes]:
-    """Decoded texture -> bottom-up RGBA8 rows (Unity's order, like the ASTC data) with box-filtered mips."""
-    img = img.convert("RGBA").transpose(Image.FLIP_TOP_BOTTOM)
-    out = [img.tobytes()]
-    while img.width > 1 or img.height > 1:
-        img = img.resize((max(1, img.width // 2), max(1, img.height // 2)), Image.BOX)
-        out.append(img.tobytes())
-    return out
+def bottom_up_webp(img: Image.Image) -> bytes:
+    """Decoded texture -> lossless WebP with Unity's bottom-up rows (like the ASTC data), colour kept under alpha 0."""
+    buf = io.BytesIO()
+    img.convert("RGBA").transpose(Image.FLIP_TOP_BOTTOM).save(buf, "WEBP", lossless=True, exact=True, method=4)
+    return buf.getvalue()
 
 
 def image_bytes(g: G.GLTF2, blob: bytes, img: G.Image) -> bytes:
@@ -80,11 +80,16 @@ def image_bytes(g: G.GLTF2, blob: bytes, img: G.Image) -> bytes:
     return blob[start:start + bv.byteLength]
 
 
-def convert(cid: str, index, src: Path, out: Path, check: bool) -> dict:
+def convert(cid: str, index, src: Path, out: Path, check: bool, env=None) -> dict:
+    """<src>/<cid>/<cid>.glb -> <out>/<cid>/<cid>_astc.glb. env: the costume's bundle closure if the
+    caller has it loaded already (the exporters), else it's loaded from index."""
     glb_path = src / cid / f"{cid}.glb"
     g = G.GLTF2().load_binary(str(glb_path))
     blob = g.binary_blob()
-    env, _prefab, _n, missing = E.load_closure(index, cid)
+    missing: set = set()
+    if env is None:
+        import export_live_costume as E  # noqa: PLC0415  (only standalone: it needs the bundle index at import)
+        env, _prefab, _n, missing = E.load_closure(index, cid)
     by_name: dict[str, list] = {}
     for o in env.objects:
         if o.type.name == "Texture2D":
@@ -97,6 +102,7 @@ def convert(cid: str, index, src: Path, out: Path, check: bool) -> dict:
 
 def _convert(cid, g, blob, by_name, tmp: Path, out: Path, check: bool, glb_path: Path, missing) -> dict:
     jobs, report = [], []
+    webp: dict[int, bytes] = {}  # image index -> fallback WebP (formats KTX2Loader can't take raw)
     for i, img in enumerate(g.images):
         glb_img = Image.open(io.BytesIO(image_bytes(g, blob, img)))
         cands = [t for t in by_name.get(img.name, []) if (t.m_Width, t.m_Height) == glb_img.size]
@@ -107,20 +113,21 @@ def _convert(cid, g, blob, by_name, tmp: Path, out: Path, check: bool, glb_path:
         if len({bytes(t.get_image_data()) for t in cands}) > 1:
             ref = np.asarray(glb_img.convert("RGBA"), dtype=np.int16)
             tex = min(cands, key=lambda t: np.abs(np.asarray(t.image.convert("RGBA"), dtype=np.int16) - ref).mean())
-        fmt = int(tex.m_TextureFormat)
-        if fmt == ASTC_6x6:
-            levels, kind = astc_levels(bytes(tex.get_image_data()), tex.m_Width, tex.m_Height, max(1, tex.m_MipCount)), "astc6x6"
+        w, h = tex.m_Width, tex.m_Height
+        if int(tex.m_TextureFormat) == ASTC_6x6:
+            levels = astc_levels(bytes(tex.get_image_data()), w, h, max(1, tex.m_MipCount))
+            paths = []
+            for k, data in enumerate(levels):
+                p = tmp / f"{i}_{k}.bin"
+                p.write_bytes(data)
+                paths.append(str(p))
+            jobs.append({"image": i, "out": str(tmp / f"{i}.ktx2"), "format": "astc6x6", "width": w, "height": h,
+                         "levels": paths, "orientation": "ru"})
+            row = {"format": "astc6x6", "levels": len(levels), "gpu": sum(len(d) for d in levels)}
         else:
-            levels, kind = rgba_levels(tex.image), "rgba8"
-        paths = []
-        for k, data in enumerate(levels):
-            p = tmp / f"{i}_{k}.bin"
-            p.write_bytes(data)
-            paths.append(str(p))
-        jobs.append({"out": str(tmp / f"{i}.ktx2"), "format": kind, "width": tex.m_Width, "height": tex.m_Height,
-                     "levels": paths, "orientation": "ru"})
-        row = {"name": img.name, "size": f"{tex.m_Width}x{tex.m_Height}", "format": kind, "levels": len(levels),
-               "gpu": sum(len(d) for d in levels), "was": img.mimeType}
+            webp[i] = bottom_up_webp(tex.image)
+            row = {"format": f"webp (Unity format {int(tex.m_TextureFormat)})", "levels": 1, "gpu": w * h * 4 * 4 // 3}
+        row.update({"name": img.name, "size": f"{w}x{h}", "was": img.mimeType})
         if check:
             # UnityPy decodes and flips to top-down, as export_live_costume.py wrote the image
             a = np.asarray(tex.image.convert("RGBA"), dtype=np.int16)
@@ -128,18 +135,21 @@ def _convert(cid, g, blob, by_name, tmp: Path, out: Path, check: bool, glb_path:
             row["diff"] = round(float(np.abs(a - b).mean()), 3)
         report.append(row)
 
-    jobs_file = tmp / "jobs.json"
-    jobs_file.write_text(json.dumps(jobs))
-    subprocess.run(["node", str(HERE / "ktx2_write.mjs"), str(jobs_file)], check=True)
+    if jobs:
+        jobs_file = tmp / "jobs.json"
+        jobs_file.write_text(json.dumps(jobs))
+        subprocess.run(["node", str(HERE / "ktx2_write.mjs"), str(jobs_file)], check=True)
 
-    # the same GLB with each image swapped for its KTX2 (every index unchanged)
+    # the same GLB with each image swapped for its KTX2 (or fallback WebP), every index unchanged
+    ktx2 = {j["image"]: j for j in jobs}
     new, views = bytearray(), []
     image_of_view = {img.bufferView: k for k, img in enumerate(g.images)}
     for v, bv in enumerate(g.bufferViews):
         start = bv.byteOffset or 0
         data = blob[start:start + bv.byteLength]
         if v in image_of_view:
-            data = Path(jobs[image_of_view[v]]["out"]).read_bytes()
+            k = image_of_view[v]
+            data = webp[k] if k in webp else Path(ktx2[k]["out"]).read_bytes()
         while len(new) % 8:
             new.append(0)
         views.append(G.BufferView(buffer=0, byteOffset=len(new), byteLength=len(data), byteStride=bv.byteStride,
@@ -147,14 +157,14 @@ def _convert(cid, g, blob, by_name, tmp: Path, out: Path, check: bool, glb_path:
         new += data
     g.bufferViews = views
     g.buffers[0].byteLength = len(new)
-    for img in g.images:
-        img.mimeType = "image/ktx2"
-    single = {k for k, j in enumerate(jobs) if len(j["levels"]) == 1}
+    for k, img in enumerate(g.images):
+        img.mimeType = "image/webp" if k in webp else "image/ktx2"
+    single = {k for k, j in ktx2.items() if len(j["levels"]) == 1}
     no_mip: dict[int, int] = {}
     for t in g.textures:
         source = t.source if t.source is not None else (t.extensions or {}).get("EXT_texture_webp", {}).get("source")
         t.source = None
-        t.extensions = {"KHR_texture_basisu": {"source": source}}
+        t.extensions = {"EXT_texture_webp" if source in webp else "KHR_texture_basisu": {"source": source}}
         if source in single:
             s = g.samplers[t.sampler] if t.sampler is not None else G.Sampler(magFilter=LINEAR, minFilter=LINEAR_MIPMAP_LINEAR)
             key = t.sampler if t.sampler is not None else -1
@@ -162,8 +172,10 @@ def _convert(cid, g, blob, by_name, tmp: Path, out: Path, check: bool, glb_path:
                 g.samplers.append(G.Sampler(magFilter=s.magFilter, minFilter=LINEAR, wrapS=s.wrapS, wrapT=s.wrapT))
                 no_mip[key] = len(g.samplers) - 1
             t.sampler = no_mip[key]
-    g.extensionsUsed = [e for e in (g.extensionsUsed or []) if e != "EXT_texture_webp"] + ["KHR_texture_basisu"]
-    g.extensionsRequired = [e for e in (g.extensionsRequired or []) if e != "EXT_texture_webp"] + ["KHR_texture_basisu"]
+    exts = ["KHR_texture_basisu"] + (["EXT_texture_webp"] if webp else [])
+    keep = lambda names: [e for e in (names or []) if e not in ("KHR_texture_basisu", "EXT_texture_webp")]  # noqa: E731
+    g.extensionsUsed = keep(g.extensionsUsed) + exts
+    g.extensionsRequired = keep(g.extensionsRequired) + exts
     g.scenes[0].extras = {**(g.scenes[0].extras or {}), "textureRows": "unity"}
     g.set_binary_blob(bytes(new))
     dest = out / cid / f"{cid}_astc.glb"
@@ -174,19 +186,37 @@ def _convert(cid, g, blob, by_name, tmp: Path, out: Path, check: bool, glb_path:
             "gpu": sum(r["gpu"] for r in report), "rgba": rgba, "textures": report, "missing": sorted(missing)}
 
 
+def after_export(cid: str, index, out: Path, env, skip: bool = False) -> None:
+    """For the costume exporters, after they write <out>/<cid>/<cid>.glb: write its _astc.glb. If that's
+    skipped (--no-astc) or fails, remove an older _astc.glb instead: the readers prefer it, so it would
+    keep the previous model on ASTC devices."""
+    stale = out / cid / f"{cid}_astc.glb"
+    if not skip:
+        try:
+            r = convert(cid, index, out, out, False, env)
+            print(f"  {stale.name}: {len(r['textures'])} textures, GPU {r['gpu'] / 1e6:.1f} MB (RGBA {r['rgba'] / 1e6:.0f} MB)")
+            return
+        except Exception as ex:  # noqa: BLE001  (the .glb is written; report and go on)
+            print(f"  {stale.name} FAILED: {ex} (it needs node and this checkout's node_modules: npm install)")
+    if stale.exists():
+        stale.unlink()
+        print(f"  removed the old {stale.name}; delete it from the bucket too, or ASTC devices keep the old model")
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("costumes", nargs="*")
     ap.add_argument("--all", action="store_true", help="every <id>/<id>.glb under --src")
     ap.add_argument("--src", required=True, type=Path, help="directory with <id>/<id>.glb")
     ap.add_argument("--out", type=Path, help="where <id>/<id>_astc.glb goes (default: --src)")
-    ap.add_argument("--index", default=str(E.MAIN / ".inspect-tmp" / "ios_index.jsonl"))
+    ap.add_argument("--index", default=str(HERE.parent / ".inspect-tmp" / "ios_index.jsonl"))
     ap.add_argument("--check", action="store_true", help="compare each decoded texture with the image in <id>.glb")
     args = ap.parse_args()
     ids = args.costumes or sorted(p.name for p in args.src.iterdir() if (p / f"{p.name}.glb").exists()) if args.all else args.costumes
     if not ids:
         ap.error("give costume ids or --all")
-    index = E.UA.BundleIndex(args.index)
+    import unity_assets as UA  # noqa: PLC0415
+    index = UA.BundleIndex(args.index)
     failed = 0
     for cid in ids:
         try:

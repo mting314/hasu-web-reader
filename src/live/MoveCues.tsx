@@ -9,12 +9,13 @@ import { fmt } from "./format";
  */
 
 /** moves.json for the live; null until loaded or when there is none. */
-export function useMoves(liveBase: string): MovesFile | null {
+/** liveBase null: nothing to load (a live without choreography cues). */
+export function useMoves(liveBase: string | null): MovesFile | null {
   const [moves, setMoves] = useState<MovesFile | null>(null);
   useEffect(() => {
     let alive = true;
     setMoves(null);
-    loadMoves(liveBase).then((m) => alive && setMoves(m));
+    if (liveBase !== null) loadMoves(liveBase).then((m) => alive && setMoves(m));
     return () => {
       alive = false;
     };
