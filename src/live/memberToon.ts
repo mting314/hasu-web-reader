@@ -115,7 +115,7 @@ function normalized(u: Partial<UnityMaterial>): UnityMaterial {
 export async function prepareLiveCostume(
   root: THREE.Object3D,
   loadTexture: (index: number) => Promise<THREE.Texture>,
-  /** The textures hold the game's own bottom-up rows (an ASTC export, export_live_astc.py). */
+  /** The textures hold the game's own bottom-up rows (an ASTC export, export_astc.py). */
   unityRows = false,
 ): Promise<GameCostume> {
   const meshes: THREE.Mesh[] = [];

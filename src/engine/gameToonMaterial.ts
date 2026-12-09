@@ -518,13 +518,16 @@ export function isGameCostume(root: THREE.Object3D): boolean {
 /**
  * Set up a costume exported by scripts/export_costume.py: hide what the prefab has inactive or
  * disabled (e.g. the Loafers and the eye lens), give every UberToonShader renderer the game's two
- * passes, and order the eye materials by their render queue.
+ * passes, and order the eye materials by their render queue. An ASTC export (`<id>_astc.glb`,
+ * scenes[0].extras.textureRows = "unity") keeps Unity's bottom-up texture rows: its materials compile
+ * with UNITY_TEXTURE_ROWS, and eyeHighlightMaterial gets unityRows to do the same.
  */
 export async function prepareGameCostume(
   root: THREE.Object3D,
   loadTexture: (index: number) => Promise<THREE.Texture>,
-  eyeHighlightMaterial: (tex: THREE.Texture, unity: UnityMaterial) => THREE.Material
+  eyeHighlightMaterial: (tex: THREE.Texture, unity: UnityMaterial, unityRows: boolean) => THREE.Material
 ): Promise<void> {
+  const unityRows = root.userData.textureRows === "unity";
   const meshes: THREE.Mesh[] = [];
   root.traverse((node) => {
     if (node.userData.active === false || node.userData.rendererEnabled === false) node.visible = false;
@@ -539,19 +542,26 @@ export async function prepareGameCostume(
     meshes.map(async (mesh) => {
       const mat = mesh.material as THREE.MeshStandardMaterial;
       const unity = mat?.userData?.unity as UnityMaterial | undefined;
-      if (!unity) return;
+      if (!unity) {
+        // it keeps three's material, which samples through the uv transform: flip v for Unity's rows
+        if (unityRows && mat?.map) {
+          mat.map.repeat.set(1, -1);
+          mat.map.offset.set(0, 1);
+        }
+        return;
+      }
       // node extras sit on the mesh, or on its group when the node has several sub-meshes
       const rootBoneName = mesh.userData.rootBone ?? mesh.parent?.userData.rootBone;
       const rootBone = rootBoneName ? root.getObjectByName(rootBoneName) ?? null : null;
       const queue = unity.renderQueue >= 0 ? unity.renderQueue : SHADER_QUEUE;
       if (unity.shader && unity.shader in TOON_PROGRAMS) {
-        applyGameToonPasses(mesh, await createGameToonPasses(mat.name, unity, loadTexture), rootBone);
+        applyGameToonPasses(mesh, await createGameToonPasses(mat.name, unity, loadTexture, unityRows), rootBone);
       } else if (unity.shader === "Character/ToonShader_CharacterHighlight" && mat.map) {
-        mesh.material = eyeHighlightMaterial(mat.map, unity);
+        mesh.material = eyeHighlightMaterial(mat.map, unity, unityRows);
         applyStencil(mesh.material, unity.floats);
         mesh.renderOrder = queue;
       } else if (unity.shader && unity.shader in EYE_PROGRAMS) {
-        const eye = await createGameEyeMaterial(mat.name, unity, loadTexture);
+        const eye = await createGameEyeMaterial(mat.name, unity, loadTexture, unityRows);
         mesh.material = eye.material;
         mesh.renderOrder = eye.queue;
         bindObjectSpace(mesh, rootBone);

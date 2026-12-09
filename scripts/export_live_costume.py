@@ -77,6 +77,7 @@ import UnityPy  # noqa: E402
 from UnityPy.helpers.MeshHelper import MeshHandler  # noqa: E402
 from export_toon_materials import COLORS, FLOATS, UBER  # noqa: E402
 from export_costume import is_data_texture  # noqa: E402
+import export_astc  # noqa: E402
 import pygltflib as G  # noqa: E402
 
 LIVE_COSTUMES = [
@@ -754,6 +755,8 @@ def main():
     ap.add_argument("--no-morphs", action="store_true", help="skip blendshapes")
     ap.add_argument("--check", action="store_true", help="verify counts and bind poses after writing")
     ap.add_argument("--render", metavar="DIR", help="render the rest pose of each costume to DIR/<id>.png")
+    ap.add_argument("--no-astc", action="store_true",
+                    help="don't write <id>_astc.glb (the game's ASTC textures, export_astc.py) beside the GLB")
     args = ap.parse_args()
 
     index = UA.BundleIndex(args.index)
@@ -768,6 +771,7 @@ def main():
               f"{mats.name} ({len(ex.toon)} toon)")
         if missing:
             print(f"  missing dependency bundles: {missing}")
+        export_astc.after_export(cid, index, Path(args.out), env, skip=args.no_astc)
         for n in ex.notes:
             print(f"  note: {n}")
         if args.check:
