@@ -183,6 +183,16 @@ tell us on the CPU whether anything can exceed 1 this frame (no lit fixture, no 
 intensity over 1, no member highlight over 1). If not, render straight to the canvas like
 today's `bloom = false` path. Same image, no HDR target that frame.
 
+**Measured, skipped (2026-12-09).** 竜胆祭, 13 moments across the live, front view, Game: bloom's
+thresholded downsample was empty at 7 (nothing over 1, so bloom added nothing) and nearly empty at 5
+more; only the lit BLAST!! frame was really bright (1.6% of it). Bloom's own cost measured −0.12 to
++0.56 ms, mostly 0.1–0.25 ms (noise level), so G saves ~0.15 ms on about half the frames. Not worth it:
+detecting "nothing bright" on the CPU has to cover every source (DMX, lighting tracks, member
+highlights) or glow silently disappears, and a GPU readback lags a frame; and the no-bloom path isn't
+pixel-identical to the bloom path even where bloom adds nothing (34k–988k px differ, often a fixed
+~238k, probably the half-float 2× MSAA target vs drawing straight to the canvas; not looked into), so
+skipped frames would look slightly different. Phones and weak devices default to Light (bloom off).
+
 ### H. Move CPU work off the main thread
 
 The DMX engine (`dmx.ts`), motion chunk decoding and, if E isn't done, the humanoid solve are pure
@@ -273,7 +283,7 @@ autoload small; Cache API layer medium. Depends on the Quality presets (PR #30).
 | 6 | ~~L. Posing without whole-model matrix updates~~ **done (#72, #73)** | medium (every frame, scales with members) | low | none |
 | 7 | ~~F. Skip unseen members, tiny members' outlines~~ **done in Light/Minimal (#67)** | high in close-ups | low–medium | outlines only |
 | 8 | ~~Redraw the pools' depth when the moving lights move~~ measured: invisible (0 px in 17 samples) for +0.3 ms per frame, left as is (D) | | | |
-| 9 | G. Skip bloom when nothing is bright | low–medium | low | none |
+| 9 | ~~G. Skip bloom when nothing is bright~~ measured: ~0.15 ms on half the frames, not pixel-identical, skipped (G) | | | |
 | 10 | Lighting tracks: write only changed values (J) | low (0.4 ms) | low | none |
 | — | ~~E. Baked bone rotations~~ measured, not worth it; ~~D. Instanced beams/pools~~ measured, ~0.4 ms, set aside | | | |
 | 11 | H, I, rest of J | varies | varies | none |
