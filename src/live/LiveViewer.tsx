@@ -7,6 +7,7 @@ import { ChunkStore, type LiveIndex } from "./motion";
 import { LiveStage, MEMBER_COLORS, type CameraPreset } from "./LiveStage";
 import { PlaybackClock } from "./clock";
 import Minimap from "./Minimap";
+import ShareButton from "./ShareButton";
 import { fmt } from "./format";
 import { MoveArrows, cueMemberFor, leadFor } from "./moves";
 import { MoveCue, MoveTicks, useMoves } from "./MoveCues";
@@ -842,7 +843,10 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
             {currentSong.sub && <span className="ml-1.5 font-jp text-amber-200/70">{currentSong.sub}</span>}
           </span>
         )}
-        <span className="ml-auto hidden shrink-0 text-xs text-slate-500 wide:inline">
+        <div className="ml-auto">
+          <ShareButton liveId={liveId} title={index?.title} getTime={() => clockRef.current?.time ?? time} />
+        </div>
+        <span className="hidden shrink-0 text-xs text-slate-500 wide:inline">
           models {models.loaded}/{models.total}
           {models.missing > 0 && ` (${models.missing} shown as skeletons)`}
         </span>
