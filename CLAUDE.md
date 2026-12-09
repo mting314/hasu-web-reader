@@ -966,11 +966,17 @@ and costumes they use.
   train) and `_timed_pt_funsui_ClockWater.webp` (the digits' particle texture, a 4×4 flipbook of water
   splashes). `src/live/timedAssets.ts` draws each digit's particles as additive point sprites with the
   flipbook, start colour and colour over lifetime, and shows each train while the wall clock is inside a
-  trigger window. The fountain, plaza floor and roof lattice use `RS_LightMap_Unlit(CutOut)`, which
-  `stageLighting.ts` renders with the lightbake material but with their own middle factor: Shader Graph
-  converts `_DefaultLightMap_Color` (HDR, 1.98 here) to sRGB (1.35) and multiplies by the vertex colour;
-  treating it like `RS_LightBake_*` blew the clock face out to white. No other live has `dateTime` yet; ALST
-  recordings send the time as a 16-byte `DateTimeConvert` (ticks + SyncTime), not decoded.
+  trigger window. No other live has `dateTime` yet; ALST recordings send the time as a 16-byte
+  `DateTimeConvert` (ticks + SyncTime), not decoded.
+- **3d_stage_02's own shaders.** The fountain, plaza floor and roof lattice use
+  `RS_LightMap_Unlit(CutOut)`, which `stageLighting.ts` renders with the lightbake material but with
+  their own middle factor: Shader Graph converts `_DefaultLightMap_Color` (HDR, 1.98 here) to sRGB
+  (1.35) and multiplies by the vertex colour; treating it like `RS_LightBake_*` blew the clock face out
+  to white. The station dome's glass is `RS_Glass` (`createGlassMaterial`): lit like URP Lit plus its
+  reflection probe at mip 0 × `_ReflectionStrength`, alpha `_GlassColor.a` (0.35). No light reaches it
+  in the venue, so it's the `DomeReflection Probe`'s reflection at 35%, the probe chosen per renderer by
+  box overlap (`probeFor`). The basic-material fallback drew it opaque (its texture's alpha is 1), which
+  hid the Shinkansen platform from every audience-side camera.
 
 ### Live archive list (`Tecotec.SchoolConnectArchiveList*`, `src/live/LiveBrowser.tsx`)
 

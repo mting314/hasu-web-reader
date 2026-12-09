@@ -18,7 +18,8 @@ import { FaceRig, LipStore, blinkAt, expressionAt, type ExpressionTrack, type Fa
 import { SubBoneStore } from "./subbones";
 import { InspixBloom } from "./bloom";
 import {
-  StageLighting, copyLightbakeMaterial, createLightbakeMaterial, createRoomBgMaterial, isLightbake, isRoomBg, type ReflectionProbe, type RendererTrack,
+  StageLighting, copyGlassMaterial, copyLightbakeMaterial, createGlassMaterial, createLightbakeMaterial, createRoomBgMaterial, isGlass, isLightbake,
+  isRoomBg, probeFor, type ReflectionProbe, type RendererTrack,
   type RenderersJson, type AvatarValues,
 } from "./stageLighting";
 import {
@@ -1065,16 +1066,26 @@ export class LiveStage {
       loadImageSource(i: number, loader: THREE.Loader): Promise<THREE.Texture>;
       textureLoader: THREE.Loader;
     };
-    type ProbeJson = { name: string; intensity: number; faces: number[] };
+    type ProbeJson = { name: string; intensity: number; faces: number[]; position?: number[]; boxSize?: number[] };
     const probes: ReflectionProbe[] = await Promise.all(
       ((gltf.scene.userData.reflectionProbes ?? []) as ProbeJson[]).map(async (p) => {
         const faces = await Promise.all(p.faces.map((i) => parser.loadImageSource(i, parser.textureLoader)));
         const cube = new THREE.CubeTexture(faces.map((t) => t.image));
         cube.colorSpace = THREE.NoColorSpace;
         cube.needsUpdate = true;
-        return { name: p.name, intensity: p.intensity, cube };
+        return { name: p.name, intensity: p.intensity, cube, position: p.position, boxSize: p.boxSize };
       }),
     );
+    const meshes: THREE.Mesh[] = [];
+    gltf.scene.traverse((o) => {
+      if ((o as THREE.Mesh).isMesh) meshes.push(o as THREE.Mesh);
+    });
+    // a renderer's world bounds (its own geometry), to pick its reflection probe the way Unity does
+    gltf.scene.updateMatrixWorld(true);
+    const bounds = (mesh: THREE.Mesh) => {
+      if (!mesh.geometry.boundingBox) mesh.geometry.computeBoundingBox();
+      return mesh.geometry.boundingBox!.clone().applyMatrix4(mesh.matrixWorld);
+    };
     const convert = async (src: THREE.MeshStandardMaterial): Promise<THREE.Material> => {
       src.dispose();
       // Every additive material here is a light the show's cues drive (DMX beams and their floor
@@ -1087,6 +1098,9 @@ export class LiveStage {
       if (isLightbake(src)) return createLightbakeMaterial(src, texture, probes);
       // With×MEETS rooms: their own background shader (an unlit base × lightmap on uv1)
       if (isRoomBg(src)) return createRoomBgMaterial(src.name, src.userData.unity, texture);
+      // RS_Glass (3d_stage_02's dome): its probe's reflection at the glass colour's alpha (the probe is
+      // per renderer, below); without probes it keeps the basic material
+      if (isGlass(src) && probes.length) return createGlassMaterial(src);
       // Unity's built-in Unlit/Texture draws its texture alone, whatever colours the material keeps
       const { r, g, b } = BUILTIN_UNLIT_TEXTURE.test(src.userData.unityShader ?? "") ? { r: 1, g: 1, b: 1 } : src.color;
       const m = new THREE.MeshBasicMaterial({
@@ -1110,10 +1124,6 @@ export class LiveStage {
       return m;
     };
     const converted = new Map<THREE.Material, Promise<THREE.Material>>();
-    const meshes: THREE.Mesh[] = [];
-    gltf.scene.traverse((o) => {
-      if ((o as THREE.Mesh).isMesh) meshes.push(o as THREE.Mesh);
-    });
     await Promise.all(
       meshes.map(async (mesh) => {
         const srcs = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
@@ -1124,6 +1134,7 @@ export class LiveStage {
             // one instance per renderer: the timelines set properties per renderer, like Unity's
             // material instances
             if (m === off) return m;
+            if (m.userData.glass) return copyGlassMaterial(m as THREE.ShaderMaterial, probeFor(probes, bounds(mesh)));
             return m.userData.lightbake || m.userData.roomBg ? copyLightbakeMaterial(m as THREE.ShaderMaterial) : m.clone();
           }),
         );
