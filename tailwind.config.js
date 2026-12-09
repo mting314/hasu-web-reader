@@ -20,9 +20,16 @@ export default {
           "0%": { opacity: "0", transform: "scale(0.85)" },
           "100%": { opacity: "1", transform: "scale(1)" },
         },
+        // its skip buttons when Shift changes their step: a quick bounce
+        "skip-pop": {
+          "0%": { transform: "scale(1)" },
+          "40%": { transform: "scale(1.3)" },
+          "100%": { transform: "scale(1)" },
+        },
       },
       animation: {
         "seek-pop": "seek-pop 0.15s ease-out",
+        "skip-pop": "skip-pop 0.25s ease-out",
       },
       fontFamily: {
         sans: ["Inter", "Noto Sans JP", "system-ui", "sans-serif"],
