@@ -9,8 +9,10 @@
 # Env:
 #   HASU_ASSET_BUCKET         destination bucket (default gs://hasu-web-reader-assets)
 #   HASU_ASSET_CACHE_CONTROL  Cache-Control header (default "public, max-age=3600").
-#                             Only use a long/immutable value once paths are versioned,
-#                             otherwise browsers keep stale re-exports.
+#
+# Afterwards it refreshes src/assetVersions.ts (scripts/update_asset_versions.py): asset URLs carry
+# their directory's version, so commit and deploy that file for browsers to pick up the new files at
+# once (otherwise they can keep the old ones for up to an hour).
 #
 # GLB/JSON are stored gzip-encoded (GLBs shrink to ~60%); browsers decompress transparently.
 # The bucket is public-read for objects (no listing) with CORS for GET/HEAD from any origin.
@@ -53,3 +55,6 @@ for rel in "$@"; do
     fi
   done
 done
+
+uv run "$(dirname "$0")/update_asset_versions.py"
+echo "Commit src/assetVersions.ts and deploy, so browsers fetch the new files instead of cached ones."

@@ -51,6 +51,18 @@ export function formatGoogDate(date) {
 }
 
 /**
+ * The client's `?v=` (a content hash of the file's directory, src/assetVersions.ts), or "" if absent or
+ * malformed. It's part of the signed-URL cache key, so a new version gets a fresh signature: a URL the
+ * browser has never cached, instead of the previous upload's bytes for up to an hour.
+ */
+export function parseVersion(rawUrl) {
+  const qIdx = rawUrl.indexOf("?");
+  if (qIdx === -1) return "";
+  const v = new URLSearchParams(rawUrl.slice(qIdx + 1)).get("v") || "";
+  return /^[A-Za-z0-9_-]{1,32}$/.test(v) ? v : "";
+}
+
+/**
  * Constant-time comparison of a provided dev key against the configured secret.
  */
 export function verifyDevKey(provided, expected) {
@@ -289,8 +301,8 @@ export function createSignerHandler({
   const cache = new Map();
   const inflight = new Map();
 
-  async function getCachedSignedUrl(method, objectKey) {
-    const cacheKey = `${method}:${objectKey}`;
+  async function getCachedSignedUrl(method, objectKey, version = "") {
+    const cacheKey = `${method}:${objectKey}:${version}`;
     const nowMs = Date.now();
     const hit = cache.get(cacheKey);
     if (hit && nowMs < hit.expiresAt) {
@@ -372,7 +384,7 @@ export function createSignerHandler({
     }
 
     try {
-      const signed = await getCachedSignedUrl(req.method, validated.key);
+      const signed = await getCachedSignedUrl(req.method, validated.key, parseVersion(rawUrl));
       res.writeHead(302, {
         ...CORS_HEADERS,
         Location: signed,

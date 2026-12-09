@@ -20,6 +20,7 @@ export default defineConfig(({ command, mode }) => {
 
   return {
     base: basePath,
+    define: { __BUILD_ID__: JSON.stringify(Date.now().toString(36)) },
     // When all /assets/* come from VITE_ASSET_BASE_URL, skip copying the multi-GB local
     // public/assets/ cache into dist/ and copy only public/data/ and the files at public/'s top level
     // (web app manifests, icon).

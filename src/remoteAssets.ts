@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { ASSET_VERSIONS } from "./assetVersions";
 
 /**
  * Optional remote asset hosting (the hasu-web-reader-assets GCS bucket / Cloud Run signer)
@@ -62,9 +63,12 @@ export function hasDevKey(): boolean {
   return !BASE || Boolean(getDevKey());
 }
 
-/** Resolve a file under `public/data/` respecting Vite's `base` subpath. */
+/**
+ * Resolve a file under `public/data/` respecting Vite's `base` subpath. `?b=` is this build's id, so a
+ * deploy's new code never reads the previous deploy's JSON from the browser cache (Pages caches 10 min).
+ */
 export function dataUrl(relPath: string): string {
-  return `${APP_BASE}data/${relPath.replace(/^\/+/, "")}`;
+  return `${APP_BASE}data/${relPath.replace(/^\/+/, "")}?b=${__BUILD_ID__}`;
 }
 
 function extractAssetRelPath(url: string): string | null {
@@ -103,15 +107,41 @@ function matchesPrefix(relPath: string): boolean {
   return matchesPrefixList(relPath, PREFIXES);
 }
 
+/**
+ * Append `v=<version of the file's directory>` (src/assetVersions.ts, scripts/update_asset_versions.py).
+ * The signer keys its signed URLs on it, so after a re-export is uploaded and the versions redeployed,
+ * the browser asks for URLs it has never cached instead of serving old copies for up to an hour.
+ */
+function versioned(path: string): string {
+  const q = path.indexOf("?");
+  const file = q < 0 ? path : path.slice(0, q);
+  // a directory (a prop's textureDir) gets joined with file names: those URLs are versioned below
+  if (file.endsWith("/") || /[?&]v=/.test(path)) return path;
+  let dir = file.slice(0, file.lastIndexOf("/"));
+  try {
+    dir = decodeURIComponent(dir);
+  } catch {
+    // keep it encoded
+  }
+  const v = ASSET_VERSIONS[dir];
+  return v ? `${path}${q < 0 ? "?" : "&"}v=${v}` : path;
+}
+
 export function assetUrl(url: string): string {
+  // a bucket URL built from an unversioned base (textureDir + file, a GLB's external textures)
+  if (BASE && url.startsWith(`${BASE}/`)) {
+    const rel = url.slice(BASE.length + 1);
+    const key = /^_k\/[^/]+\//.exec(rel)?.[0] ?? "";
+    return `${BASE}/${key}${versioned(rel.slice(key.length))}`;
+  }
   const path = extractAssetRelPath(url);
   if (path === null) return url;
   if (BASE && matchesPrefix(path)) {
     if (matchesPrefixList(path, PROTECTED_PREFIXES)) {
       const dk = getDevKey();
-      return dk ? `${BASE}/_k/${encodeURIComponent(dk)}/${path}` : `${BASE}/${path}`;
+      return dk ? `${BASE}/_k/${encodeURIComponent(dk)}/${versioned(path)}` : `${BASE}/${versioned(path)}`;
     }
-    return `${BASE}/${path}`;
+    return `${BASE}/${versioned(path)}`;
   }
   if (APP_BASE !== "/" && url.startsWith("/assets/")) {
     return `${APP_BASE}assets/${path}`;

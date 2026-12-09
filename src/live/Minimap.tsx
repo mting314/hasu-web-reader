@@ -1,6 +1,7 @@
 import { useEffect, useRef, type PointerEvent, type RefObject } from "react";
 import * as THREE from "three";
 import { MEMBER_COLORS, type LiveStage } from "./LiveStage";
+import { assetUrl } from "../remoteAssets";
 
 /**
  * Formation minimap: the stage from above with the audience at the bottom, one dot per member on
@@ -94,7 +95,7 @@ function buildMembers(stage: LiveStage, iconBase: string): MapMember[] {
       ahead: new Float32Array(RING * 2), keys: new Int32Array(RING).fill(-0x80000000), sx: NaN, sy: NaN,
     };
     const img = new Image();
-    img.src = `${iconBase}/icon_charasymbol_${m.cid}.png`;
+    img.src = assetUrl(`${iconBase}/icon_charasymbol_${m.cid}.png`); // versioned: <img> skips the fetch wrapper
     img.decode().then(() => (mm.icon = img), () => undefined); // no icon: keep the lettered dot
     return mm;
   });

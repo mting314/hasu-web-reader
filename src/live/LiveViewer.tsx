@@ -1575,7 +1575,7 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
 
       <audio
         ref={audioRef}
-        src={`${base}/audio.m4a`}
+        src={assetUrl(`${base}/audio.m4a`)} // versioned: <audio> skips the fetch wrapper
         preload="metadata"
         crossOrigin="anonymous" // so recorder.ts can capture it (the store and signer allow any origin)
       />
