@@ -7,6 +7,9 @@
  *   colour = base(uv0) × _BaseColor × _BaseColor_intensity [× _BaseColorSuppress]
  *            × clamp(vertexColour + _VertexColor) [× _DefaultLightMap_Color] × _Default_LightMap(uv1)
  *            + layers
+ * RS_LightMap_Unlit / _UnlitCutOut (3d_stage_02's plaza floor, props, fountain and roof lattice) take the
+ * same material and differ only in the middle factor: vertex colour (Unlit) or Overlay(_VertexColor,
+ * vertex colour) (CutOut), and sRGB(_DefaultLightMap_Color), with no layers or intensity.
  * In RS_LightBake_Add* that is the output. RS_LightBake_Ref (stage floor) and RS_FlowerSeal (the
  * flower seal) feed it to URP's Lit lighting as the albedo instead: diffuse = albedo × 0.96(1 - m)
  * × (ambient + main light + additional lights) + the reflection probe × specular. In the venue the
@@ -83,6 +86,7 @@ uniform vec4 uBaseColor;
 uniform float uBaseIntensity;
 uniform float uSuppress;
 uniform vec3 uVertexColor;
+uniform int uVcMode;
 uniform vec3 uDlmColor;
 uniform vec4 uRepeat;
 uniform vec3 uAColor[4];
@@ -105,7 +109,12 @@ void main() {
   vec4 base = texture2D(uBase, vUv0 * uRepeat.xy + uRepeat.zw);
   if (uAlphaTest > 0.0 && base.a < uAlphaTest) discard;
   vec3 c = base.rgb * uBaseColor.rgb * uBaseIntensity * uSuppress;
-  vec3 vc = clamp(vColor + uVertexColor, 0.0, 1.0) * uDlmColor;
+  vec3 vc;
+  if (uVcMode == 1) vc = vColor; // RS_LightMap_Unlit
+  else if (uVcMode == 2) // RS_LightMap_UnlitCutOut: Shader Graph Overlay(base = _VertexColor, blend = vertex colour)
+    vc = mix(1.0 - 2.0 * (1.0 - uVertexColor) * (1.0 - vColor), 2.0 * uVertexColor * vColor, step(uVertexColor, vec3(0.5)));
+  else vc = clamp(vColor + uVertexColor, 0.0, 1.0);
+  vc *= uDlmColor;
   vec3 dlm = texture2D(uDlm, vUv1).rgb;
   vec4 a = texture2D(uALm, vUv2) * vec4(uAIntensity[0], uAIntensity[1], uAIntensity[2], uAIntensity[3]);
   vec3 layers = a.r * uAColor[0] + a.g * uAColor[1] + a.b * uAColor[2] + a.a * uAColor[3];
@@ -147,6 +156,9 @@ export interface UnityMaterial {
   textures: Record<string, number>;
 }
 
+/** Unity's LinearToSRGB (Shader Graph's Colorspace Conversion), as the programs inline it: pow(c, 1/2.4) form, unclamped above 1. */
+const linearToSrgb = (v: number): number => (v <= 0.0031308 ? v * 12.92321 : 1.055 * Math.pow(Math.abs(v), 1 / 2.4) - 0.055);
+
 const vec3Of = (c: number[] | undefined, d: number): THREE.Vector3 =>
   c ? new THREE.Vector3(c[0], c[1], c[2]) : new THREE.Vector3(d, d, d);
 
@@ -180,7 +192,17 @@ export async function createLightbakeMaterial(
   };
   const baseSlot = ["_Base_color", "_BaseMap", "_MainTex", "_Base"].find((s) => u.textures[s] !== undefined);
   const f = u.floats, c = u.colors;
-  const repeat = shader.includes("RS_LightBake_Ref") && c._Repeat ? c._Repeat : [1, 1, 0, 0];
+  // RS_LightMap_Unlit(CutOut): base(uv0 × (_RepeatX, _RepeatY)) × _BaseColor × _Default_LightMap(uv1) ×
+  // vertex colour (Unlit) or Overlay(_VertexColor, vertex colour) (CutOut) × _DefaultLightMap_Color, which
+  // Shader Graph converts linear -> sRGB first (an HDR colour in a gamma-space project)
+  const lmUnlit = shader.includes("RS_LightMap_Unlit");
+  const cutOut = shader.includes("RS_LightMap_UnlitCutOut");
+  const ry = f._RepeatY ?? 1;
+  const repeat = shader.includes("RS_LightBake_Ref") && c._Repeat ? c._Repeat
+    : lmUnlit ? [f._RepeatX ?? 1, ry, 0, 1 - ry] // in Unity's v-up UVs; the export flips v
+    : [1, 1, 0, 0];
+  const dlmColor = vec3Of(c._DefaultLightMap_Color, 1);
+  if (lmUnlit) dlmColor.set(linearToSrgb(dlmColor.x), linearToSrgb(dlmColor.y), linearToSrgb(dlmColor.z));
   // URP Lit variants: metallic/smoothness from _MetallicMap (uv2, × _Metallic/_Glossiness) on the
   // floor, from _Mask (uv1, × _Metallic/_Smoothness) on the seal; the seal reflects its own probe
   const seal = shader.includes("RS_FlowerSeal");
@@ -205,7 +227,8 @@ export async function createLightbakeMaterial(
       uBaseIntensity: { value: f._BaseColor_intensity ?? 1 },
       uSuppress: { value: shader.includes("Both_Flower") ? (f._BaseColorSuppress ?? 1) : 1 },
       uVertexColor: { value: vec3Of(c._VertexColor, 1) },
-      uDlmColor: { value: vec3Of(c._DefaultLightMap_Color, 1) },
+      uVcMode: { value: cutOut ? 2 : lmUnlit ? 1 : 0 },
+      uDlmColor: { value: dlmColor },
       uRepeat: { value: new THREE.Vector4(...(repeat as [number, number, number, number])) },
       uAColor: { value: CHANNELS.map((ch) => vec3Of(c[`_A_Lightmap_${ch}`], 0)) },
       uAIntensity: { value: CHANNELS.map((ch) => f[`_A_Lightmap_${ch}_Intensity`] ?? 1) },
@@ -341,7 +364,9 @@ function bindProperty(m: THREE.Material, prop: string): Slot | null {
     if (prop === "_VertexColor" || prop === "_DefaultLightMap_Color") {
       const u = prop === "_VertexColor" ? un.uVertexColor : un.uDlmColor;
       const d = (u.value as THREE.Vector3).clone();
-      return { reset: () => u.value.copy(d), color: (v) => u.value.set(v[0], v[1], v[2]), float: () => {}, texture: () => {} };
+      // RS_LightMap_Unlit* convert _DefaultLightMap_Color to sRGB in the shader (createLightbakeMaterial)
+      const conv = prop === "_DefaultLightMap_Color" && un.uVcMode.value !== 0 ? linearToSrgb : (x: number) => x;
+      return { reset: () => u.value.copy(d), color: (v) => u.value.set(conv(v[0]), conv(v[1]), conv(v[2])), float: () => {}, texture: () => {} };
     }
     if (ch) {
       const i = CHANNELS.indexOf(ch[1] as (typeof CHANNELS)[number]);

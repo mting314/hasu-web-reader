@@ -105,6 +105,10 @@ live/
   face/<costumeId>_face.json     face rig data (export_live_face.py)
   cloth/<costumeId>_cloth.json   MagicaCloth parameters
   stage/3d_stage_NN.glb (+ _report.json)   venue models and With×MEETS rooms (export_live_stage.py)
+  stage/3d_stage_02_timed.json, _timed.glb, _timed_<texture>.webp
+                                            stage 02's fountain clocks (and their particle texture) and
+                                            Shinkansen, run on the index.json dateTime
+                                            (export_live_timed.py, live_datetime.py)
   prop/<3d_prop_NNN>/<3d_prop_NNN>.glb      With×MEETS room props (export_costume.py)
   tv/<name>.webp                            whiteboard / TV pictures recovered from the videos
   cover/<name>.webp                         the streams' full-screen stills, recovered from the videos

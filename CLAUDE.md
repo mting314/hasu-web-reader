@@ -946,6 +946,25 @@ and costumes they use.
     tracks select (the viewer always draws the `BeamCylinder`), lasers, `BeamRootBoostTrack`,
     `MimicLensFlareByBeamCylinder` lens flares, Densyoku/blinder renderers not attached to fixtures,
     and the audience penlights (`AudiencePenlightTrack`).
+- **Time-driven objects (`Inspix.TimedAsset`).** Only `3d_stage_02` (金沢駅東広場, 104期 TWINKLE STAR
+  FESTIVAL!!, `fes-20240731`) has any, out of every stage and With×MEETS room: two fountain
+  `DigitalClock`s (hour % 12 and minutes, each digit a ParticleSystem emitting from its digit mesh) and
+  two `PlayableDirectorTimedTrigger` Shinkansen timelines (`_toucyaku`, an arrival, at 19:54:30,
+  20:00:30, 22:22:30 and 22:31:30; `_syuppatu`, a departure, at 20:47:30). They run on the time the stream sends
+  (`DateTimeReceiver` → `DateTimeProvider`; `AtelierDateTimeProvider` is editor tooling with
+  `useDummyTime` off). In MRS recordings that's a 1 Hz `ReceiveTime` RPC (byte[4]: day, hour, minute,
+  second, JST), the broadcast's own clock. `scripts/live_datetime.py` fits it to the video as index.json
+  `dateTime` (`epochMsAtVideo0`, `utcOffsetMinutes`). `scripts/export_live_timed.py` writes
+  `live/stage/3d_stage_02_timed.json` (digit sample points, slot matrices, particle values, train curves
+  and trigger times; the clip asset's own position offset is folded into the curves), `_timed.glb` (the
+  train) and `_timed_pt_funsui_ClockWater.webp` (the digits' particle texture, a 4×4 flipbook of water
+  splashes). `src/live/timedAssets.ts` draws each digit's particles as additive point sprites with the
+  flipbook, start colour and colour over lifetime, and shows each train while the wall clock is inside a
+  trigger window. The fountain, plaza floor and roof lattice use `RS_LightMap_Unlit(CutOut)`, which
+  `stageLighting.ts` renders with the lightbake material but with their own middle factor: Shader Graph
+  converts `_DefaultLightMap_Color` (HDR, 1.98 here) to sRGB (1.35) and multiplies by the vertex colour;
+  treating it like `RS_LightBake_*` blew the clock face out to white. No other live has `dateTime` yet; ALST
+  recordings send the time as a 16-byte `DateTimeConvert` (ticks + SyncTime), not decoded.
 
 ### Live archive list (`Tecotec.SchoolConnectArchiveList*`, `src/live/LiveBrowser.tsx`)
 
