@@ -311,7 +311,8 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
   const [autoNote, setAutoNote] = useState<{ from: Quality; to: Quality } | null>(null);
 
   // On-device crash detection (diagnostics.ts): if the last visit died on screen (an iPhone out of
-  // memory), say so and drop to Light. `?debug=1` (or the notice's Details) shows the live counters.
+  // memory), say so and drop to Light. The diagnostics panel (?debug=1, the sidebar's Performance &
+  // diagnostics button, G, or the notices' Details / Why?) shows the live counters.
   const crashGuardRef = useRef<CrashGuard | null>(null);
   const [crashNote, setCrashNote] = useState<{ report: CrashReport; lightened: boolean } | null>(null);
   const [showDiag, setShowDiag] = useState(() => params.get("debug") === "1");
@@ -334,6 +335,19 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
     return { device, frames, hints: device ? perfHints(device, frames, { width: w, height: h, pixelRatio }, d, fpsCapRef.current) : [] };
   };
   const fpsCapRef = useRef(0);
+  /** The last Auto quality step and the frames behind it, kept for the panel ("Why?" after the window moved on). */
+  const autoStepRef = useRef<AutoStep | null>(null);
+  /** Opening the panel: fill it now rather than at the next 500 ms sample, which could be minutes old. */
+  const openDiag = (open: boolean) => {
+    const stage = stageRef.current;
+    if (open && stage) {
+      const d = stage.diagnostics();
+      setDiag(d);
+      setPerf(perfSnapshot(d));
+      setHistory(historyRef.current.slice());
+    }
+    setShowDiag(open);
+  };
   /** Everything about this visit's performance, for "Copy report" and window.__liveReport(). */
   const reportRef = useRef(() => ({}) as object);
   const qualityRef = useRef(quality);
@@ -344,6 +358,7 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
       url: location.href,
       quality: quality ?? "custom",
       autoQuality: autoQualityRef.current,
+      lastAutoStep: autoStepRef.current,
       settings,
       ...(d ? perfSnapshot(d) : { device: deviceRef.current, frames: framesRef.current.summary(), hints: [] }),
       stats: d,
@@ -369,6 +384,7 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
     const f = framesRef.current.summary();
     const why = f ? `${f.fps} fps; frame ${f.intervalP50} ms, viewer work ${f.workP50} ms` : "slow frames";
     console.info(`[live] auto quality: ${quality} → ${to} (${why})`);
+    autoStepRef.current = { at: Date.now(), from: quality, to, why };
     crashGuardRef.current?.note(`auto quality ${quality} → ${to} (${why})`);
     update(QUALITY[to].detail);
     // a second step while the notice is up: Undo still goes back to where Auto started
@@ -1132,7 +1148,7 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
       else if (k === "t" && index?.stage && !audioOnly) update({ stage: !settings.stage });
       else if (k === "i" && index?.covers?.length && !audioOnly) update({ covers: !settings.covers });
       else if (k === "r" && recSupported) toggleRecording();
-      else if (k === "g") setShowDiag((v) => !v);
+      else if (k === "g" && !e.repeat) openDiag(!showDiagRef.current);
       else if (k === "z") {
         if (!e.repeat) startSlow();
       }
@@ -1366,6 +1382,7 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
               key={crashNote?.report.at ?? 0}
               diag={diag}
               perf={perf}
+              autoStep={autoStepRef.current}
               history={history}
               report={() => reportRef.current()}
               onClose={() => setShowDiag(false)}
@@ -1394,7 +1411,7 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
                 <div className="flex items-center gap-2 rounded-lg bg-slate-900/95 py-1 pl-3 pr-1 text-slate-200 shadow-lg ring-1 ring-slate-700">
                   <span>Switched to {QUALITY[autoNote.to].label} quality for smoother playback</span>
                   <button
-                    onClick={() => setShowDiag(true)}
+                    onClick={() => openDiag(true)}
                     className="rounded px-2 py-1 font-medium text-slate-300 hover:bg-slate-800 touch:py-2"
                     title="What made playback slow (the diagnostics panel)"
                   >
@@ -1911,7 +1928,12 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
               iconSize={12}
             />
             <button
-              onClick={() => setShowDiag((v) => !v)}
+              onClick={(e) => {
+                e.currentTarget.blur(); // Space next is play/pause, not this button
+                openDiag(!showDiag);
+                // phones: the sidebar sits below the stage, where the panel opens; bring the stage into view
+                if (!showDiag) containerRef.current?.scrollIntoView({ behavior: "smooth", block: "nearest" });
+              }}
               aria-pressed={showDiag}
               title="Frame rate, GPU, memory and why playback is slow, with a report you can copy (G)"
               className={`flex items-center gap-1.5 rounded px-2 py-1 touch:py-2 ${showDiag ? "bg-amber-500/20 text-amber-200" : "bg-slate-800 text-slate-300 hover:bg-slate-700 hover:text-white"}`}
@@ -1960,12 +1982,15 @@ function SkipButton({ seconds, onClick }: { seconds: number; onClick: (e: React.
 }
 
 /**
- * `?debug=1`: the viewer's memory and load counters (refreshed twice a second) and the crash reports
- * kept on this device (diagnostics.ts). Safari has no memory API, so these are the app's own counts.
+ * The diagnostics panel (?debug=1, the sidebar's Performance & diagnostics button, G, the notices' Details /
+ * Why?): why playback is slow (perfInfo.ts), the memory and load counters (refreshed twice a second) and
+ * the crash reports kept on this device (diagnostics.ts). Safari has no memory API, so these are the
+ * app's own counts. While open it re-renders the viewer every 500 ms, a small part of what it measures.
  */
-function DiagnosticsPanel({ diag, perf, history, report, onClose }: {
+function DiagnosticsPanel({ diag, perf, autoStep, history, report, onClose }: {
   diag: StageDiagnostics | null;
   perf: PerfSnapshot | null;
+  autoStep: AutoStep | null;
   history: DiagSample[];
   report: () => object;
   onClose: () => void;
@@ -2015,6 +2040,11 @@ function DiagnosticsPanel({ diag, perf, history, report, onClose }: {
           ))}
         </div>
       ) : null}
+      {autoStep && (
+        <div className="mb-1.5 text-slate-300">
+          auto quality: {autoStep.from} → {autoStep.to} {Math.max(0, Math.round((Date.now() - autoStep.at) / 1000))} s ago ({autoStep.why})
+        </div>
+      )}
       {perf?.device && (
         <div className="mb-1 break-words text-slate-300">
           device: {deviceLine(perf.device)}
@@ -2106,6 +2136,15 @@ function DiagnosticsPanel({ diag, perf, history, report, onClose }: {
       )}
     </div>
   );
+}
+
+interface AutoStep {
+  /** Date.now() */
+  at: number;
+  from: string;
+  to: string;
+  /** The frame numbers that made it step ("18 fps; frame 55 ms, viewer work 3 ms"). */
+  why: string;
 }
 
 interface DiagSample {
