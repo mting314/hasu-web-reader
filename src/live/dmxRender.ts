@@ -22,6 +22,7 @@
  *   layer-25 renderers over them. The pools are drawn at full resolution (no blocky upsampling),
  *   depth-tested GreaterEqual against the receivers (an exact cull of the volume's empty footprint),
  *   and the receivers' depth is redrawn only when a view's camera or size changes (they never move).
+ *   Most receivers end up in venue batches (venueBatch.ts), so the depth pass is a few multi-draws.
  * - Densyoku string lights (Shader Graphs/RS_DensyokuLight_2508, ...SphereLight_2603): the setter's
  *   _BaseColor on their mesh.
  * Renderers are enabled while dim > minimumDim (strobe applied first, CalculateStrobeFade 0x4FC4B6C).
@@ -437,6 +438,20 @@ export class DmxRenderer {
       mat.depthTest = true;
       mat.depthFunc = THREE.GreaterEqualDepth;
     }
+  }
+
+  /**
+   * A venue batch (venueBatch.ts) now draws these receivers. It carries their layers, so the plain
+   * ones need nothing; alpha-tested ones swap the batch's material in the depth pass instead.
+   */
+  replaceReceivers(batch: THREE.Mesh, meshes: THREE.Mesh[]) {
+    const gone = new Set(meshes);
+    const before = this.alphaReceivers.length;
+    this.alphaReceivers = this.alphaReceivers.filter((m) => !gone.has(m));
+    if (this.alphaReceivers.length < before) this.alphaReceivers.push(batch);
+    for (const m of meshes) this.receivers.delete(m);
+    this.receivers.add(batch);
+    this.depthKeys.length = 0; // redraw the depth with the batch
   }
 
   /** Meshes it draws, for the camera layer setup. */

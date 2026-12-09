@@ -29,6 +29,7 @@ import {
 import { toonGlobals } from "../engine/gameToonMaterial";
 import { DmxEngine, type DmxJson, type DmxTimelineJson } from "./dmx";
 import { DMX_LAYER, DmxRenderer } from "./dmxRender";
+import { batchVenue } from "./venueBatch";
 import { humanBoneName, itemAssetId, itemsAt, prepareItem, type ItemTable, type ItemsJson } from "./items";
 import { BUILTIN_UNLIT_TEXTURE, TvScreens, imagesAt, placeProp, prepareProp, propAssetId, type PropEntry, type PropsJson } from "./props";
 import { FootShadow, footShadowOn } from "./footShadow";
@@ -98,6 +99,8 @@ export interface StageDiagnostics {
   drawCalls: number;
   canvas: string;
   venue: boolean;
+  /** Venue renderers drawn by batches (venueBatch.ts), and how many batches. */
+  venueBatched: { batched: number; batches: number };
 }
 
 interface Rig {
@@ -360,6 +363,11 @@ export class LiveStage {
   /** The venue model (index.stage), downloaded on first show. */
   private venue: THREE.Object3D | null = null;
   private venueRequested = false;
+  /** The venue GLB's meshes, and the shared material each per-renderer copy was made from (venueBatch.ts). */
+  private venueMeshes: THREE.Mesh[] = [];
+  private venueSources = new WeakMap<THREE.Material, THREE.Material>();
+  /** Venue renderers drawn by batches, and how many batches. */
+  private venueBatched = { batched: 0, batches: 0 };
   /** The venue's renderer materials by scene path, and the timelines' material lighting on them. */
   private venuePaths = new Map<string, THREE.Material[]>();
   private lighting: StageLighting | null = null;
@@ -1023,8 +1031,8 @@ export class LiveStage {
             // camera, following a member, or the user orbiting)
             if (!this.onAir && this.follow === null && !this.cameraTouched) this.setCamera(this.lastPreset);
           }
-          void this.loadStageLighting();
-          void this.loadDmx(gltf.scene);
+          // batch once the lighting tracks (which materials stay apart) and DMX setup (layers) are in
+          void Promise.allSettled([this.loadStageLighting(), this.loadDmx(gltf.scene)]).then(() => this.batchVenue(gltf.scene));
           void this.loadProps(gltf.scene);
           void this.loadTimed(id);
         })
@@ -1135,12 +1143,15 @@ export class LiveStage {
             // material instances
             if (m === off) return m;
             if (m.userData.glass) return copyGlassMaterial(m as THREE.ShaderMaterial, probeFor(probes, bounds(mesh)));
-            return m.userData.lightbake || m.userData.roomBg ? copyLightbakeMaterial(m as THREE.ShaderMaterial) : m.clone();
+            const copy = m.userData.lightbake || m.userData.roomBg ? copyLightbakeMaterial(m as THREE.ShaderMaterial) : m.clone();
+            this.venueSources.set(copy, m);
+            return copy;
           }),
         );
         mesh.material = Array.isArray(mesh.material) ? mats : mats[0];
       }),
     );
+    if (!timed) this.venueMeshes = meshes;
     // Renderers the game starts disabled (DMX beams, effects) stay hidden.
     gltf.scene.traverse((o) => {
       if (o.userData.rendererEnabled === false) o.visible = false;
@@ -1249,6 +1260,18 @@ export class LiveStage {
     this.dmxRender = new DmxRenderer(this.dmx, venue, this.liveBase, () => this.invalidate());
     this.invalidate();
     for (const cam of [this.camera, this.backCamera, this.mirrorCamera]) cam.layers.enable(DMX_LAYER);
+  }
+
+  /** Draw the venue's like renderers as batches (venueBatch.ts). */
+  private batchVenue(venue: THREE.Object3D) {
+    if (this.disposed) return;
+    this.venueBatched = batchVenue(venue, this.venueMeshes, {
+      sourceOf: (m) => this.venueSources.get(m),
+      driven: this.lighting?.drivenMaterials() ?? new Set(),
+      skipLayer: DMX_LAYER,
+      onBatch: (batch, meshes) => this.dmxRender?.replaceReceivers(batch, meshes),
+    });
+    this.invalidate();
   }
 
   /** The DMX engine and renderer, for debugging in devtools (window.__liveStage.lights). */
@@ -1443,6 +1466,7 @@ export class LiveStage {
       drawCalls: this.renderer.info.render.calls,
       canvas: `${canvas.width}×${canvas.height}`,
       venue: this.showStage,
+      venueBatched: this.venueBatched,
     };
   }
 
