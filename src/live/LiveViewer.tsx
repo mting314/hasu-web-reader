@@ -565,6 +565,21 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
    * Skip by delta seconds with a YouTube-style "‹ −5" flash on that side of the stage; skips the same
    * way while it's still showing add up (−5, −10, …).
    */
+  /** The arrow keys' and skip buttons' step: 5 s, or 1 s while Shift is held. */
+  const [shiftHeld, setShiftHeld] = useState(false);
+  const skipStep = shiftHeld ? 1 : 5;
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => e.key === "Shift" && setShiftHeld(e.type === "keydown");
+    const release = () => setShiftHeld(false); // Shift let go in another window
+    window.addEventListener("keydown", onKey);
+    window.addEventListener("keyup", onKey);
+    window.addEventListener("blur", release);
+    return () => {
+      window.removeEventListener("keydown", onKey);
+      window.removeEventListener("keyup", onKey);
+      window.removeEventListener("blur", release);
+    };
+  }, []);
   const [seekFlash, setSeekFlash] = useState<{ amount: number; n: number; fading: boolean } | null>(null);
   /** repeat: a held key's auto-repeat, which adds to the total without popping the flash in again */
   const seekBy = (delta: number, repeat = false) => {
@@ -1121,10 +1136,8 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
             <div className="absolute top-1/2 h-3.5 w-3.5 -translate-x-1/2 -translate-y-1/2 rounded-full bg-white shadow touch:h-5 touch:w-5" style={{ left: pct(time) }} />
           </div>
           <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-sm wide:gap-x-3 wide:gap-y-2">
-            {/* touch screens have no arrow keys: ±5 s like a video app */}
-            <button onClick={() => seekBy(-5)} className="hidden p-2.5 text-slate-300 touch:block" aria-label="Back 5 seconds">
-              <RotateCcw size={18} />
-            </button>
+            {/* ±5 s like a video app (the arrow keys); holding Shift makes them 1 s, and the number says so */}
+            <SkipButton seconds={-skipStep} onClick={(e) => seekBy(-(e.shiftKey ? 1 : skipStep))} />
             <button onClick={() => step(-1)} className="text-slate-300 hover:text-white touch:p-2.5" aria-label="Previous frame">
               <StepBack size={18} />
             </button>
@@ -1134,9 +1147,7 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
             <button onClick={() => step(1)} className="text-slate-300 hover:text-white touch:p-2.5" aria-label="Next frame">
               <StepForward size={18} />
             </button>
-            <button onClick={() => seekBy(5)} className="hidden p-2.5 text-slate-300 touch:block" aria-label="Forward 5 seconds">
-              <RotateCw size={18} />
-            </button>
+            <SkipButton seconds={skipStep} onClick={(e) => seekBy(e.shiftKey ? 1 : skipStep)} />
             <span className="font-mono text-xs text-slate-400">
               {fmt(time)}
               <span className="hidden wide:inline"> / {fmt(duration)}</span>
@@ -1506,6 +1517,30 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
         crossOrigin="anonymous" // so recorder.ts can capture it (the store and signer allow any origin)
       />
     </div>
+  );
+}
+
+/** A ±seconds skip button: the circular arrow with the step inside it, popping when the step changes. */
+function SkipButton({ seconds, onClick }: { seconds: number; onClick: (e: React.MouseEvent) => void }) {
+  const back = seconds < 0;
+  const n = Math.abs(seconds);
+  const Icon = back ? RotateCcw : RotateCw;
+  // pop only once the step has changed, not when the page first draws the buttons
+  const first = useRef(n);
+  const changed = useRef(false);
+  changed.current ||= n !== first.current;
+  return (
+    <button
+      onClick={onClick}
+      className="text-slate-300 hover:text-white touch:p-2.5"
+      aria-label={`${back ? "Back" : "Forward"} ${n} second${n === 1 ? "" : "s"}`}
+      title={`${back ? "Back" : "Forward"} ${n} s (${back ? "←" : "→"}); hold Shift for 1 s`}
+    >
+      <span key={n} className={`relative flex items-center justify-center ${changed.current ? "animate-skip-pop" : ""}`}>
+        <Icon size={24} strokeWidth={1.75} />
+        <span className="absolute pt-px text-[9px] font-bold leading-none">{n}</span>
+      </span>
+    </button>
   );
 }
 
