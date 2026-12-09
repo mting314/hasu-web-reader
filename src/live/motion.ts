@@ -100,7 +100,7 @@ export function parseChunk(buf: ArrayBuffer): Chunk {
  * stream has a few seconds without frames, then frames with an identity body rotation and a default
  * pose, at (0, 1, 0) and at (root x, 1, 0), usually two per restart (撫子祭: 17 frames over 8
  * restarts, 竜胆祭 21). ALST stores the rotation exactly; MRS packing leaves it up to 3e-6 off (103期
- * 10-12月度: 38 frames, members zipping 100 m to the origin and back), hence RESET_TOLERANCE. No real
+ * 10-12月度: 38 frames, members zipping about 110 m to the origin and back), hence RESET_TOLERANCE. No real
  * body rotation is that close to identity, so they go; with MAX_BLEND_GAP the member then holds her
  * last real frame until tracking resumes. (Exporters: alst_export.py is_reset_frame; helper bones:
  * subbones.ts.)
@@ -133,6 +133,8 @@ export interface Sample {
   pos: Vec3;
   rot: Quat;
   muscles: Float32Array;
+  /** Blending between two frames; false while holding across a gap or a teleport (subbones.ts follows). */
+  blend: boolean;
 }
 
 /**
@@ -154,8 +156,11 @@ export const MAX_BLEND_GAP = 0.5;
  */
 export const MAX_BLEND_SPEED = 8;
 
-/** The frames around t and the blend between them, or null if t is outside the track (±0.2 s). */
-function bracket(tr: MemberTrack, t: number): [number, number, number] | null {
+/**
+ * The frames around t, the blend between them and whether it blends (false: holding across a gap or a
+ * teleport), or null if t is outside the track (±0.2 s).
+ */
+function bracket(tr: MemberTrack, t: number): [number, number, number, boolean] | null {
   const { times, pos } = tr;
   const n = times.length;
   if (n === 0 || t < times[0] - 0.2 || t > times[n - 1] + 0.2) return null;
@@ -168,14 +173,14 @@ function bracket(tr: MemberTrack, t: number): [number, number, number] | null {
   }
   const t0 = times[lo];
   const t1 = times[hi];
-  if (hi === lo || t1 <= t0) return [lo, hi, 0];
+  if (hi === lo || t1 <= t0) return [lo, hi, 0, false];
   const dx = pos[hi * 3] - pos[lo * 3];
   const dy = pos[hi * 3 + 1] - pos[lo * 3 + 1];
   const dz = pos[hi * 3 + 2] - pos[lo * 3 + 2];
   const reach = MAX_BLEND_SPEED * (t1 - t0);
   // a gap or a teleport: hold the earlier frame, snap to the later one when it arrives
-  if (t1 - t0 > MAX_BLEND_GAP || dx * dx + dy * dy + dz * dz > reach * reach) return [lo, hi, t < t1 ? 0 : 1];
-  return [lo, hi, Math.min(1, Math.max(0, (t - t0) / (t1 - t0)))];
+  if (t1 - t0 > MAX_BLEND_GAP || dx * dx + dy * dy + dz * dz > reach * reach) return [lo, hi, t < t1 ? 0 : 1, false];
+  return [lo, hi, Math.min(1, Math.max(0, (t - t0) / (t1 - t0))), true];
 }
 
 /** Root position only (no rotation or muscles), into out. */
@@ -190,7 +195,7 @@ export function samplePosition(tr: MemberTrack, t: number, out: Vec3): boolean {
 export function sampleTrack(tr: MemberTrack, t: number, out?: Float32Array): Sample | null {
   const br = bracket(tr, t);
   if (!br) return null;
-  const [lo, hi, k] = br;
+  const [lo, hi, k, blend] = br;
   const p = (i: number, c: number) => tr.pos[i * 3 + c];
   const pos: Vec3 = [0, 1, 2].map((c) => p(lo, c) + (p(hi, c) - p(lo, c)) * k) as Vec3;
   const q = (i: number): Quat => [tr.rot[i * 4], tr.rot[i * 4 + 1], tr.rot[i * 4 + 2], tr.rot[i * 4 + 3]];
@@ -201,7 +206,7 @@ export function sampleTrack(tr: MemberTrack, t: number, out?: Float32Array): Sam
   for (let i = 0; i < MUSCLE_COUNT; i++) {
     muscles[i] = (tr.muscles[a + i] + (tr.muscles[b + i] - tr.muscles[a + i]) * k) / 1000;
   }
-  return { pos, rot, muscles };
+  return { pos, rot, muscles, blend };
 }
 
 /** Loads chunks on demand and keeps a small cache around the playhead (ChunkCache). */

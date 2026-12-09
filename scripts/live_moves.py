@@ -62,7 +62,8 @@ from alst_export import is_reset_frame  # noqa: E402
 
 FPS = 15.0
 GAP_S = 0.5            # a hole in the data longer than this cuts the track
-TELEPORT_SPEED = 8.0   # m/s between two frames: a jump in the data (motion.ts MAX_BLEND_SPEED), cuts too
+TELEPORT_SPEED = 8.0   # packet units (m / humanScale) per s between two frames: a jump in the data
+                       # (motion.ts MAX_BLEND_SPEED, measured the same way), cuts too
 YAW_SIGMA = 0.07       # s, heading smoothing (about one frame)
 POS_SIGMA = 0.2        # s, position smoothing (hip sway of a step is ~2 Hz)
 REVERSAL_DEG = 35.0    # a one-way run ends once the heading goes back this far
@@ -325,17 +326,17 @@ def main() -> None:
         cid = m["characterId"]
         if cid not in tracks:
             continue
-        t_all, p_all, q_all = tracks[cid]
-        p_all, q_all = to_stage(t_all, p_all, q_all, m["costumes"], scales)
+        t_all, raw_all, q_all = tracks[cid]
+        p_all, q_all = to_stage(t_all, raw_all, q_all, m["costumes"], scales)
         events: list[dict] = []
         for s0, s1 in on_stage_spans(m.get("visibility") or [], duration):
             sel = (t_all >= s0) & (t_all <= s1)
             if sel.sum() < FPS:
                 continue
-            t, p, q = t_all[sel], p_all[sel], q_all[sel]
+            t, p, q, raw = t_all[sel], p_all[sel], q_all[sel], raw_all[sel]
             # contiguous pieces, resampled to a uniform grid (slerp is overkill at 15 fps: lerp + renormalise)
             dt = np.diff(t)
-            step = np.linalg.norm(np.diff(p, axis=0), axis=1)
+            step = np.linalg.norm(np.diff(raw, axis=0), axis=1)  # packet units, as the viewer measures
             cuts = np.where((dt > GAP_S) | (step > TELEPORT_SPEED * dt))[0]
             for k0, k1 in zip(np.r_[0, cuts + 1], np.r_[cuts, len(t) - 1]):
                 if t[k1] - t[k0] < 2.0:

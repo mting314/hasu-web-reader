@@ -68,8 +68,11 @@ export class SubBoneStore {
   }
 
 
-  /** Interpolated helper-bone transforms (reused buffer), or null if not loaded. */
-  sample(cid: number, t: number): SubSample | null {
+  /**
+   * Interpolated helper-bone transforms (reused buffer), or null if not loaded. blend: the body's
+   * sample is blending (motion.ts Sample.blend); when it holds across a teleport, so do these.
+   */
+  sample(cid: number, t: number, blend = true): SubSample | null {
     const i = Math.floor(t / this.chunkSeconds);
     const tr = this.chunks.get(i)?.get(cid);
     if (!tr || tr.times.length === 0) return null;
@@ -82,7 +85,9 @@ export class SubBoneStore {
       else hi = mid;
     }
     const span = tr.times[hi] - tr.times[lo];
-    const k = span > 0 && span <= MAX_BLEND_GAP ? Math.min(1, Math.max(0, (t - tr.times[lo]) / span)) : 0;
+    // a gap or the body holding: hold the earlier frame, snap to the later one when it arrives
+    const k = blend && span > 0 && span <= MAX_BLEND_GAP ? Math.min(1, Math.max(0, (t - tr.times[lo]) / span))
+      : t < tr.times[hi] ? 0 : 1;
     const { pos, rot } = this.out;
     for (let c = 0; c < SUB_MOVE * 3; c++) {
       const a = tr.pos[lo * SUB_MOVE * 3 + c];

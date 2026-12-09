@@ -637,8 +637,9 @@ Unity's own humanoid look-at, ported in `src/engine/storyLookAt.ts`:
   `dropResetSubFrames`), as do `alst_export.py` (`drop_reset_frames`, used by both exporters before
   writing and counting) and `live_moves.py`.
 - **Gaps and teleports aren't blended.** The viewer holds the earlier frame and snaps to the next across a
-  gap over 0.5 s (`MAX_BLEND_GAP`) or a root step faster than 8 m/s (`MAX_BLEND_SPEED`; `live_moves.py`
-  cuts there too, `TELEPORT_SPEED`). Teleports: while tracking is paused the stream repeats the last
+  gap over 0.5 s (`MAX_BLEND_GAP`) or a root step faster than 8 per second in packet units (body
+  position ÷ humanScale, about metres; `MAX_BLEND_SPEED`), and the helper bones follow (`Sample.blend`);
+  `live_moves.py` cuts there too, measured the same way (`TELEPORT_SPEED`). Teleports: while tracking is paused the stream repeats the last
   packet bit for bit (竜胆祭: Kosuzu from 1413 s to 2036.4 s, then 6.1 m away on the next frame; 315 such
   freezes over 0.5 s in the 20 Fes×LIVEs), members land on a parked pose (fes-20241028-2 at 2073 s), and
   tracking glitches for a few seconds (撫子祭 5298–5309 s, 竜胆祭's last 7 s). Real dancing peaks around
