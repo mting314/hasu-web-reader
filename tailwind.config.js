@@ -14,16 +14,15 @@ export default {
         touch: { raw: "(pointer: coarse)" },
       },
       keyframes: {
-        // the choreo viewer's "‹ −5" skip flash: pop in, hold, fade
-        "seek-flash": {
+        // the choreo viewer's "‹ −5" skip flash popping in (it fades out with a transition, so no
+        // fill mode: the animation mustn't hold the opacity)
+        "seek-pop": {
           "0%": { opacity: "0", transform: "scale(0.85)" },
-          "15%": { opacity: "1", transform: "scale(1)" },
-          "60%": { opacity: "1" },
-          "100%": { opacity: "0" },
+          "100%": { opacity: "1", transform: "scale(1)" },
         },
       },
       animation: {
-        "seek-flash": "seek-flash 0.8s ease-out forwards",
+        "seek-pop": "seek-pop 0.15s ease-out",
       },
       fontFamily: {
         sans: ["Inter", "Noto Sans JP", "system-ui", "sans-serif"],
