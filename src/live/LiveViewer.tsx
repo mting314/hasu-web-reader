@@ -33,6 +33,8 @@ const RATES = [0.1, 0.25, 0.5, 0.75, 1, 1.25, 1.5, 2];
 const CAMERAS: CameraPreset[] = ["front", "back", "left", "right", "top"];
 const FRAME = 1 / 30;
 const LOOP_GAPS = [0, 1, 2, 3, 5];
+/** The skip buttons' and arrow keys' step in seconds: 5, or 1 with Shift. */
+const skipFor = (shift: boolean) => (shift ? 1 : 5);
 
 /** Time within a song (or the live), e.g. "1:02" for a segment or clip name. */
 const songTime = (t: number, song: { start: number } | undefined) => fmt(t - (song?.start ?? 0)).replace(/\.\d$/, "");
@@ -507,7 +509,6 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
     return () => cancelAnimationFrame(raf);
   }, [loopOn, loopA, loopB, offsetMs, loopGap, fpsCap]);
 
-
   useEffect(() => {
     const a = audioRef.current;
     if (!a) return;
@@ -558,25 +559,34 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
     [duration],
   );
 
+  /** Shift held: the skip buttons and arrow keys step 1 s instead of 5, and hold-to-slow goes slower. */
+  const [shiftHeld, setShiftHeld] = useState(false);
+  const skipStep = skipFor(shiftHeld);
+  useEffect(() => {
+    // every key and click carries the real Shift state, which fixes a release the page missed (an OS
+    // shortcut swallowing the keyup); typing in a field or the archive browser doesn't switch it on
+    const sync = (e: KeyboardEvent | PointerEvent) => {
+      const el = e.target as HTMLElement | null;
+      const typing = el && (el.tagName === "INPUT" || el.tagName === "TEXTAREA" || el.tagName === "SELECT");
+      setShiftHeld(e.shiftKey && !typing && !browserOpenRef.current);
+    };
+    const release = () => setShiftHeld(false); // Shift let go in another window
+    window.addEventListener("keydown", sync);
+    window.addEventListener("keyup", sync);
+    window.addEventListener("pointerdown", sync);
+    window.addEventListener("blur", release);
+    return () => {
+      window.removeEventListener("keydown", sync);
+      window.removeEventListener("keyup", sync);
+      window.removeEventListener("pointerdown", sync);
+      window.removeEventListener("blur", release);
+    };
+  }, []);
+
   /**
    * Skip by delta seconds with a YouTube-style "‹ −5" flash on that side of the stage; skips the same
    * way while it's still showing add up (−5, −10, …).
    */
-  /** The arrow keys' and skip buttons' step: 5 s, or 1 s while Shift is held. */
-  const [shiftHeld, setShiftHeld] = useState(false);
-  const skipStep = shiftHeld ? 1 : 5;
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => e.key === "Shift" && setShiftHeld(e.type === "keydown");
-    const release = () => setShiftHeld(false); // Shift let go in another window
-    window.addEventListener("keydown", onKey);
-    window.addEventListener("keyup", onKey);
-    window.addEventListener("blur", release);
-    return () => {
-      window.removeEventListener("keydown", onKey);
-      window.removeEventListener("keyup", onKey);
-      window.removeEventListener("blur", release);
-    };
-  }, []);
   const [seekFlash, setSeekFlash] = useState<{ amount: number; n: number; fading: boolean } | null>(null);
   /** repeat: a held key's auto-repeat, which adds to the total without popping the flash in again */
   const seekBy = (delta: number, repeat = false) => {
@@ -640,20 +650,26 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
     slowRef.current = null;
     setSlowHeld(false);
     const clock = clockRef.current;
-    if (clock && !s.wasPlaying && !clock.paused) togglePlay();
+    // paused before: pause again (togglePlay also cancels a loop gap's pending repeat), unless a
+    // recording started meanwhile
+    if (clock && !s.wasPlaying && !recRef.current && (!clock.paused || resumeAtRef.current !== null)) togglePlay();
   };
   useEffect(() => {
+    // Z's keyup, or Meta/Control going down: on macOS a key held with Cmd never gets its keyup
     const onUp = (e: KeyboardEvent) => e.key.toLowerCase() === "z" && stopSlowRef.current();
+    const onDown = (e: KeyboardEvent) => (e.key === "Meta" || e.key === "Control") && stopSlowRef.current();
     const release = () => stopSlowRef.current(); // Z let go in another window
     window.addEventListener("keyup", onUp);
+    window.addEventListener("keydown", onDown);
     window.addEventListener("blur", release);
     return () => {
       window.removeEventListener("keyup", onUp);
+      window.removeEventListener("keydown", onDown);
       window.removeEventListener("blur", release);
     };
   }, []);
-  /** The speed the clock actually plays at: the chosen one, or hold-to-slow's. */
-  const playRate = slowHeld ? (shiftHeld ? 0.25 : 0.5) : rate;
+  /** The speed the clock actually plays at: the chosen one, or hold-to-slow's (never faster than chosen). */
+  const playRate = slowHeld ? Math.min(rate, shiftHeld ? 0.25 : 0.5) : rate;
   useEffect(() => {
     if (clockRef.current) clockRef.current.rate = playRate;
   }, [playRate, index]);
@@ -799,7 +815,7 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
     const entry: Recording = {
       phase: "starting", cancelled: false, rec: null, until: loop?.b ?? null,
       base: [liveId, song?.label ?? "", loop ? `${at(loop.a)}-${at(loop.b)}` : at(from)].filter(Boolean).join(" "),
-      rates: new Set([rate]), mirrored: mirror,
+      rates: new Set([playRate]), mirrored: mirror,
     };
     recRef.current = entry;
     setRecNote(null);
@@ -836,7 +852,7 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
       entry.rec = recorder;
       entry.phase = "recording";
       clock.play();
-      setRec({ phase: "recording", seconds: 0, length: loop ? (loop.b - loop.a) / rate : null });
+      setRec({ phase: "recording", seconds: 0, length: loop ? (loop.b - loop.a) / playRate : null });
     } catch (e) {
       // captureStream / MediaRecorder can refuse (unsupported options, tainted media)
       if (recRef.current === entry) recRef.current = null;
@@ -844,7 +860,7 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
       setRec(null);
       setRecNote(`Couldn't record: ${e instanceof Error ? e.message : String(e)}`);
     }
-  }, [loopA, loopB, songAt, liveId, rate, mirror, offsetMs, seek]);
+  }, [loopA, loopB, songAt, liveId, rate, playRate, mirror, offsetMs, seek]);
 
   const toggleRecording = useCallback(() => {
     if (recRef.current) void stopRecording();
@@ -867,9 +883,9 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
       if (k === " ") togglePlay();
       else if (k === ",") step(-1);
       else if (k === ".") step(1);
-      // ±5 s like a video player (and the touch screens' buttons); Shift for 1 s
-      else if (k === "arrowleft") seekBy(-(e.shiftKey ? 1 : 5), e.repeat);
-      else if (k === "arrowright") seekBy(e.shiftKey ? 1 : 5, e.repeat);
+      // ±5 s like a video player (and the skip buttons); Shift for 1 s
+      else if (k === "arrowleft") seekBy(-skipFor(e.shiftKey), e.repeat);
+      else if (k === "arrowright") seekBy(skipFor(e.shiftKey), e.repeat);
       else if (k === "[" || k === "]") {
         const i = RATES.findIndex((r) => r >= rate - 1e-6);
         const j = Math.min(Math.max((i < 0 ? RATES.length - 1 : i) + (k === "]" ? 1 : -1), 0), RATES.length - 1);
@@ -1179,7 +1195,7 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
           </div>
           <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-sm wide:gap-x-3 wide:gap-y-2">
             {/* ±5 s like a video app (the arrow keys); holding Shift makes them 1 s, and the number says so */}
-            <SkipButton seconds={-skipStep} onClick={(e) => seekBy(-(e.shiftKey ? 1 : skipStep))} />
+            <SkipButton seconds={-skipStep} onClick={(e) => seekBy(-skipFor(e.shiftKey || shiftHeld))} />
             <button onClick={() => step(-1)} className="text-slate-300 hover:text-white touch:p-2.5" aria-label="Previous frame">
               <StepBack size={18} />
             </button>
@@ -1189,7 +1205,7 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
             <button onClick={() => step(1)} className="text-slate-300 hover:text-white touch:p-2.5" aria-label="Next frame">
               <StepForward size={18} />
             </button>
-            <SkipButton seconds={skipStep} onClick={(e) => seekBy(e.shiftKey ? 1 : skipStep)} />
+            <SkipButton seconds={skipStep} onClick={(e) => seekBy(skipFor(e.shiftKey || shiftHeld))} />
             <span className="font-mono text-xs text-slate-400">
               {fmt(time)}
               <span className="hidden wide:inline"> / {fmt(duration)}</span>
