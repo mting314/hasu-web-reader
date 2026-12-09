@@ -57,6 +57,8 @@ export interface LiveIndex {
   dateTime?: { epochMsAtVideo0: number; utcOffsetMinutes: number };
   /** camera.json is written: the broadcast's switcher and camera tracks (alst_export.py). */
   camera?: boolean;
+  /** Song timelines with an exported camera (camera/<timeline>.json, export_live_timeline_camera.py). */
+  timelineCameras?: string[];
   /** Number of room props in props.json (alst_export.py; With×MEETS only), absent when there is none. */
   props?: number;
   /** [start, end] video seconds with no motion: segments missing from the recording (MRS exports). */

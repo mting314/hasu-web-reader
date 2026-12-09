@@ -221,6 +221,8 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
   const storeRef = useRef<ChunkStore | null>(null);
 
   const [index, setIndex] = useState<LiveIndex | null>(null);
+  /** The stream's own camera can be shown: its switcher's track (camera.json) or the songs' timeline cameras. */
+  const hasOnAir = !!(index?.camera || index?.timelineCameras?.length);
   const [error, setError] = useState<string | null>(null);
   const [playing, setPlaying] = useState(false);
   const [time, setTime] = useState(0);
@@ -1074,7 +1076,7 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
       else if (k === "k" && choreo) update({ skeleton: !skeleton });
       else if (k === "n" && choreo) update({ minimap: !minimap });
       else if (/^[1-5]$/.test(k)) setCamera(CAMERAS[Number(k) - 1]);
-      else if (k === "6" && index?.camera) setOnAir(!onAir);
+      else if (k === "6" && hasOnAir) setOnAir(!onAir);
       else if (k === "f") setFollowMember(null);
       else if (k === "v" && follow !== null) startFanCam(fanCam ? null : follow);
       else if (k === "w" && choreo) update({ moves: !moves });
@@ -1290,7 +1292,7 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
                 {c}
               </button>
             ))}
-            {index?.camera && (
+            {hasOnAir && (
               <button
                 onClick={() => setOnAir(!onAir)}
                 className={`rounded px-2 py-0.5 touch:px-3 touch:py-2 ${onAir ? "bg-rose-500 text-white" : "bg-black/60 text-slate-200 hover:bg-black/80"}`}
@@ -1823,7 +1825,7 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
           <div className="touch:hidden">
             <div><kbd>Space</kbd> play · <kbd>,</kbd>/<kbd>.</kbd> frame · <kbd>←</kbd>/<kbd>→</kbd> ±5s (<kbd>Shift</kbd> ±1s)</div>
           <div><kbd>[</kbd>/<kbd>]</kbd> speed · hold <kbd>Z</kbd> 0.5× (<kbd>Shift</kbd> 0.25×) · <kbd>A</kbd>/<kbd>B</kbd>/<kbd>L</kbd>/<kbd>C</kbd> loop{choreo && <> · <kbd>S</kbd> save loop</>}</div>
-          <div>{choreo && <><kbd>M</kbd> mirror · <kbd>K</kbd> skeleton · </>}<kbd>P</kbd> plain{choreo && <> · <kbd>N</kbd> minimap</>} · <kbd>1</kbd>–<kbd>5</kbd> cameras{index?.camera ? <> · <kbd>6</kbd> on air</> : null} · <kbd>F</kbd> unfollow · <kbd>V</kbd> fan cam{choreo && <> · <kbd>D</kbd> split</>}</div>
+          <div>{choreo && <><kbd>M</kbd> mirror · <kbd>K</kbd> skeleton · </>}<kbd>P</kbd> plain{choreo && <> · <kbd>N</kbd> minimap</>} · <kbd>1</kbd>–<kbd>5</kbd> cameras{hasOnAir ? <> · <kbd>6</kbd> on air</> : null} · <kbd>F</kbd> unfollow · <kbd>V</kbd> fan cam{choreo && <> · <kbd>D</kbd> split</>}</div>
           <div>{choreo && <><kbd>W</kbd> spin &amp; walk cues · </>}{!audioOnly && <><kbd>T</kbd> 3D stage · </>}{index?.covers?.length && !audioOnly ? <><kbd>I</kbd> still images · </> : null}<kbd>R</kbd> record</div>
           <div>Drag to orbit, right-drag to pan, wheel to zoom.</div>
             </div>
