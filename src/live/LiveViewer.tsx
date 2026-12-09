@@ -510,7 +510,8 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
           ? ""
           : audioRef.current?.error
             ? " without sound: this browser can't play the live's audio"
-            : " without sound: this browser can't capture the audio"),
+            : " without sound: this browser can't capture the audio") +
+        (r.rec.problem ? `. ${r.rec.problem}` : ""),
     );
   }, []);
   const stopRecordingRef = useRef(stopRecording);
@@ -574,8 +575,12 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
           await new Promise((r) => setTimeout(r, 100));
         }
         toA(loop.a); // in case the playhead moved while it waited
-        await frame(); // A drawn before the first recorded frame
       }
+      // A drawn, and the layout settled, before the first recorded frame: clearing the last "Saved"
+      // note shortens the bar below the stage, and a canvas resize mid-clip would keep the clip avc3
+      // (not playable in QuickTime, recorder.ts). Paused meanwhile, so the clip starts where its name says.
+      clock.pause();
+      await frame();
       if (entry.cancelled || stageRef.current !== stage) {
         if (recRef.current === entry) recRef.current = null;
         if (!entry.cancelled) setRec(null);
