@@ -16,7 +16,8 @@ CLAUDE.md ("Live venue and its lighting") for how the game plays them.
 Writes, under <live dir>:
   dmx.json                 {"format": "live-dmx/1", "stage", "forms", "fixtures", "textures",
                             "ignoreDecal": {"pids", "paths"} (layer-25 renderers the pools skip),
-                            "timelines": {name: "dmx/<name>.json" | null}}
+                            "timelines": {name: "dmx/<name>.json" | null},
+                            "standIns": {name: source timeline} (--stand-in-stages, when used)}
   dmx/<timeline>.json      {"tracks": [{"name", "start", "end", "clips": [...], "cues": [...]}]}
   dmx/<texture>.png        gobo and beam textures, the Densyoku shader's noise texture
 
@@ -58,7 +59,7 @@ import UnityPy  # noqa: E402
 
 import unity_assets as UA  # noqa: E402
 from export_live_costume import load_closure  # noqa: E402
-from export_live_lighting import TimelineReader  # noqa: E402
+from export_live_lighting import STAND_IN_HELP, TimelineReader, stand_in, stand_in_stages  # noqa: E402
 
 # FixtureProperty -> Fixture field (RangedFloat), as Fixture.GetDefaultProperty (RVA 0x4FAF478) reads them
 PROPERTY_FIELDS = {
@@ -453,6 +454,7 @@ def main():
     ap.add_argument("--stage", help="venue id (default: index.json's stage)")
     ap.add_argument("--forms", type=Path, help="client APK or its data.unity3d with XmlExportedFormData "
                     "(default: the first .inspect-tmp/llll-alfa/dl/*.apk)")
+    ap.add_argument("--stand-in-stages", type=stand_in_stages, default=[], metavar="NN,NN", help=STAND_IN_HELP)
     a = ap.parse_args()
     main_dir = find_main(Path(__file__).resolve().parent)
     index = UA.BundleIndex(main_dir / ".inspect-tmp" / "ios_index.jsonl")
@@ -484,26 +486,39 @@ def main():
         img.save(out_dir / f"{name}.png")
         textures[name] = f"dmx/{name}.png"
 
-    timelines = {}
+    timelines, stand_ins = {}, {}
+    fixture_ids = {f["id"] for f in fixtures}
     for tl in sorted({t["timeline"] for t in live["timelines"]}):
-        if tl not in index.by_container:
+        src = stand_in(index, tl, a.stand_in_stages)
+        if src is None:
             print(f"  {tl}: not in the bundle index, skipped")
             timelines[tl] = None
             continue
-        tenv, _ = index.load_closure(tl)
+        tenv, _ = index.load_closure(src)
         td = TimelineDmx(tenv)
         data = td.export()
         if not data["tracks"]:
             timelines[tl] = None
             print(f"  {tl}: no fixture sequences")
             continue
+        note = ""
+        if src != tl:
+            # another stage's cues: entries on fixtures this venue lacks are dropped by the viewer
+            entries = [(int(fid), len(v)) for tr in data["tracks"] for c in tr["cues"]
+                       for part in ("values", "effects") for fid, v in (c.get(part) or {}).items()]
+            lost = sum(n for fid, n in entries if fid not in fixture_ids)
+            total = sum(n for _, n in entries)
+            stand_ins[tl] = src
+            note = f" from {src}, {lost}/{total} cue entries on fixtures {stage} lacks"
         path = out_dir / f"{tl}.json"
         path.write_text(json.dumps(data, separators=(",", ":")))
         timelines[tl] = f"dmx/{tl}.json"
-        print(f"  {tl}: {dict(td.stats)} ({path.stat().st_size / 1e3:.0f} kB)")
+        print(f"  {tl}{note}: {dict(td.stats)} ({path.stat().st_size / 1e3:.0f} kB)")
 
     out = {"format": "live-dmx/1", "stage": stage, "forms": forms, "fixtures": fixtures, "textures": textures,
            "ignoreDecal": sf.ignore_decal(), "timelines": timelines}
+    if stand_ins:
+        out["standIns"] = stand_ins
     path = a.live_dir / "dmx.json"
     path.write_text(json.dumps(out, separators=(",", ":"), ensure_ascii=False))
     print(f"wrote {path} ({path.stat().st_size / 1e3:.0f} kB), {len(textures)} textures")

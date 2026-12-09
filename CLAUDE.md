@@ -118,7 +118,18 @@ recordings: the show timelines (`3d_timeline_*`) hold stage and camera clips, no
   `archive_fes_live_timelines`: one per song, MC and other segment, e.g. BGP 21 for 7 songs). The
   final catalog kept them only for the last three concerts, so only 竜胆祭 (14/14), The Buds (13/13)
   and BGP (21/21) have `renderers.json` / `dmx.json` (`export_live_lighting.py` / `export_live_dmx.py`);
-  every earlier 3D concert has 0 of its timelines and plays with the venue unlit per song. Setlist
+  every earlier 3D concert has 0 of its timelines and plays with the venue unlit per song. Unlit, the
+  hall's stage floor (`RS_LightBake_Ref`, lit only by the `_BaseColor` its timelines set) draws black.
+  Timeline ids are `<7-digit program><2-digit stage><variant>` (`0031036 35 1` = talk program 31036 on
+  stage 35) and stages 35/37/38/39 are one hall (same scene paths and fixture ids, bar a few props), so
+  both exporters take `--stand-in-stages 37,39,38`: a missing timeline is read from the same program and
+  variant made for another hall stage (`standIn` in renderers.json, `standIns` in dmx.json). 撫子祭 gets
+  10 of its 17 that way (the talk/transition ones, the Overture from BGP, 37.5℃のファンタジー and BLAST!!
+  from 竜胆祭); 十六夜セレーネ, アイマイメーデー, アイドゥーミー！ and talk variants 5–8 exist for no
+  stage. Stand-ins are approximate: about 3% of the cue entries land on fixtures stage 35 lacks (23% for
+  stage 38's Overture, hence 39 first; the DMX exporter prints the share), renderer tracks for the source
+  stage's own props are dead and stage 35's own props get none, and a talk is matched by variant number,
+  not length. A Day in Summer Light (beach, 36) has no stand-in. Setlist
   labels: from the timelines (`live_setlist.py`) where they exist, else from the archive details'
   `chapters` (song timelines are the `0050…`, `0031098…` (Overture) and `2031…` ids, a few seconds
   after each chapter starts).
@@ -631,7 +642,15 @@ the formats are in `scripts/mrs_export.py`'s docstring. In short:
   order, plus the `subbone_gate4` rotation helpers) and the hips position rather than muscles.
   `scripts/mrs_smd.py` inverts them through each costume's Avatar, so run the exporter with
   `--avatars <costume dir>` after exporting those costumes; its docstring has the layout and checks.
-  Their lip-sync is a CommandPacket; no expressions were recorded.
+  Their lip-sync and expressions are CommandPackets (object[6] / object[4], first value the
+  communicator's object id << 16 as a u32); the expression one is `ReceiveExpression` without IsSwitchControl.
+- **Expression ids are `expressionData` slot indices** (`ExpressionSettings.GetExpressionKey` indexes
+  the array), and some slots in use until mid-2024 are disabled (`空欄`) in the 5.1.0 costumes, with a
+  placeholder key: Tsuzuri 3 (20–30 min per live, 2023-11 to 2024-07; `wink-r`, blink off), Kaho 6
+  (`panic`, a copy of her slot 5), Sayaka 11 (`normal-close`, blink off), Ginko 11 (`smile`). No older
+  ExpressionSettings survive. The viewer draws Tsuzuri's 3 as `expression_laugh` (the one clip her
+  controller has that no slot uses; it matches her face in the archive video) and the others as the
+  normal face, blinking like the face drawn (`RETIRED_SLOTS` in `src/live/face.ts`).
 - **103期2月度 packs muscles as (value + 1) × 10000** instead of value × 1000 (every other MRS
   recording, even 3月度, uses ALST's packing). `mrs_export.py` spots it by the raw median (≈10000 at
   rest instead of ≈0) and re-packs; decoded the plain way the members fold over with their legs up.
