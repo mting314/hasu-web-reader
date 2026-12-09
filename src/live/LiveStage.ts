@@ -30,6 +30,7 @@ import { DMX_LAYER, DmxRenderer } from "./dmxRender";
 import { humanBoneName, itemAssetId, itemsAt, prepareItem, type ItemTable, type ItemsJson } from "./items";
 
 import { MEMBER_COLORS } from "./memberColors";
+import { TextureCapper } from "./textureCap";
 export { MEMBER_COLORS };
 
 export type CameraPreset = "front" | "back" | "left" | "right" | "top";
@@ -79,6 +80,8 @@ export interface StageDiagnostics {
    * memory: about 100–200 MB per costume as exported, and no browser reports GPU memory to pages.
    */
   textureMB: number;
+  /** Largest costume texture side for new loads (0 = as exported). */
+  textureCap: number;
   rigsFreed: number;
   lowMemory: boolean;
   /** three.js resources uploaded to the GPU. */
@@ -120,6 +123,8 @@ interface Rig {
   lastUsed: number;
   /** Estimated GPU bytes of the model's textures (width × height × 4, + mipmaps), worked out on load. */
   textureBytes: number;
+  /** The texture size cap it was loaded with (0 = none). */
+  textureCap: number;
 }
 
 interface LookMesh {
@@ -145,8 +150,9 @@ interface LookMesh {
  * Phones and tablets (a touch screen): the viewer used to load every costume of the live in the
  * background and keep them all, 22 for Bloom Garden Party, most of an iPhone tab's memory before any
  * scrubbing. With lowMemory it loads only the costumes needed around the playhead (update() already
- * starts those) and frees a costume's geometry, materials and textures once it hasn't been needed for
- * RIG_IDLE_MS, checked every RIG_SWEEP_MS.
+ * starts those), shrinks their textures to TEXTURE_CAP_PX (textureCap.ts), and frees a costume's
+ * geometry, materials and textures once it hasn't been needed for RIG_IDLE_MS (a member off stage and
+ * not coming back within RIG_LOOKAHEAD_S doesn't need hers), checked every RIG_SWEEP_MS.
  */
 const RIG_IDLE_MS = 30_000;
 /** A costume starts loading this long before it's worn (a member coming on stage, a costume change). */
@@ -155,6 +161,13 @@ const RIG_LOOKAHEAD_S = 15;
 /** A touch screen (phone or tablet): lighter defaults (LiveViewer) and lowMemory. */
 export const isTouch = () => typeof matchMedia !== "undefined" && matchMedia("(pointer: coarse)").matches;
 const RIG_SWEEP_MS = 5_000;
+/**
+ * Largest costume texture side on phones. The fes sweep's worst song (whole cast, mid costume change)
+ * needs about 1.6 GB of textures as exported (2048 px), 1.2 GB at 1024 and 320 MB at 512; freeing
+ * off-stage costumes brings the 1024 figure down further. After a crash on the device: CRASH_TEXTURE_CAP_PX.
+ */
+export const TEXTURE_CAP_PX = 1024;
+export const CRASH_TEXTURE_CAP_PX = 512;
 
 /** Estimated GPU bytes of the textures a costume's materials (both looks) use: w × h × 4, + ⅓ for mipmaps. */
 function textureBytes(model: THREE.Object3D, looks: LookMesh[]): number {
@@ -368,6 +381,9 @@ export class LiveStage {
   private lastRigSweep = 0;
   /** Costumes freed so far (lowMemory), for the debug overlay. */
   freedRigs = 0;
+  /** Largest texture side for costumes loaded from now on (0 = as exported); see lowerTextureCap. */
+  textureCap = this.lowMemory ? TEXTURE_CAP_PX : 0;
+  private capper: TextureCapper | null = null;
 
   constructor(
     private container: HTMLElement,
@@ -460,6 +476,7 @@ export class LiveStage {
     this.disposed = true;
     this.controls.dispose();
     for (const b of this.bloomViews) b.dispose();
+    this.capper?.dispose();
     this.renderer.dispose();
     this.renderer.domElement.remove();
   }
@@ -718,6 +735,7 @@ export class LiveStage {
           trackSlots: new Map(),
           lastUsed: performance.now(),
           textureBytes: 0,
+          textureCap: this.textureCap,
         };
         m.ready.set(costume, rig);
         this.invalidate(); // the skeleton can be drawn now
@@ -736,9 +754,13 @@ export class LiveStage {
         if (gltf && model) {
           const color = MEMBER_COLORS[m.cid] ?? "#ffffff";
           // the game's toon shading when the export carries the Unity materials, else MeshToon
-          const game = hasUnityMaterials(model)
-            ? await prepareLiveCostume(model, (i) => gltf.parser.getDependency("texture", i) as Promise<THREE.Texture>)
-            : null;
+          const cap = rig.textureCap;
+          const capper = cap ? (this.capper ??= new TextureCapper(this.renderer)) : null;
+          const loadTexture = (i: number) =>
+            (gltf.parser.getDependency("texture", i) as Promise<THREE.Texture>).then((tex) =>
+              capper && !this.disposed ? capper.cap(tex, cap) : tex,
+            );
+          const game = hasUnityMaterials(model) ? await prepareLiveCostume(model, loadTexture) : null;
           if (this.disposed) {
             rig.loading = false;
             return rig;
@@ -1210,6 +1232,7 @@ export class LiveStage {
       sub: this.subs.stats(),
       rigs,
       textureMB: texBytes / 1e6,
+      textureCap: this.textureCap,
       rigsFreed: this.freedRigs,
       lowMemory: this.lowMemory,
       geometries: mem.geometries,
@@ -1312,13 +1335,34 @@ export class LiveStage {
     m.heldItems = held;
   }
 
-  /** lowMemory: free costumes that aren't the one needed at t and haven't been used for RIG_IDLE_MS. */
+  /**
+   * Shrink costume textures further (after a crash on this device): costumes loaded with a bigger cap
+   * are freed, and update() loads the ones still needed again (from the browser cache) at the new cap.
+   */
+  lowerTextureCap(px: number) {
+    if (this.textureCap && this.textureCap <= px) return;
+    this.textureCap = px;
+    for (const m of this.members.values()) {
+      for (const [costume, rig] of m.ready) {
+        if (!rig.textureCap || rig.textureCap > px) {
+          if (rig.model && !rig.loading) this.unloadRig(m, costume, rig);
+          else rig.textureCap = px; // still downloading: its textures aren't shrunk yet
+        }
+      }
+    }
+    this.invalidate();
+  }
+
+  /**
+   * lowMemory: free costumes that haven't been needed for RIG_IDLE_MS. A member's current costume is
+   * needed while she's on stage or comes on within RIG_LOOKAHEAD_S (update() marks it used then).
+   */
   private sweepRigs(t: number) {
     const now = performance.now();
     if (now - this.lastRigSweep < RIG_SWEEP_MS) return;
     this.lastRigSweep = now;
     for (const m of this.members.values()) {
-      const needed = this.costumeEntryAt(m, t)?.costume;
+      const needed = this.nextOnStage(m, t) < t + RIG_LOOKAHEAD_S ? this.costumeEntryAt(m, t)?.costume : undefined;
       for (const [costume, rig] of m.ready) {
         if (costume !== needed && !rig.loading && rig.model && now - rig.lastUsed > RIG_IDLE_MS) this.unloadRig(m, costume, rig);
       }
@@ -1528,7 +1572,8 @@ export class LiveStage {
       const costume = entry.costume;
       m.onStage = this.visibleAt(m, t);
       // Also start members entering soon, so they don't pop in as skeletons.
-      if (this.nextOnStage(m, t) < t + RIG_LOOKAHEAD_S) {
+      const soon = this.nextOnStage(m, t) < t + RIG_LOOKAHEAD_S;
+      if (soon) {
         this.loadRig(m, costume);
         this.preloadItems(m);
       }
@@ -1540,7 +1585,7 @@ export class LiveStage {
         if (r) r.lastUsed = performance.now();
       }
       const rig = m.ready.get(costume) ?? null;
-      if (rig) rig.lastUsed = performance.now();
+      if (rig && soon) rig.lastUsed = performance.now();
       for (const r of m.ready.values()) if (r !== rig && r.model) r.model.visible = false;
       const s = m.onStage ? this.store.sample(m.cid, t, this.muscles) : null;
       m.present = !!s;
