@@ -46,17 +46,14 @@ export class ClipRecorder {
   /** Seconds actually recorded (excludes time spent paused). */
   private recorded = 0;
   private resumedAt: number | null = null;
-  /** The canvas changed size while recording (its width/height attributes), so the clip stays avc3. */
+  /** The canvas changed size while recording (its width/height attributes): window resized, a quality preset changed. */
   resized = false;
-  private sizeWatch: MutationObserver;
+  /** Set on save when the MP4's H.264 entry was relabelled avc3 -> avc1 (quickTimeTag). */
+  private relabelled = false;
+  private sizeWatch: MutationObserver | null = null;
 
   constructor(canvas: HTMLCanvasElement, audio: HTMLAudioElement | null, fps = 60) {
     const stream = canvas.captureStream(fps);
-    const size = `${canvas.width}x${canvas.height}`;
-    this.sizeWatch = new MutationObserver(() => {
-      if (`${canvas.width}x${canvas.height}` !== size) this.resized = true;
-    });
-    this.sizeWatch.observe(canvas, { attributes: true, attributeFilter: ["width", "height"] });
     const audioTracks = (audio as CapturableAudio | null)?.captureStream?.().getAudioTracks() ?? [];
     for (const t of audioTracks) stream.addTrack(t);
     this.hasAudio = audioTracks.length > 0;
@@ -65,6 +62,12 @@ export class ClipRecorder {
     // 4 -> 8, 12 -> 24 Mbit/s), so this gives ~12 Mbit/s (~90 MB a minute): clean for fast choreo
     this.recorder = new MediaRecorder(stream, { mimeType: mimeType || undefined, videoBitsPerSecond: 6_000_000 });
     this.mimeType = this.recorder.mimeType || mimeType || "video/webm";
+    // watch the size only once the recorder exists (its constructor can throw, and the canvas outlives us)
+    const size = `${canvas.width}x${canvas.height}`;
+    this.sizeWatch = new MutationObserver(() => {
+      if (`${canvas.width}x${canvas.height}` !== size) this.resized = true;
+    });
+    this.sizeWatch.observe(canvas, { attributes: true, attributeFilter: ["width", "height"] });
     this.recorder.onerror = (e) => {
       this.error = (e as Event & { error?: DOMException }).error?.message ?? "encoder error";
     };
@@ -74,16 +77,35 @@ export class ClipRecorder {
     this.done = new Promise((resolve) => {
       this.recorder.onstop = () => {
         for (const t of stream.getTracks()) t.stop();
-        this.sizeWatch.disconnect();
+        this.sizeWatch?.disconnect();
         const blob = new Blob(this.chunks, { type: this.mimeType });
-        resolve(this.resized ? blob : quickTimeTag(blob));
+        if (this.resized || !/avc3/.test(this.mimeType)) return resolve(blob);
+        // a failed read just saves the clip as recorded
+        quickTimeTag(blob).then(
+          (patched) => {
+            this.relabelled = patched !== null;
+            resolve(patched ?? blob);
+          },
+          () => resolve(blob),
+        );
       };
     });
   }
 
-  /** Whether the saved MP4 plays in QuickTime (avc1); false for WebM and for a clip left avc3. */
-  get quickTimePlayable(): boolean {
-    return this.extension === "mp4" && (!this.resized || !/avc3/.test(this.mimeType));
+  /**
+   * What's wrong with the saved clip, if anything, for the "Saved" note (read after stop()): an avc3
+   * MP4 that couldn't be relabelled won't play in QuickTime, and an avc1 one (a browser without avc3)
+   * whose canvas changed size has broken frames after the change.
+   */
+  get problem(): string | null {
+    if (this.extension !== "mp4") return null;
+    if (/avc3/.test(this.mimeType)) {
+      if (this.relabelled) return null;
+      return this.resized
+        ? "The canvas changed size while recording (window resized or quality changed), so it plays in Chrome and VLC but not QuickTime"
+        : "It plays in Chrome and VLC but not QuickTime (the MP4 couldn't be relabelled)";
+    }
+    return this.resized ? "The canvas changed size while recording, so the video after that point may be broken" : null;
   }
 
   get extension(): string {
@@ -122,24 +144,33 @@ export class ClipRecorder {
 }
 
 /**
- * Relabel an MP4's H.264 sample entry from avc3 to avc1 (4 bytes in the header: the entry right after
- * the stsd box's header, which Chrome writes at about byte 534). Chrome fills the avcC box in either
- * case, so with no resize the stream is valid avc1. Other files are returned unchanged.
+ * Relabel an MP4's H.264 sample entry from avc3 to avc1: walk moov > trak > mdia > minf > stbl > stsd
+ * in the file's head (Chrome writes the moov first, under 1 KB) and change the 4-byte type of the
+ * video track's entry, whichever track comes first. Chrome fills the avcC box either way, so with no
+ * resize the stream is valid avc1. Returns null if there was no avc3 entry to change.
  */
-async function quickTimeTag(blob: Blob): Promise<Blob> {
-  if (!blob.type.startsWith("video/mp4")) return blob;
+export async function quickTimeTag(blob: Blob): Promise<Blob | null> {
   const HEAD = 64 * 1024;
   const head = new Uint8Array(await blob.slice(0, HEAD).arrayBuffer());
-  const find = (tag: string, from = 0) => {
-    const t = [...tag].map((c) => c.charCodeAt(0));
-    for (let i = from; i + 4 <= head.length; i++) if (t.every((c, k) => head[i + k] === c)) return i;
-    return -1;
+  const view = new DataView(head.buffer);
+  const type = (at: number) => String.fromCharCode(...head.subarray(at, at + 4));
+  const CONTAINERS = new Set(["moov", "trak", "mdia", "minf", "stbl"]);
+  let found = -1;
+  const walk = (start: number, end: number) => {
+    for (let at = start; at + 8 <= end && found < 0; ) {
+      const size = view.getUint32(at);
+      const t = type(at + 4);
+      const boxEnd = size === 0 ? end : at + size;
+      if (size !== 0 && size < 8) return; // 64-bit sizes and garbage: Chrome's header uses neither
+      if (CONTAINERS.has(t)) walk(at + 8, Math.min(boxEnd, end));
+      // stsd: full-box header (4), entry count (4), then entries of (size, type)
+      else if (t === "stsd" && at + 24 <= end && type(at + 20) === "avc3") found = at + 20;
+      at = boxEnd;
+    }
   };
-  const stsd = find("stsd");
-  // box: size, "stsd", version/flags, entry count, then the first entry's size and type
-  const entry = stsd < 0 ? -1 : stsd + 16;
-  if (entry < 0 || find("avc3", entry) !== entry) return blob;
-  head.set([..."avc1"].map((c) => c.charCodeAt(0)), entry);
+  walk(0, head.length);
+  if (found < 0) return null;
+  head.set([..."avc1"].map((c) => c.charCodeAt(0)), found);
   return new Blob([head, blob.slice(HEAD)], { type: blob.type.replace("avc3", "avc1") });
 }
 

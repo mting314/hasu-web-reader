@@ -511,10 +511,7 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
           : audioRef.current?.error
             ? " without sound: this browser can't play the live's audio"
             : " without sound: this browser can't capture the audio") +
-        // the window changed size mid-clip, so it stays avc3 (recorder.ts)
-        (r.rec.extension === "mp4" && !r.rec.quickTimePlayable
-          ? ". The window was resized while recording, so it plays in Chrome and VLC but not QuickTime"
-          : ""),
+        (r.rec.problem ? `. ${r.rec.problem}` : ""),
     );
   }, []);
   const stopRecordingRef = useRef(stopRecording);
@@ -581,7 +578,8 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
       }
       // A drawn, and the layout settled, before the first recorded frame: clearing the last "Saved"
       // note shortens the bar below the stage, and a canvas resize mid-clip would keep the clip avc3
-      // (not playable in QuickTime, recorder.ts)
+      // (not playable in QuickTime, recorder.ts). Paused meanwhile, so the clip starts where its name says.
+      clock.pause();
       await frame();
       if (entry.cancelled || stageRef.current !== stage) {
         if (recRef.current === entry) recRef.current = null;
