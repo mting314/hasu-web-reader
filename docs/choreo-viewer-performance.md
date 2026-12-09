@@ -94,6 +94,16 @@ The venue has 882 meshes and drives most of the 492 draw calls, but nothing in i
   Or keep one merged mesh per material with a per-vertex renderer id and a small data texture of
   per-renderer track values, written once per frame. Same image, far fewer calls.
 
+**Done for the untracked renderers (#64).** Not everything is static: 178 of 竜胆祭's 438 fixture
+housings pan and tilt. So renderers that draw alike (same source material, render order, layers,
+vertex layout, winding) become one `THREE.BatchedMesh` each (`src/live/venueBatch.ts`), which copies
+its originals' world matrices before every draw. Batches keep the receiver layers, so the depth pass
+batches too. Track-driven materials, DMX meshes, transparent and glass materials stay separate.
+竜胆祭: 455 renderers in 4 batches, draws 499 → 291 with the depth pass (28–41% fewer across the
+camera presets); 撫子祭: 540 → 325. Frames match to < 0.02% of pixels. Frame time on Apple silicon
+barely moves (it isn't draw-call-bound there). Left: the ~80 track-driven hall renderers (the data
+texture above).
+
 ### D. Instance the moving lights
 
 The 146 beam cones share one shader, and so do the 134 pools. Draw each kind as one
@@ -194,7 +204,7 @@ autoload small; Cache API layer medium. Depends on the Quality presets (PR #30).
 | 1 | ~~A. Render on demand while paused~~ **done (#38)** | high (most practice time is paused) | low | none |
 | 2 | B. Scrub LOD | high for scrubbing | low–medium | none at rest |
 | 3 | Quality presets + Auto (section 1): ~~presets~~ **done (#30)**; Auto not yet | high on weak machines | medium | opt-in |
-| 4 | C. Merged receiver mesh for the depth pass | medium (camera moves) | low | none |
+| 4 | C. Batch the venue: ~~untracked renderers, depth pass~~ **done (#64)**; track-driven ones not yet | medium (camera moves) | low | none |
 | 5 | E. Baked bone rotations | high (CPU, scrubbing) | medium–high (exporter + format) | none (same solve, offline) |
 | 6 | D. Instanced beams/pools | medium | medium | none |
 | 7 | G. Skip bloom when nothing is bright | low–medium | low | none |
