@@ -142,8 +142,76 @@ export function rewriteAssetUrls<T>(data: T): T {
   return walk(data) as T;
 }
 
+/**
+ * "Reload latest files": after a deploy the browser can keep serving old copies (the signer's redirects
+ * and the signed GCS files are cached for up to an hour, and some loads ask for force-cache). JS can't
+ * empty the HTTP cache, but a request can skip it: refreshAssets() flags the next page load and reloads,
+ * and on that load fetches go to the network (`cache: "reload"`) until a URL has come back once, which
+ * also replaces its cached copy for later visits. Three.js TextureLoader images and <audio> elements
+ * don't go through fetch and aren't covered.
+ */
+const REFRESH_FLAG = "hasu-reader.refreshAssets";
+const REFRESH_PARAM = "refreshAssets"; // the flag when sessionStorage isn't available
+const refreshing = (() => {
+  if (typeof window === "undefined") return false;
+  let on = false;
+  try {
+    on = sessionStorage.getItem(REFRESH_FLAG) === "1";
+    sessionStorage.removeItem(REFRESH_FLAG);
+  } catch {
+    // storage blocked: the URL parameter below
+  }
+  try {
+    const url = new URL(window.location.href);
+    if (url.searchParams.has(REFRESH_PARAM)) {
+      on = true;
+      url.searchParams.delete(REFRESH_PARAM);
+      window.history.replaceState(null, "", url.toString());
+    }
+  } catch {
+    // ignore URL errors
+  }
+  return on;
+})();
+
+export function refreshAssets(): void {
+  try {
+    sessionStorage.setItem(REFRESH_FLAG, "1");
+    window.location.reload();
+  } catch {
+    const url = new URL(window.location.href);
+    url.searchParams.set(REFRESH_PARAM, "1");
+    window.location.assign(url.toString());
+  }
+}
+
+/**
+ * On a refreshing load, requests skip the HTTP cache until their URL has come back successfully once
+ * (so a request racing the first, or a retry after a failure, is fresh too; later ones use the cache).
+ */
+function installRefreshFetch() {
+  const fresh = new Set<string>();
+  const nativeFetch = window.fetch.bind(window);
+  window.fetch = (input: RequestInfo | URL, init?: RequestInit) => {
+    const raw = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+    let key: string;
+    try {
+      key = new URL(raw, window.location.href).href;
+    } catch {
+      return nativeFetch(input, init);
+    }
+    if (!/^https?:/.test(key) || fresh.has(key)) return nativeFetch(input, init);
+    return nativeFetch(input, { ...init, cache: "reload" }).then((res) => {
+      if (res.ok) fresh.add(key);
+      return res;
+    });
+  };
+  console.info("[assets] reloading files from the network (Reload latest files)");
+}
+
 export function installRemoteAssets() {
   consumeDevKeyFromUrl(false);
+  if (refreshing) installRefreshFetch(); // underneath the rewrite below, which hands it final URLs
   if (!BASE && APP_BASE === "/") return;
   THREE.DefaultLoadingManager.setURLModifier(assetUrl);
   const nativeFetch = window.fetch.bind(window);

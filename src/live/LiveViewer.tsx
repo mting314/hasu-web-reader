@@ -12,6 +12,7 @@ import { fmt } from "./format";
 import { MoveArrows, cueMemberFor, leadFor } from "./moves";
 import { MoveCue, MoveTicks, useMoves } from "./MoveCues";
 import { assetUrl } from "../remoteAssets";
+import { ReloadLatestFilesButton } from "../components/ReloadLatestFilesButton";
 import { ClipRecorder, downloadBlob, recordingSupported } from "./recorder";
 import LiveBrowser from "./LiveBrowser";
 
@@ -1563,6 +1564,10 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
             />
             ms
           </label>
+          <ReloadLatestFilesButton
+            className="mt-2 flex items-center gap-1.5 rounded bg-slate-800 px-2 py-1 text-slate-300 hover:bg-slate-700 hover:text-white touch:py-2"
+            iconSize={12}
+          />
         </section>
       </aside>
 

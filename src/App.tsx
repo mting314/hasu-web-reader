@@ -41,6 +41,7 @@ import { BookmarksPanel } from "./components/BookmarksPanel";
 import { StorySelector } from "./components/StorySelector";
 import { episodePartLabel, scriptIdFromSlug, slugForScriptId } from "./storySlug";
 import { dataUrl, rewriteAssetUrls } from "./remoteAssets";
+import { ReloadLatestFilesButton } from "./components/ReloadLatestFilesButton";
 import {
   Bookmark,
   LineRef,
@@ -2390,6 +2391,11 @@ export default function App() {
                       {settings.autoPlayDelaySec.toFixed(1)}s
                     </span>
                   </div>
+
+                  <ReloadLatestFilesButton
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700/80 bg-[#111b2a] px-2.5 py-1.5 font-medium text-slate-100 hover:bg-[#16233a]"
+                    iconSize={14}
+                  />
                 </div>
 
                 {/* Attribution Footer inside Settings Drawer */}
