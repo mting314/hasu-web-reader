@@ -28,6 +28,7 @@ Writes <out>/renderers.json:
       "parts": [category indexes] | "meshes": [{"name", "materialIndexes"}], "materialIndex",
       "colors": [property names], "floats": [...], "textures": [...], "vectors": [...] (optional),
       "clips": [[start, end, [[r, g, b, a], ...], [floats], [texture names], [[x, y, z, w], ...]]]}]}}}
+A timeline read from another hall stage (--stand-in-stages, see stand_in) also has "standIn": its id.
 Times are seconds from the segment's start (the timeline's start in index.json), clips sorted by
 start. Textures that tracks assign are written to <out>/renderers/<name>.png.
 Avatar tracks pick member materials one of two ways (AvatarRendererTrack.useAvatarPartsSelector):
@@ -213,29 +214,45 @@ def export_timeline(index: UA.BundleIndex, container: str, textures: dict) -> di
     return {"tracks": tracks}
 
 
-def stand_in(index, tl: str, stages: list[str]) -> str | None:
+HALL_STAGES = {35, 37, 38, 39}  # one hall scene (Sc_bg026_Hall_2); every other venue is its own
+
+
+def stand_in(index, tl: str, stages: list[int]) -> str | None:
     """The bundle to export for timeline tl: itself, or when the dump lacks it, the same timeline made for
-    one of the stand-in stages. Ids are 3d_timeline_<7-digit program><2-digit stage><variant>, e.g.
-    0031036 35 1 = talk program 31036 on 3d_stage_35, and stages 35, 37, 38 and 39 are one hall (same
-    scene paths, fixture ids and light values), so 撫子祭's missing talk timelines (…351) can be read
-    from 竜胆祭's (…371). Songs exist only where they were played."""
+    one of the stand-in stages, in order. Ids are 3d_timeline_<7-digit program><2-digit stage><variant>,
+    e.g. 0031036 35 1 = talk program 31036 on 3d_stage_35. Stages 35, 37, 38 and 39 are one hall (same
+    hall scene paths; fixture ids mostly shared, stage 38's rig the least: its Overture puts 23% of its
+    cue entries on fixtures stage 35 lacks, stage 39's 3%), so 撫子祭's missing timelines can be read from
+    竜胆祭's. Only between hall stages. A stand-in's renderer tracks still name the source stage's own
+    props (dead on the target), the target's own props get none, and a talk is matched by its variant
+    number, not its length. Songs exist only where they were played."""
     if tl in index.by_container:
         return tl
+    if not tl[19:21].isdigit() or int(tl[19:21]) not in HALL_STAGES:
+        return None
     for st in stages:
-        alt = f"{tl[:19]}{int(st):02d}{tl[21:]}"
+        alt = f"{tl[:19]}{st:02d}{tl[21:]}"
         if alt in index.by_container:
             return alt
     return None
 
 
-STAND_IN_HELP = ("when a timeline isn't in the dump, use the same one made for these stages instead, in order "
-                 "(only for venues that are the same scene: the hall stages 35, 37, 38, 39)")
+def stand_in_stages(value: str) -> list[int]:
+    """--stand-in-stages 37,39,38 -> [37, 39, 38] (hall stages only)."""
+    stages = [int(x) for x in value.split(",") if x.strip()]
+    if not set(stages) <= HALL_STAGES:
+        raise argparse.ArgumentTypeError(f"stand-in stages must be hall stages {sorted(HALL_STAGES)}")
+    return stages
+
+
+STAND_IN_HELP = ("comma-separated hall stages (35, 37, 38, 39) whose copy of a timeline to use when the dump "
+                 "lacks a hall live's own, in order; 37,39,38 suits 撫子祭 (stage 38's rig differs the most)")
 
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("live_dir", type=Path, help="live folder with index.json (renderers.json is written here)")
-    ap.add_argument("--stand-in-stages", nargs="*", default=[], metavar="NN", help=STAND_IN_HELP)
+    ap.add_argument("--stand-in-stages", type=stand_in_stages, default=[], metavar="NN,NN", help=STAND_IN_HELP)
     a = ap.parse_args()
     here = Path(__file__).resolve().parent
     for p in [here.parent, *here.parents]:
