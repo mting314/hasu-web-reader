@@ -4,9 +4,10 @@
  * and _timed.glb (scripts/export_live_timed.py), the live's index.json dateTime (scripts/live_datetime.py).
  *
  * - A clock shows hour % 12 and the minutes (no leading zero on the hours), each digit a ParticleSystem
- *   emitting from its digit mesh: here every slot keeps up to `max` sparkles at random points of its
- *   digit's surface samples, born at `rate` per second, living 0.5-1 s, 0.05-0.1 m, between the two start
- *   colours, fading in and out.
+ *   emitting from its digit mesh: here every slot keeps up to `max` particles at random points of its
+ *   digit's surface samples, born at `rate` per second, living 0.5-1 s, 0.05-0.1 m billboards. Each is
+ *   a water splash: the material's 4×4 flipbook (pt_funsui_ClockWater) played once over its life, times
+ *   a start colour between the two, times the colour over lifetime (black in, white, black out), added.
  * - A timed timeline plays from each trigger time of day for its duration (or from the offset into it when
  *   the playhead lands inside, as StartTimelineIfWithinDuration does), showing its train (the
  *   ActivationTrack) at the AnimationTrack's localPosition; outside those windows the train is hidden.
@@ -23,7 +24,7 @@ export interface TimedJson {
     roots: number[][];
     digits: Record<string, { matrix: number[]; points: number[] }>;
     colon: { matrix: number[]; points: number[]; max: number } | null;
-    particles: { lifetime: [number, number]; size: [number, number]; colors: [number[], number[]]; rate: number; max: number };
+    particles: Particles;
   }[];
   triggers: {
     name: string;
@@ -37,58 +38,97 @@ export interface TimedJson {
   }[];
 }
 
+/** A digit's ParticleSystem (export_live_timed.py particle_params). */
+interface Particles {
+  lifetime: [number, number];
+  size: [number, number];
+  colors: [number[], number[]];
+  rate: number;
+  max: number;
+  /** Colour over lifetime: [[t, r, g, b]] keys (Gradient blend mode). */
+  colorOverLifetime?: number[][];
+  /** Texture sheet animation: tiles x/y, cycles, frame over time [[t, value]] (linear keys). */
+  sheet?: { tiles: [number, number]; cycles: number; frameOverTime: number[][] };
+  /** The material's _BaseMap, a file beside the JSON. */
+  texture?: string;
+}
+
 const SPARK_VERT = /* glsl */ `
 attribute float aSize;
-attribute float aAlpha;
+attribute float aFrame;
 attribute vec3 aColor;
-varying float vAlpha;
+varying float vFrame;
 varying vec3 vColor;
 uniform float uScale;
 void main() {
   vec4 mv = modelViewMatrix * vec4(position, 1.0);
   gl_Position = projectionMatrix * mv;
   gl_PointSize = aSize * uScale / max(-mv.z, 0.01); // world-size billboards
-  vAlpha = aAlpha;
+  vFrame = aFrame;
   vColor = aColor;
 }`;
 
+// URP Particles/Unlit, additive (SrcAlpha, One): texture × particle colour. Without a texture, a soft round dot.
 const SPARK_FRAG = /* glsl */ `
-varying float vAlpha;
+uniform sampler2D uTex;
+uniform vec2 uTiles;
+uniform bool uTextured;
+varying float vFrame;
 varying vec3 vColor;
 void main() {
-  vec2 d = gl_PointCoord - 0.5;
-  float r = dot(d, d) * 4.0;
-  if (r > 1.0) discard;
-  gl_FragColor = vec4(vColor, vAlpha * (1.0 - r)); // a soft round sparkle
+  vec2 pc = gl_PointCoord; // y down, like the sheet's rows
+  if (uTextured) {
+    vec2 tile = vec2(mod(vFrame, uTiles.x), floor(vFrame / uTiles.x));
+    vec4 t = texture2D(uTex, vec2((tile.x + pc.x) / uTiles.x, 1.0 - (tile.y + pc.y) / uTiles.y));
+    gl_FragColor = vec4(t.rgb * vColor, t.a);
+  } else {
+    vec2 d = pc - 0.5;
+    float r = dot(d, d) * 4.0;
+    if (r > 1.0) discard;
+    gl_FragColor = vec4(vColor, 1.0 - r);
+  }
 }`;
 
-/** One digit slot: a pool of sparkles on the current digit's surface samples. */
+/** Piecewise-linear lookup in [[t, ...values]] keys (held at the ends). */
+function keyed(keys: number[][], t: number, out: number[]): number[] {
+  let i = 0;
+  while (i < keys.length - 2 && keys[i + 1][0] <= t) i++;
+  const a = keys[i], b = keys[Math.min(i + 1, keys.length - 1)];
+  const k = b[0] > a[0] ? Math.min(1, Math.max(0, (t - a[0]) / (b[0] - a[0]))) : 0;
+  for (let j = 1; j < a.length; j++) out[j - 1] = a[j] + (b[j] - a[j]) * k;
+  return out;
+}
+
+/** One digit slot: a pool of particles on the current digit's surface samples. */
 class Sparkles {
   readonly points: THREE.Points;
+  private readonly max: number;
+  private readonly p: Particles;
   private readonly geom = new THREE.BufferGeometry();
   private readonly pos: Float32Array;
   private readonly size: Float32Array;
-  private readonly alpha: Float32Array;
+  private readonly frame: Float32Array;
   private readonly color: Float32Array;
+  private readonly start: Float32Array;
   private readonly age: Float32Array;
   private readonly life: Float32Array;
+  private readonly tmp = [0, 0, 0];
   private samples: number[] | null = null;
   private debt = 0;
 
-  constructor(
-    private readonly max: number,
-    private readonly p: TimedJson["clocks"][number]["particles"],
-    material: THREE.ShaderMaterial,
-  ) {
+  constructor(max: number, p: Particles, material: THREE.ShaderMaterial) {
+    this.max = max;
+    this.p = p;
     this.pos = new Float32Array(max * 3);
     this.size = new Float32Array(max);
-    this.alpha = new Float32Array(max);
+    this.frame = new Float32Array(max);
     this.color = new Float32Array(max * 3);
+    this.start = new Float32Array(max * 3);
     this.age = new Float32Array(max).fill(Infinity);
     this.life = new Float32Array(max).fill(1);
     this.geom.setAttribute("position", new THREE.BufferAttribute(this.pos, 3));
     this.geom.setAttribute("aSize", new THREE.BufferAttribute(this.size, 1));
-    this.geom.setAttribute("aAlpha", new THREE.BufferAttribute(this.alpha, 1));
+    this.geom.setAttribute("aFrame", new THREE.BufferAttribute(this.frame, 1));
     this.geom.setAttribute("aColor", new THREE.BufferAttribute(this.color, 3));
     this.points = new THREE.Points(this.geom, material);
     this.points.matrixAutoUpdate = false;
@@ -103,7 +143,8 @@ class Sparkles {
   }
 
   step(dt: number) {
-    const { lifetime, size, colors, rate } = this.p;
+    const { lifetime, size, colors, rate, colorOverLifetime, sheet } = this.p;
+    const frames = sheet ? sheet.tiles[0] * sheet.tiles[1] : 1;
     if (this.samples) this.debt += rate * dt;
     for (let i = 0; i < this.max; i++) {
       this.age[i] += dt;
@@ -114,14 +155,17 @@ class Sparkles {
         this.age[i] = 0;
         this.life[i] = lifetime[0] + Math.random() * (lifetime[1] - lifetime[0]);
         this.size[i] = size[0] + Math.random() * (size[1] - size[0]);
-        const c = Math.random();
-        for (let j = 0; j < 3; j++) this.color[i * 3 + j] = colors[0][j] + (colors[1][j] - colors[0][j]) * c;
+        const c = Math.random(); // start colour: random between the two
+        for (let j = 0; j < 3; j++) this.start[i * 3 + j] = colors[0][j] + (colors[1][j] - colors[0][j]) * c;
       }
       const u = this.age[i] / this.life[i];
-      this.alpha[i] = u < 1 ? Math.sin(Math.PI * u) : 0; // colour over lifetime: in, then out
+      // colour over lifetime (dead particles: black, which adds nothing); without one, fade in and out
+      const col = u >= 1 ? this.tmp.fill(0) : colorOverLifetime ? keyed(colorOverLifetime, u, this.tmp) : this.tmp.fill(Math.sin(Math.PI * u));
+      for (let j = 0; j < 3; j++) this.color[i * 3 + j] = this.start[i * 3 + j] * col[j];
+      if (sheet && u < 1) this.frame[i] = Math.floor(keyed(sheet.frameOverTime, u, this.tmp)[0] * sheet.cycles * frames) % frames;
     }
     this.debt = Math.min(this.debt, this.max);
-    for (const n of ["position", "aSize", "aAlpha", "aColor"]) (this.geom.getAttribute(n) as THREE.BufferAttribute).needsUpdate = true;
+    for (const n of ["position", "aSize", "aFrame", "aColor"]) (this.geom.getAttribute(n) as THREE.BufferAttribute).needsUpdate = true;
   }
 
   dispose() {
@@ -138,12 +182,19 @@ export class TimedAssets {
   private readonly trains: { json: TimedJson["triggers"][number]; obj: THREE.Object3D; rest: THREE.Matrix4 }[] = [];
   private lastWall = NaN;
 
-  constructor(json: TimedJson, glb: GLTF | null, renderer: THREE.WebGLRenderer) {
+  /** texture: the clocks' particle texture (particles.texture), when it loaded. */
+  constructor(json: TimedJson, glb: GLTF | null, renderer: THREE.WebGLRenderer, texture: THREE.Texture | null) {
     this.group.name = "timedAssets";
+    const sheet = json.clocks[0]?.particles.sheet;
     this.material = new THREE.ShaderMaterial({
       vertexShader: SPARK_VERT, fragmentShader: SPARK_FRAG, transparent: true, depthWrite: false,
-      blending: THREE.AdditiveBlending,
-      uniforms: { uScale: { value: renderer.getSize(new THREE.Vector2()).y } },
+      blending: THREE.AdditiveBlending, // SrcAlpha, One
+      uniforms: {
+        uScale: { value: renderer.getSize(new THREE.Vector2()).y },
+        uTex: { value: texture },
+        uTiles: { value: new THREE.Vector2(...(sheet?.tiles ?? [1, 1])) },
+        uTextured: { value: !!texture },
+      },
     });
     for (const c of json.clocks) {
       const slots = c.roots.map(() => new Sparkles(c.particles.max, c.particles, this.material));
@@ -222,6 +273,7 @@ export class TimedAssets {
       for (const s of c.slots) s.dispose();
       c.colon?.dispose();
     }
+    (this.material.uniforms.uTex.value as THREE.Texture | null)?.dispose();
     this.material.dispose();
   }
 }

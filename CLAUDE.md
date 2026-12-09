@@ -956,9 +956,14 @@ and costumes they use.
   second, JST), the broadcast's own clock. `scripts/live_datetime.py` fits it to the video as index.json
   `dateTime` (`epochMsAtVideo0`, `utcOffsetMinutes`). `scripts/export_live_timed.py` writes
   `live/stage/3d_stage_02_timed.json` (digit sample points, slot matrices, particle values, train curves
-  and trigger times) and `_timed.glb` (the train). `src/live/timedAssets.ts` draws the sparkles as
-  additive soft round point sprites (the particle material's texture isn't exported) and shows each
-  train while the wall clock is inside a trigger window. No other live has `dateTime` yet; ALST
+  and trigger times; the clip asset's own position offset is folded into the curves), `_timed.glb` (the
+  train) and `_timed_pt_funsui_ClockWater.webp` (the digits' particle texture, a 4×4 flipbook of water
+  splashes). `src/live/timedAssets.ts` draws each digit's particles as additive point sprites with the
+  flipbook, start colour and colour over lifetime, and shows each train while the wall clock is inside a
+  trigger window. The fountain, plaza floor and roof lattice use `RS_LightMap_Unlit(CutOut)`, which
+  `stageLighting.ts` renders with the lightbake material but with their own middle factor: Shader Graph
+  converts `_DefaultLightMap_Color` (HDR, 1.98 here) to sRGB (1.35) and multiplies by the vertex colour;
+  treating it like `RS_LightBake_*` blew the clock face out to white. No other live has `dateTime` yet; ALST
   recordings send the time as a 16-byte `DateTimeConvert` (ticks + SyncTime), not decoded.
 
 ### Live archive list (`Tecotec.SchoolConnectArchiveList*`, `src/live/LiveBrowser.tsx`)

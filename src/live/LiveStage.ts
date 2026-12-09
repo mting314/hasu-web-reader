@@ -1109,8 +1109,13 @@ export class LiveStage {
       ? await this.loader.loadAsync(`${this.assetBase}/stage/${stage}_timed.glb`).catch(() => null)
       : null;
     if (glb) await this.prepareVenue(glb, true);
-    if (this.disposed) return;
-    this.timed = new TimedAssets(json, glb, this.renderer);
+    const file = json.clocks[0]?.particles.texture;
+    const texture = file
+      ? await new THREE.TextureLoader().loadAsync(`${this.assetBase}/stage/${file}`).catch(() => null)
+      : null;
+    if (texture) texture.colorSpace = THREE.NoColorSpace; // gamma-space project: sample as stored
+    if (this.disposed) return texture?.dispose();
+    this.timed = new TimedAssets(json, glb, this.renderer, texture);
     this.scene.add(this.timed.group);
     this.invalidate();
   }

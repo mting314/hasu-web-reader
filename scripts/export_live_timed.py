@@ -10,8 +10,11 @@ With×MEETS room. They run on the stream's wall clock (index.json dateTime, scri
   minutes, hiding a leading zero on the hours (UpdateClockDigit removeLeadingZero), by activating the
   `CountN` child (NumberObjects.SetActiveNumber). Each CountN is a ParticleSystem emitting from its
   digit mesh's triangles (shape type 6 Mesh, placement 2): speed 0, lifetime 0.5-1 s, size 0.05-0.1 m,
-  colour between (0.827, 0.992, 0.970) and white, 96 per second (at most 50 alive), fading in and out
-  (colour over lifetime), billboards. `colon` is always on (4 particles).
+  colour between (0.827, 0.992, 0.970) and white, 96 per second (at most 50 alive), view billboards
+  with URP Particles/Unlit additive (SrcAlpha, One): the material's _BaseMap is a 4×4 flipbook of water
+  splashes (pt_funsui_ClockWater, written beside the JSON as a webp) played once over the lifetime
+  (texture sheet animation), times the colour over lifetime (black, 0.93, 1, black). `colon` is always
+  on (4 particles).
 - PlayableDirectorTimedTrigger (Shinkansen_tsurugi49gou at 20:47:30, Shinkansen_2minutes at 19:54:30,
   20:00:30, 22:22:30, 22:31:30): plays its PlayableDirector's timeline from the trigger time (or from
   the offset into it, StartTimelineIfWithinDuration), wrap mode None. The timelines (Shinkansen2407_
@@ -163,13 +166,40 @@ def particle_params(ps_obj) -> dict:
     t = ps_obj.read_typetree()
     init = t["InitialModule"]
     life, size, col = init["startLifetime"], init["startSize"], init["startColor"]
-    return {
+    out = {
         "lifetime": [life["scalar"] if life["minMaxState"] == 0 else life["minScalar"], life["scalar"]],
         "size": [size["scalar"] if size["minMaxState"] == 0 else size["minScalar"], size["scalar"]],
         "colors": [[col["minColor"][k] for k in "rgb"], [col["maxColor"][k] for k in "rgb"]],
         "rate": t["EmissionModule"]["rateOverTime"]["scalar"],
         "max": init["maxNumParticles"],
     }
+    # colour over lifetime (a Gradient, minMaxState 1): [[t, r, g, b]] colour keys; gamma project, used as stored
+    cm = t["ColorModule"]
+    if cm["enabled"] and cm["gradient"]["minMaxState"] == 1:
+        g = cm["gradient"]["maxGradient"]
+        out["colorOverLifetime"] = [[round(g[f"ctime{i}"] / 65535, 4)] + [round(g[f"key{i}"][k], 4) for k in "rgb"]
+                                    for i in range(g["m_NumColorKeys"])]
+    # texture sheet animation (grid mode, whole sheet): frame = floor(frameOverTime(age / life) × cycles × frames)
+    uv = t["UVModule"]
+    if uv["enabled"]:
+        fot = uv["frameOverTime"]
+        if uv["mode"] != 0 or uv["animationType"] != 0 or fot["minMaxState"] != 1:
+            raise SystemExit(f"unhandled texture sheet animation {uv}")
+        out["sheet"] = {"tiles": [uv["tilesX"], uv["tilesY"]], "cycles": uv["cycles"],
+                        "frameOverTime": [[k["time"], k["value"] * fot["scalar"]] for k in fot["maxCurve"]["m_Curve"]]}
+    return out
+
+
+def particle_texture(scene: Scene, renderer_obj):
+    """The particle material's _BaseMap (URP Particles/Unlit) -> (name, PIL image), or None."""
+    t = renderer_obj.read_typetree()
+    mat = scene.resolve(renderer_obj, t["m_Materials"][0])
+    slot = dict(mat.read_typetree()["m_SavedProperties"]["m_TexEnvs"]).get("_BaseMap")
+    tex = scene.resolve(mat, slot["m_Texture"]) if slot else None
+    if tex is None:
+        return None
+    img = tex.read()
+    return img.m_Name, img.image
 
 
 def main() -> None:
@@ -184,6 +214,7 @@ def main() -> None:
     g = exporter.out.g
     g.samplers = [G.Sampler(magFilter=9729, minFilter=9987, wrapS=10497, wrapT=10497)]
     nodes = [G.Node(name=f"{a.stage}_timed", children=[])]
+    textures: set[str] = set()  # particle textures written beside the JSON
 
     for o in scene.objs:
         if o.type.name != "MonoBehaviour":
@@ -210,6 +241,14 @@ def main() -> None:
                 if pts:
                     digits[n[5:]] = {"matrix": gltf_matrix(numbers_local @ scene.local(child)), "points": pts}
                     params = particle_params(ps)
+                    tex = particle_texture(scene, scene.components(cgo)["ParticleSystemRenderer"])
+                    if tex:
+                        file = f"{a.stage}_timed_{tex[0]}.webp"
+                        if file not in textures:
+                            a.out.mkdir(parents=True, exist_ok=True)
+                            tex[1].save(a.out / file, quality=90)
+                            textures.add(file)
+                        params["texture"] = file
             roots = [gltf_matrix(scene.world(scene.resolve(o, t[k]))) for k in
                      ("tensOfHourRoot", "onesOfHourRoot", "tensOfMinutesRoot", "onesOfMinutesRoot")]
             clock_tr = scene.transform_of(go)
