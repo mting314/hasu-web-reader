@@ -47,6 +47,13 @@ DEFAULT_OUT = ROOT / "public" / "assets" / "3d" / "costume"
 MIRROR = np.diag([-1.0, 1.0, 1.0, 1.0])
 BUILTIN_QUAD = 10210  # Unity's Quad in `Library/unity default resources`
 DATA_TEXTURE_HINTS = ("controlmap", "mask", "normal", "gloss", "matcap", "_nml", "_ctrl")
+# Material slots that hold data rather than colour: these textures stay lossless whatever their file is
+# called (some control maps are misspelled, e.g. `SCSch016MegPwS_Cos_contolmap2`).
+DATA_SLOT_HINTS = ("control", "mask", "matcap", "normal", "gloss", "spec")
+
+
+def is_data_texture(name: str, slot: str | None) -> bool:
+    return any(h in name.lower() for h in DATA_TEXTURE_HINTS) or any(h in (slot or "").lower() for h in DATA_SLOT_HINTS)
 
 
 class Glb:
@@ -177,7 +184,7 @@ class CostumeExporter:
         return self._assets
 
     # --- textures and materials -----------------------------------------------------------------
-    def texture(self, assets_file, pptr: dict) -> int | None:
+    def texture(self, assets_file, pptr: dict, slot: str | None = None) -> int | None:
         obj = self.resolve(assets_file, pptr)
         if obj is None or obj.type.name != "Texture2D":
             return None
@@ -188,7 +195,7 @@ class CostumeExporter:
         img = tex.image
         name = tex.m_Name
         buf = io.BytesIO()
-        if any(h in name.lower() for h in DATA_TEXTURE_HINTS):
+        if is_data_texture(name, slot):
             img.save(buf, "WEBP", lossless=True, exact=True, method=4)  # exact: keep RGB under alpha 0 (control maps)
         else:
             img.save(buf, "WEBP", quality=92, method=4)
@@ -223,7 +230,7 @@ class CostumeExporter:
         props = tt["m_SavedProperties"]
         textures = {}
         for slot, env in props["m_TexEnvs"]:
-            ti = self.texture(obj.assets_file, env["m_Texture"])
+            ti = self.texture(obj.assets_file, env["m_Texture"], slot)
             if ti is not None:
                 textures[slot] = {"index": ti, "scale": vec(env["m_Scale"], "xy"), "offset": vec(env["m_Offset"], "xy")}
         # JSON has no inf/NaN, and the reader types floats/colors as numbers; the few properties

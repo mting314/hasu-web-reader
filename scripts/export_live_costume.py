@@ -75,6 +75,7 @@ import unity_assets as UA  # noqa: E402
 import UnityPy  # noqa: E402
 from UnityPy.helpers.MeshHelper import MeshHandler  # noqa: E402
 from export_toon_materials import COLORS, FLOATS, UBER  # noqa: E402
+from export_costume import is_data_texture  # noqa: E402
 import pygltflib as G  # noqa: E402
 
 LIVE_COSTUMES = [
@@ -86,7 +87,6 @@ LIVE_COSTUMES = [
 MAIN_TEX_SLOTS = ("_MainTex", "_MainTexture", "_BaseMap")
 SHADOW1_SLOT, SHADOW2_SLOT = "_1stShadowTex", "_2ndShadowTex"
 BLEND_SHADERS = ("Highlight", "Distortion")  # Character/ToonShader_CharacterHighlight, Character/Highlight_Distortion
-DATA_TEXTURE_HINTS = ("controlmap", "mask", "normal", "gloss", "matcap", "_nml", "_ctrl")  # as export_costume.py
 WRAP = {0: 10497, 1: 33071, 2: 33648, 3: 33071}  # Unity TextureWrapMode Repeat, Clamp, Mirror, MirrorOnce
 S = np.diag([-1.0, 1.0, 1.0, 1.0])
 
@@ -365,7 +365,7 @@ class CostumeExporter:
             self.samplers[key] = len(self.out.g.samplers) - 1
         return self.samplers[key]
 
-    def texture(self, tex_reader, webp: bool = False) -> int | None:
+    def texture(self, tex_reader, webp: bool = False, slot: str | None = None) -> int | None:
         """Embed a Texture2D once: PNG (glTF core, for the glTF material's own slots) or WebP
         (EXT_texture_webp, for textures only extras.unity refers to; lossless for masks/control maps)."""
         key = ref_key(tex_reader)
@@ -381,7 +381,7 @@ class CostumeExporter:
         buf = io.BytesIO()
         g = self.out.g
         if webp:
-            if any(h in tex.m_Name.lower() for h in DATA_TEXTURE_HINTS):
+            if is_data_texture(tex.m_Name, slot):
                 img.save(buf, "WEBP", lossless=True, exact=True, method=4)  # exact: keep RGB under alpha 0 (control maps)
             else:
                 img.save(buf, "WEBP", quality=92, method=4)
@@ -423,7 +423,7 @@ class CostumeExporter:
         embed = set(slots) if self.all_textures else {main_slot, SHADOW1_SLOT, SHADOW2_SLOT}
         tex_idx = {k: self.texture(v) for k, v in slots.items() if k in embed}
         # every other slot too, for extras.unity (the game's shader samples them all)
-        tex_idx.update({k: self.texture(v, webp=True) for k, v in slots.items() if k not in embed})
+        tex_idx.update({k: self.texture(v, webp=True, slot=k) for k, v in slots.items() if k not in embed})
 
         cull = floats.get("_CullMode", floats.get("_Cull", 2.0))
         blend = (floats.get("_SurfaceMode", 0) == 1 or floats.get("_Surface", 0) == 1
