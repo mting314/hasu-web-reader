@@ -396,6 +396,8 @@ export class LiveStage {
   /** The venue's bounds when it is a room (see setCamera), and the last camera preset chosen. */
   private roomBox: THREE.Box3 | null = null;
   private lastPreset: CameraPreset = "front";
+  /** The user orbited since the last preset (a room loading late then leaves the view alone). */
+  private cameraTouched = false;
   /** A With×MEETS room's props (props.json): each spawn's prefab root, placed under the venue. */
   private roomProps: {
     entry: PropEntry; root: THREE.Object3D; rest: { position: THREE.Vector3; quaternion: THREE.Quaternion }; screens: TvScreens | null;
@@ -465,6 +467,7 @@ export class LiveStage {
     this.controls.enableDamping = true;
     this.controls.target.set(0, 1.0, 0);
     this.controls.addEventListener("change", () => this.invalidate());
+    this.controls.addEventListener("start", () => (this.cameraTouched = true)); // the user grabbed the view
 
     this.scene.background = new THREE.Color("#10131b");
     // Scene lights for the plain look and costumes exported without their Unity materials; the
@@ -670,6 +673,7 @@ export class LiveStage {
   setCamera(preset: CameraPreset) {
     if (this.onAir) this.setOnAir(false); // a preset takes the view back from the stream's camera
     this.lastPreset = preset;
+    this.cameraTouched = false;
     const target = new THREE.Vector3(0, 1.0, 0);
     const a = this.audience.clone().setY(0).normalize();
     const side = new THREE.Vector3().crossVectors(new THREE.Vector3(0, 1, 0), a);
@@ -704,7 +708,7 @@ export class LiveStage {
         const lim = d[ax] > 0 ? room.max[ax] - 0.3 - target[ax] : room.min[ax] + 0.3 - target[ax];
         if (Math.abs(d[ax]) > 1e-6 && d[ax] * lim >= 0) k = Math.min(k, lim / d[ax]);
       }
-      pos.copy(target).addScaledVector(d, Math.max(0.1, k));
+      pos.copy(target).addScaledVector(d, Math.max(0.01, k)); // a floor only against a degenerate box
     }
     this.camera.position.copy(pos);
     this.controls.target.copy(target);
@@ -968,7 +972,9 @@ export class LiveStage {
           const size = box.getSize(new THREE.Vector3());
           if (size.x < 20 && size.z < 20) {
             this.roomBox = box;
-            if (!this.onAir) this.setCamera(this.lastPreset); // the stream's camera stays on if it's chosen
+            // re-frame the preset inside the room, unless the view was taken over meanwhile (the stream's
+            // camera, following a member, or the user orbiting)
+            if (!this.onAir && this.follow === null && !this.cameraTouched) this.setCamera(this.lastPreset);
           }
           void this.loadStageLighting();
           void this.loadDmx(gltf.scene);
@@ -1102,13 +1108,11 @@ export class LiveStage {
           .catch((e) => (console.warn(`[live] prop ${id}:`, e), null)));
       }
     }
-    const used = new Set<number>();
     for (const entry of data.props) {
       const model = await models.get(entry.prop)!;
       if (!model || this.disposed) continue;
-      // a prop spawned again (after a DestroyObject) gets its own copy
-      const scene = used.has(entry.prop) ? model.clone() : model;
-      used.add(entry.prop);
+      // every spawn is a copy of the untouched model (one shown already may have a picture on its screen)
+      const scene = model.clone();
       const root = scene.children[0] ?? scene; // the prefab root: what WorldPosition/WorldRotation move
       venue.add(scene);
       const screens = entry.images?.length ? new TvScreens(scene, this.assetBase, () => this.invalidate()) : null;

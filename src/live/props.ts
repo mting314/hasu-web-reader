@@ -102,14 +102,16 @@ export class TvScreens {
         return;
       }
       const stem = name.replace(/\.[^.]+$/, "");
-      let mat = TvScreens.cache.get(stem);
+      const side = (s.own as THREE.MeshBasicMaterial).side;
+      const key = `${stem}|${side}`;
+      let mat = TvScreens.cache.get(key);
       if (!mat) {
         mat = new THREE.TextureLoader().loadAsync(`${this.assetBase}/tv/${stem}.webp`).then((t) => {
           t.colorSpace = THREE.SRGBColorSpace;
           t.flipY = false; // the export flips v (v' = 1 - v): the picture's top row is v' = 0
-          return new THREE.MeshBasicMaterial({ map: t, side: (s.own as THREE.MeshBasicMaterial).side });
+          return new THREE.MeshBasicMaterial({ map: t, side });
         }).catch(() => null);
-        TvScreens.cache.set(stem, mat);
+        TvScreens.cache.set(key, mat);
       }
       mat.then((m) => {
         if (s.name !== name) return; // changed again meanwhile
@@ -164,8 +166,12 @@ export async function prepareProp(gltf: GLTF): Promise<THREE.Object3D> {
         const m = (mesh.material = await gamePropMaterial(src, gltf.parser)) as THREE.MeshBasicMaterial;
         if (BUILTIN_UNLIT_TEXTURE.test(unity?.shader ?? "")) m.color.setRGB(1, 1, 1); // tex2D(_MainTex) alone
       }
-      mesh.visible = mesh.userData.active !== false && mesh.userData.rendererEnabled !== false;
+      if (mesh.userData.rendererEnabled === false) mesh.visible = false;
     }),
   );
+  // the prefab's inactive GameObjects, meshes or not (their children go with them)
+  gltf.scene.traverse((o) => {
+    if (o.userData.active === false) o.visible = false;
+  });
   return gltf.scene;
 }

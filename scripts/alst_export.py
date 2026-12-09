@@ -608,8 +608,16 @@ def main() -> None:
         if ix_path.exists():  # the viewer reads props.json / camera.json only when the index says they exist
             ix = json.loads(ix_path.read_text())
             n_props = len(items.get("props", {}).get("all", []))
-            ix.pop("props", None), ix.pop("camera", None)
-            ix.update({**({"props": n_props} if n_props else {}), **({"camera": True} if camera else {})})
+            for k in ("props", "camera", "cameras", "covers"):
+                ix.pop(k, None)
+            ix.update({**({"props": n_props} if n_props else {}), **({"camera": True} if camera else {}),
+                       **({"cameras": items["cameras"]} if items.get("cameras") else {}),
+                       **({"covers": c} if (c := cover_changes(items)) else {})})
+            shadow = items.get("shadow", {}).get("changes", {})
+            for m in ix.get("members", []):
+                m.pop("footShadow", None)
+                if shadow.get(m["characterId"]):
+                    m["footShadow"] = shadow[m["characterId"]]
             ix_path.write_text(json.dumps(ix, indent=1, ensure_ascii=False))
         return
     (a.out_dir / "motion").mkdir(parents=True, exist_ok=True)
@@ -663,6 +671,8 @@ def main() -> None:
         if a.index_only:
             for cid, frames in per_member.items():
                 for fr in frames:
+                    if fr[0] - offset < 0:
+                        continue  # before the archive video, as the full export drops it
                     last_t = max(last_t, fr[0] - offset)
                     s = sums.setdefault(cid, [0.0, 0.0, 0.0])
                     for k in range(3):

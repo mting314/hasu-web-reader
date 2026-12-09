@@ -297,7 +297,8 @@ def main() -> None:
                     continue
                 # times this name is up and a known fixed camera is on air, away from the changes
                 times = [t for t in np.arange(2, end - 2, 1.0)
-                         if value_at(prop["images"], t) == joined and value_at(prop["visible"], t, 1)
+                         if prop["from"] <= t and (prop["until"] is None or t < prop["until"])  # spawned, not destroyed
+                         and value_at(prop["images"], t) == joined and value_at(prop["visible"], t, 1)
                          and (s := value_at([(r[0], r[1:]) for r in cam["switch"]], t)) and s[0] == 1 and s[1] in fixed]
                 if not times:
                     print(f"{live}: {joined}: never on screen under a fixed camera")
