@@ -90,11 +90,11 @@ recordings: the show timelines (`3d_timeline_*`) hold stage and camera clips, no
   (Localify's replay source) serves 89 ALST and 76 MRS recordings. `archive/alst/` in the bucket has
   the five ALST concerts: Bloom Garden Party (from the MEGA copy) and 撫子祭, A Day in Summer Light,
   竜胆祭 and The Buds after Snowmelt (mirrored from chocoie with `.inspect-tmp/tools/fetch_alst.py`,
-  every playlist segment checked). 17 concerts are in the viewer (`live/fes-<yyyymmdd>[-2]/`,
+  every playlist segment checked). 20 concerts are in the viewer (`live/fes-<yyyymmdd>[-2]/`,
   `public/data/live_index.json`): those 5 with `alst_export.py` (motion, `--faces`, `--subbones`,
-  `--items`), 12 MRS-era ones with `mrs_export.py` (branch `mrs-fes-live`). Not imported: 2023-12-28
-  and 2024-01-31 (downloaded to `.inspect-tmp/chocoie-mrs/`), 2023-10-30 第2部 (chocoie's copy misses a
-  segment); the six 2023-05 to 09 concerts have no recording anywhere we know of.
+  `--items`) and all 15 MRS-era ones with `mrs_export.py` (see "MRS recordings" below; the 2023 ones
+  use another motion packet). chocoie's copies of 2023-10-30 第1部 and 第2部 miss segments, shown as red
+  gaps on the timeline. The six 2023-05 to 09 concerts have no recording anywhere we know of.
 - **Run the live exporters from an up-to-date `origin/main`** (a worktree if the main checkout has
   others' uncommitted work): a pass from a stale checkout wrote costumes without `extras.unity` /
   `meshCategory` / tangents (flat shading, no member lighting; #26) and motion in world metres instead
