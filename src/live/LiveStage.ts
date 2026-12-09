@@ -42,6 +42,9 @@ export { MEMBER_COLORS };
 
 export type CameraPreset = "front" | "back" | "left" | "right" | "top";
 
+/** A viewport and its camera (LiveStage.layout): the whole canvas, or a half of it with split on. */
+type View = { cam: THREE.PerspectiveCamera; x: number; w: number; h: number; mirror: boolean };
+
 /**
  * Materials (one per submesh) of each renderer in a venue GLB, by scene path (export_live_stage.py):
  * paths from the glTF node names (GLTFLoader renames duplicates, so they come from parser.json),
@@ -624,10 +627,10 @@ export class LiveStage {
    * and the right half for the back camera. Sets each camera's aspect and projection (every frame,
    * so toggling split needs no extra call). The main view is mirrored at render time when `mirror`.
    */
-  private layout(): { cam: THREE.PerspectiveCamera; x: number; w: number; h: number; mirror: boolean }[] {
+  private layout(): View[] {
     const { x: width, y: h } = this.renderer.getSize(new THREE.Vector2());
     const half = this.split ? Math.floor(width / 2) : width;
-    const views = [{ cam: this.camera, x: 0, w: half, h, mirror: this.mirror }];
+    const views: View[] = [{ cam: this.camera, x: 0, w: half, h, mirror: this.mirror }];
     if (this.split) views.push({ cam: this.backCamera, x: half, w: width - half, h, mirror: false });
     for (const v of views) {
       v.cam.aspect = Math.max(1, v.w) / Math.max(1, h);
@@ -657,14 +660,32 @@ export class LiveStage {
     // free the HDR targets (hundreds of MB at 4K) while unused, and the back view's without split
     for (let i = bloom ? views.length : 0; i < this.bloomViews.length; i++) this.bloomViews[i]?.dispose();
     this.bloomViews.length = bloom ? Math.min(this.bloomViews.length, views.length) : 0;
-    const draw = (cam: THREE.Camera, i: number, v: (typeof views)[number]) => {
+    const draw = (cam: THREE.Camera, i: number, v: View) => {
       if (!bloom) return this.renderer.render(this.scene, cam);
       this.bloomViews[i] ??= new InspixBloom(InspixBloom.samples(this.renderer));
       this.bloomViews[i].render(this.renderer, this.scene, cam, v.w, v.h);
     };
     this.renderer.setScissorTest(this.split);
     this.culled = { members: 0, outlines: 0 };
+    // Every renderer.render() works out all the world matrices again (~7,400 nodes with the venue, ~0.8 ms),
+    // and a frame has several: the pools' depth pass (one per cull side), split view's back view. Posing
+    // is done by now, so work them out once here and let every pass reuse them (a mirrored first view
+    // works out its own before anything reads them).
+    if (views[0]?.mirror) this.scene.matrixWorldAutoUpdate = false;
+    else this.updateWorld();
+    try {
+      this.drawViews(views, draw, bloom);
+    } finally {
+      this.scene.matrixWorldAutoUpdate = true;
+      this.renderer.setScissorTest(false);
+    }
+  }
+
+  private drawViews(views: View[], draw: (cam: THREE.Camera, i: number, v: View) => void, bloom: boolean) {
     for (const [i, v] of views.entries()) {
+      // the cameras aren't in the scene: OrbitControls and the back camera's lookAt leave their world
+      // matrix a frame old, which the pools' depth (its redraw check and inverse view) would read
+      v.cam.updateMatrixWorld();
       this.renderer.setViewport(v.x, 0, v.w, v.h);
       this.renderer.setScissor(v.x, 0, v.w, v.h);
       this.prepareView(v.cam); // in unmirrored stage space: the mirror is applied below
@@ -681,23 +702,33 @@ export class LiveStage {
       mc.far = v.cam.far;
       mc.aspect = v.cam.aspect;
       mc.updateProjectionMatrix();
-      v.cam.updateMatrixWorld();
       mc.matrixWorld.copy(MIRROR_X).multiply(v.cam.matrixWorld).multiply(MIRROR_X);
       mc.matrixWorldInverse.copy(mc.matrixWorld).invert();
       // the toon shaders' light direction is a uniform, so mirror it with the scene
       const light = toonGlobals._MainLightPosition.value as THREE.Vector4;
       light.x = -light.x;
       this.scene.scale.x = -1;
-      if (this.venue?.visible && this.dmxRender) {
-        this.scene.updateMatrixWorld(); // the decals' object space comes from the mirrored matrices
-        this.dmxRender.beforeRender(this.renderer, this.scene, mc, this.dmxViewport, i);
+      try {
+        this.updateWorld(); // the mirrored draw (and the decals' object space) needs the mirrored matrices
+        if (this.venue?.visible && this.dmxRender) this.dmxRender.beforeRender(this.renderer, this.scene, mc, this.dmxViewport, i);
+        draw(mc, i, v);
+      } finally {
+        this.scene.scale.x = 1;
+        light.x = -light.x;
+        this.updateWorld(); // the next view, and posing next frame, read world matrices
       }
-      draw(mc, i, v);
-      this.scene.scale.x = 1;
-      light.x = -light.x;
-      this.scene.updateMatrixWorld(); // posing next frame reads world matrices
     }
-    this.renderer.setScissorTest(false);
+  }
+
+  /**
+   * Work out the world matrices while render() has turned the renderer's own update off. The flag also
+   * keeps updateMatrixWorld() from recomputing the scene's own matrix (the mirror's scale), so lift it:
+   * inside render(), update the scene through this, never scene.updateMatrixWorld() directly.
+   */
+  private updateWorld() {
+    this.scene.matrixWorldAutoUpdate = true;
+    this.scene.updateMatrixWorld();
+    this.scene.matrixWorldAutoUpdate = false;
   }
 
   /**
@@ -708,7 +739,6 @@ export class LiveStage {
     const ghosts: Member[] = [];
     const cull = this.cullMembers;
     if (cull) {
-      cam.updateMatrixWorld(); // the back camera was just re-aimed
       TMP_FRUSTUM.setFromProjectionMatrix(TMP_PROJ.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse));
     }
     const culled = this.culled; // summed over the frame's views (render resets it)
