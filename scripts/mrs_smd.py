@@ -62,26 +62,12 @@ WORD_BONES = ["LeftLowerLeg", "RightLowerLeg", "LeftFoot", "RightFoot", "Spine",
               "LeftToes", "RightToes", "LeftEye", "RightEye"]
 FINGERS = [("Thumb", "Thumb"), ("Index", "Index"), ("Middle", "Middle"), ("Ring", "Ring"), ("Little", "Pinky")]
 FLOAT_BONES = ["Hips", "LeftShoulder", "RightShoulder", "LeftUpperLeg", "RightUpperLeg"]
-# the other order of the four local float slots (see the docstring): slot k holds FLOAT_BONES[1 + order[k]]
+# the two orders of the four local float slots (see the docstring): slot k holds FLOAT_BONES[1 + order[k]]
 FLOAT_ORDERS = ((0, 1, 2, 3), (2, 3, 0, 1))
+ORDER_FRAMES = 30  # valid frames that settle a costume's slot order (Converter._float_order)
 ROTATE_DEFS = ["ArmBendHalf", "ArmRoll", "ArmRollHalf", "ForeArmBendHalf", "HandBendHalf", "HandRoll",
                "HandRollHalf", "UpLegBendHalf", "UpLegRoll", "UpLegRollHalf", "LegBendHalf", "LegSlide"]
 ROTATE_ORDER = [s + n for s in "LR" for n in ROTATE_DEFS] + ["LHandRollHalf2", "RHandRollHalf2"]
-
-
-def _half_turns() -> np.ndarray:
-    """The 9 half-turns among the rotations that map the coordinate axes onto each other (about an axis or
-    a face diagonal), as quaternions [9, 4] (x, y, z, w)."""
-    import itertools
-    out = []
-    for perm in itertools.permutations(range(3)):
-        for signs in itertools.product((1, -1), repeat=3):
-            m = np.zeros((3, 3))
-            for r, (c, sg) in enumerate(zip(perm, signs)):
-                m[r, c] = sg
-            if np.linalg.det(m) > 0 and np.allclose(m @ m, np.eye(3)) and not np.allclose(m, np.eye(3)):
-                out.append(_mat_to_quat(m))
-    return np.array(out)
 
 
 class Converter:
@@ -124,7 +110,6 @@ class Converter:
         self.rotate_slots = [ROTATE_ORDER.index(n.split("_", 1)[1]) for n in sub["rotate"]]
         self.move_rest = self._move_rest(costume_dir / costume / f"{costume}.glb", sub["move"])
         self.costume = costume
-        self.float_fix: list[np.ndarray | None] | None = None  # see _float_frames
         self.float_order: tuple[int, ...] | None = None  # see _float_order
 
     @staticmethod
@@ -167,56 +152,45 @@ class Converter:
         return qnorm(qmul(qmul(np.broadcast_to(pre, zy.shape), zy), np.broadcast_to(qconj(post), zy.shape)))
 
     def _float_order(self, floats: np.ndarray) -> tuple[int, ...]:
-        """Which bone each of the four local float slots holds (FLOAT_ORDERS). In the usual order the
-        shoulders sit 3 to 15 degrees from their rest rotation and the upper legs 15 to 40; read in the
-        other order, the same slots come out 160 to 180 degrees off, because a shoulder's rest
-        rotation is about a half-turn from an upper leg's. So the order with the smaller total offset
-        from rest wins (103期10月度 第1部's Tsuzuri: 57 degrees against 691; Kozue in the same live:
-        45 against about 690). Decided once per costume, from the first batch with 60 valid frames."""
+        """Which bone each of the four local float slots holds: slot k holds float bone order[k]
+        (FLOAT_ORDERS). The 2023 sender isn't in any client dump we have (see the module docstring), so
+        the order is read from the data. In the right order the shoulders sit 3 to 15 degrees from
+        their rest rotation and the upper legs 15 to 40; in the other, the same slots come out 160 to
+        180 degrees off, because a shoulder's rest rotation is about a half-turn from an upper leg's.
+        So the order with the smaller total offset from rest wins (103期10月度 第1部's Tsuzuri: 57
+        degrees against 691; Kozue in the same live: 45 against about 690). The gap is large enough
+        that a batch's own frames decide its order until one with ORDER_FRAMES valid frames settles
+        it for the costume, so no frame is written in a guessed order.
+
+        A float bone still over 120 degrees from rest in the chosen order (a real pose stays well
+        under) means a layout this doesn't know: it's reported, not corrected. #53 corrected such
+        bones with a half-turn; that was this slot order, and no 2023 recording needs it."""
         if self.float_order is not None:
             return self.float_order
         q = floats[:, 1:5]
         ok = q[np.isfinite(q).all((1, 2)) & (np.linalg.norm(q, axis=2) > 0.5).all(1)]
-        if len(ok) < 60:
-            return FLOAT_ORDERS[0]  # judged again on the next batch
+        if not len(ok):
+            return FLOAT_ORDERS[0]  # nothing to judge (empty quaternions decode as NaN anyway)
 
         def off(slot: int, node: int) -> float:
             v = qnorm(ok[:, slot])
             d = qmul(np.broadcast_to(qconj(self.rest_r[node]), v.shape), v)
-            return float(np.degrees(2 * np.arccos(np.median(np.abs(d[:, 3])))))
+            return float(np.degrees(2 * np.arccos(min(1.0, float(np.median(np.abs(d[:, 3])))))))
 
-        totals = [sum(off(k, self.float_nodes[o[k]]) for k in range(4)) for o in FLOAT_ORDERS]
-        self.float_order = FLOAT_ORDERS[int(np.argmin(totals))]
-        if self.float_order != FLOAT_ORDERS[0]:
-            print(f"  {self.costume}: float bones sent as upper legs then shoulders "
-                  f"({totals[1]:.0f} degrees from rest against {totals[0]:.0f})")
-        return self.float_order
-
-    def _float_frames(self, k: int, node: int, q: np.ndarray) -> np.ndarray:
-        """Float-quaternion bone k's rotations in the current rig's frame: identity for a matching rig. A
-        bone whose median rotation is over 120 degrees from rest (a real pose stays well under; a looser
-        test could snap a 45-degree pose to a 90-degree change) is taken to be in another bone frame,
-        and the half-turn H that brings H * recorded closest to rest is applied on the left. #53 added
-        this for 103期10月度 第1部's Tsuzuri, whose shoulders and upper legs read 180 degrees off; that
-        was the slot order (_float_order), and with the order read correctly no recording triggers it.
-        Decided once per costume, from the first batch with 60 valid frames."""
-        if self.float_fix is None:
-            self.float_fix = [None] * len(self.float_nodes)
-        c = self.float_fix[k]
-        if c is None:
-            rest = self.rest_r[node]
-            ok = q[np.isfinite(q).all(1)]  # an empty (zero) quaternion normalizes to NaN
-            B = lambda x: np.broadcast_to(x, ok.shape)  # noqa: E731
-            closeness = lambda c: np.median(np.abs(qmul(B(qconj(rest)), qmul(B(c), ok))[:, 3]))  # noqa: E731
-            c = np.array([0.0, 0.0, 0.0, 1.0])
-            if len(ok) and 2 * np.degrees(np.arccos(min(1.0, closeness(c)))) >= 120:
-                c = max(_half_turns(), key=closeness)  # a swapped pair of bone axes is a half-turn
-            if len(ok) >= 60:  # decide on enough frames; a short first batch is judged again next time
-                self.float_fix[k] = c
-                if abs(c[3]) < 0.999:
-                    bone = self.av["nodes"][node]["name"]
-                    print(f"  {self.costume} {bone}: recorded in another bone frame, applying {np.round(c, 3).tolist()}")
-        return q if abs(c[3]) >= 0.999 else qnorm(qmul(np.broadcast_to(c, q.shape), q))
+        offs = [[off(k, self.float_nodes[o[k]]) for k in range(4)] for o in FLOAT_ORDERS]
+        best = int(np.argmin([sum(x) for x in offs]))
+        order = FLOAT_ORDERS[best]
+        if len(ok) >= ORDER_FRAMES:
+            self.float_order = order
+            if order != FLOAT_ORDERS[0]:
+                print(f"  {self.costume}: float bones sent as upper legs then shoulders "
+                      f"({sum(offs[best]):.0f} degrees from rest against {sum(offs[0]):.0f})")
+            for k, deg in enumerate(offs[best]):
+                if deg > 120:
+                    bone = FLOAT_BONES[1 + order[k]]
+                    print(f"  warning: {self.costume} {bone} is {deg:.0f} degrees from rest in either slot order: "
+                          "an unknown SyncMotionData layout?")
+        return order
 
     def convert(self, blobs: list[bytes]):
         """-> body position [F, 3] (/ humanScale, packet frame), body rotation [F, 4],
@@ -251,9 +225,8 @@ class Converter:
             if node >= 0:
                 local[:, node] = packed[:, k]
         order = self._float_order(floats)
-        for k, node in enumerate(self.float_nodes):
-            slot = order.index(k)  # the slot that holds float bone k
-            local[:, node] = self._float_frames(k, node, qnorm(floats[:, slot + 1]))
+        for k in range(4):  # slot k holds float bone order[k]
+            local[:, self.float_nodes[order[k]]] = qnorm(floats[:, k + 1])
 
         muscles = np.zeros((F, 95))
         model = local.copy()  # local rotations the viewer will rebuild from the muscles
