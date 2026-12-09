@@ -507,9 +507,6 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
     return () => cancelAnimationFrame(raf);
   }, [loopOn, loopA, loopB, offsetMs, loopGap, fpsCap]);
 
-  useEffect(() => {
-    if (clockRef.current) clockRef.current.rate = rate;
-  }, [rate, index]);
 
   useEffect(() => {
     const a = audioRef.current;
@@ -623,6 +620,44 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
     setPlaying(!clock.paused);
   }, [loopOn, loopA, loopB]);
 
+  /**
+   * Hold-to-slow: Z plays at 0.5× (Shift+Z 0.25×) while held, starting playback if it was paused; letting
+   * go goes back to the chosen speed and play state. It's not a saved setting.
+   */
+  const slowRef = useRef<{ wasPlaying: boolean } | null>(null);
+  const [slowHeld, setSlowHeld] = useState(false);
+  const startSlow = () => {
+    const clock = clockRef.current;
+    if (!clock || slowRef.current) return;
+    slowRef.current = { wasPlaying: !clock.paused || resumeAtRef.current !== null };
+    setSlowHeld(true);
+    if (clock.paused && resumeAtRef.current === null) togglePlay();
+  };
+  const stopSlowRef = useRef(() => {});
+  stopSlowRef.current = () => {
+    const s = slowRef.current;
+    if (!s) return;
+    slowRef.current = null;
+    setSlowHeld(false);
+    const clock = clockRef.current;
+    if (clock && !s.wasPlaying && !clock.paused) togglePlay();
+  };
+  useEffect(() => {
+    const onUp = (e: KeyboardEvent) => e.key.toLowerCase() === "z" && stopSlowRef.current();
+    const release = () => stopSlowRef.current(); // Z let go in another window
+    window.addEventListener("keyup", onUp);
+    window.addEventListener("blur", release);
+    return () => {
+      window.removeEventListener("keyup", onUp);
+      window.removeEventListener("blur", release);
+    };
+  }, []);
+  /** The speed the clock actually plays at: the chosen one, or hold-to-slow's. */
+  const playRate = slowHeld ? (shiftHeld ? 0.25 : 0.5) : rate;
+  useEffect(() => {
+    if (clockRef.current) clockRef.current.rate = playRate;
+  }, [playRate, index]);
+
   const step = useCallback(
     (dir: 1 | -1) => {
       clockRef.current?.pause();
@@ -731,9 +766,9 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
   useEffect(() => {
     const r = recRef.current;
     if (r?.phase !== "recording") return;
-    r.rates.add(rate);
+    r.rates.add(playRate);
     if (mirror) r.mirrored = true;
-  }, [rate, mirror]);
+  }, [playRate, mirror]);
 
   // A hidden tab stops the render loop but not the audio or the recorder, which would fill the clip
   // with a still frame and run past B: pause both. Play resumes.
@@ -858,6 +893,9 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
       else if (k === "w") update({ moves: !moves });
       else if (k === "t" && index?.stage) update({ stage: !showStage });
       else if (k === "r" && recSupported) toggleRecording();
+      else if (k === "z") {
+        if (!e.repeat) startSlow();
+      }
       else handled = false;
       if (handled) e.preventDefault();
     };
@@ -968,7 +1006,11 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
             </>
           )}
           <div className="pointer-events-none absolute left-3 top-3 flex gap-1.5 text-xs">
-            {rate !== 1 && <span className="rounded bg-black/70 px-1.5 py-0.5 text-amber-300">{rate}×</span>}
+            {playRate !== 1 && (
+              <span className="rounded bg-black/70 px-1.5 py-0.5 text-amber-300">
+                {playRate}×{slowHeld && " (holding Z)"}
+              </span>
+            )}
             {mirror && <span className="rounded bg-black/70 px-1.5 py-0.5 text-sky-300">Mirrored</span>}
             {loopOn && <span className="rounded bg-black/70 px-1.5 py-0.5 text-emerald-300">Loop</span>}
             {gapLeft !== null && <span className="rounded bg-black/70 px-1.5 py-0.5 text-emerald-300">Again in {gapLeft}…</span>}
@@ -1488,7 +1530,7 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
         <section className="px-3 py-2 text-xs leading-5 text-slate-500">
           <div className="touch:hidden">
             <div><kbd>Space</kbd> play · <kbd>,</kbd>/<kbd>.</kbd> frame · <kbd>←</kbd>/<kbd>→</kbd> ±5s (<kbd>Shift</kbd> ±1s)</div>
-          <div><kbd>[</kbd>/<kbd>]</kbd> speed · <kbd>A</kbd>/<kbd>B</kbd>/<kbd>L</kbd>/<kbd>C</kbd> loop · <kbd>S</kbd> save loop</div>
+          <div><kbd>[</kbd>/<kbd>]</kbd> speed · hold <kbd>Z</kbd> 0.5× (<kbd>Shift</kbd> 0.25×) · <kbd>A</kbd>/<kbd>B</kbd>/<kbd>L</kbd>/<kbd>C</kbd> loop · <kbd>S</kbd> save loop</div>
           <div><kbd>M</kbd> mirror · <kbd>K</kbd> skeleton · <kbd>P</kbd> plain · <kbd>N</kbd> minimap · <kbd>1</kbd>–<kbd>5</kbd> cameras · <kbd>F</kbd> unfollow · <kbd>V</kbd> fan cam · <kbd>D</kbd> split</div>
           <div><kbd>W</kbd> spin &amp; walk cues · <kbd>T</kbd> 3D stage · <kbd>R</kbd> record</div>
           <div>Drag to orbit, right-drag to pan, wheel to zoom.</div>
