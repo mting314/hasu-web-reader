@@ -4,7 +4,7 @@ import {
   RotateCcw, RotateCw, Square, StepBack, StepForward, Video, Volume2, VolumeX, X,
 } from "lucide-react";
 import { ChunkStore, type LiveIndex } from "./motion";
-import { CRASH_TEXTURE_CAP_PX, LiveStage, MEMBER_COLORS, isTouch, type CameraPreset } from "./LiveStage";
+import { LiveStage, MEMBER_COLORS, isTouch, type CameraPreset } from "./LiveStage";
 import { PlaybackClock } from "./clock";
 import Minimap from "./Minimap";
 import ShareButton from "./ShareButton";
@@ -261,7 +261,7 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
   // On-device crash detection (diagnostics.ts): if the last visit died on screen (an iPhone out of
   // memory), say so and drop to Light. `?debug=1` (or the notice's Details) shows the live counters.
   const crashGuardRef = useRef<CrashGuard | null>(null);
-  const [crashNote, setCrashNote] = useState<{ report: CrashReport; lightened: boolean; smaller: boolean } | null>(null);
+  const [crashNote, setCrashNote] = useState<{ report: CrashReport; lightened: boolean } | null>(null);
   const [showDiag, setShowDiag] = useState(() => params.get("debug") === "1");
   const showDiagRef = useRef(showDiag);
   showDiagRef.current = showDiag;
@@ -275,10 +275,7 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
     const guard = new CrashGuard(liveId, qualityRef.current ?? "custom", (report) => {
       const heavy = qualityRef.current === "game" || qualityRef.current === "balanced";
       if (heavy) update(QUALITY.light.detail);
-      // phones: smaller costume textures from now on (the stage, if it's up yet; else it reads the report)
-      const stage = stageRef.current;
-      if (stage?.lowMemory) stage.lowerTextureCap(CRASH_TEXTURE_CAP_PX);
-      setCrashNote({ report, lightened: heavy, smaller: isTouch() });
+      setCrashNote({ report, lightened: heavy });
     });
     crashGuardRef.current = guard;
     return () => {
@@ -418,8 +415,6 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
     const stage = new LiveStage(containerRef.current, store, index, ASSET_BASE, base);
     stageRef.current = stage;
     (window as unknown as { __liveStage?: LiveStage }).__liveStage = stage; // for debugging in devtools
-    // a crash on this device before (reports stay until cleared): phones keep the smaller textures
-    if (stage.lowMemory && crashReports().length > 0) stage.lowerTextureCap(CRASH_TEXTURE_CAP_PX);
     stage.onPosed = (t) =>
       arrowsRef.current.update(stage, t, cueRef.current.events, cueRef.current.cid, cueRef.current.lead);
     const onResize = () => stage.resize();
@@ -1158,18 +1153,17 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
               {fs ? <Minimize2 size={14} /> : <Maximize2 size={14} />}
             </button>
           </div>
-          {showDiag && <DiagnosticsPanel diag={diag} history={history} onClose={() => setShowDiag(false)} />}
+          {showDiag && (
+            // keyed so it re-reads the stored reports when CrashGuard finds one (after the panel opened)
+            <DiagnosticsPanel key={crashNote?.report.at ?? 0} diag={diag} history={history} onClose={() => setShowDiag(false)} />
+          )}
           {(autoNote || crashNote || (homeTip && fs === "fake")) && (
             <div className="absolute left-1/2 top-14 z-10 flex w-max max-w-[90%] -translate-x-1/2 flex-col items-center gap-2 text-xs">
               {crashNote && (
                 <div className="flex items-center gap-2 rounded-lg bg-slate-900/95 py-1 pl-3 pr-1 text-slate-200 shadow-lg ring-1 ring-slate-700">
                   <span>
                     The viewer closed unexpectedly last time (probably out of memory)
-                    {crashNote.lightened || crashNote.smaller ? ", so " : ""}
-                    {[crashNote.lightened && "quality is now Light", crashNote.smaller && "costumes use smaller textures"]
-                      .filter(Boolean)
-                      .join(" and ")}
-                    .
+                    {crashNote.lightened ? ", so quality is now Light" : ""}.
                   </span>
                   <button
                     onClick={() => setShowDiag(true)}

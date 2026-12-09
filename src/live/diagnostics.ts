@@ -80,6 +80,7 @@ export class CrashGuard {
   private key: string;
   private visible = document.visibilityState === "visible";
   private timer: ReturnType<typeof setInterval>;
+  private pingTimer: ReturnType<typeof setTimeout> | null = null;
   private channel = typeof BroadcastChannel !== "undefined" ? new BroadcastChannel("live-viewer:crash-guard") : null;
 
   constructor(live: string, quality: string, onCrash: (report: CrashReport) => void) {
@@ -109,6 +110,7 @@ export class CrashGuard {
 
   stop() {
     clearInterval(this.timer);
+    if (this.pingTimer !== null) clearTimeout(this.pingTimer); // a stopped guard reports nothing
     document.removeEventListener("visibilitychange", this.onVisibility);
     window.removeEventListener("pagehide", this.onHide);
     this.channel?.removeEventListener("message", this.onMessage);
@@ -143,12 +145,14 @@ export class CrashGuard {
     };
     this.channel?.addEventListener("message", listen);
     this.channel?.postMessage({ type: "ping" });
-    setTimeout(() => {
+    this.pingTimer = setTimeout(() => {
+      this.pingTimer = null;
       this.channel?.removeEventListener("message", listen);
       const now = Date.now();
       for (const s of others) {
         const dead = this.channel ? !alive.has(s.id) : now - s.beatAt > STALE_MS;
-        if (!dead) continue;
+        // another guard (a remount, a second tab loading) may have reported it already
+        if (!dead || read<Session>(MARKER_PREFIX + s.id) === null) continue;
         remove(MARKER_PREFIX + s.id);
         const report = toReport(s);
         write(REPORTS_KEY, [...crashReports(), report].slice(-MAX_REPORTS));

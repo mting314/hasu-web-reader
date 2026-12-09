@@ -9,8 +9,8 @@
  *   until it pauses), then at most MAX_INFLIGHT at once, the playhead's chunk first;
  * - a chunk that arrives after the playhead moved away is dropped, and ready chunks further than
  *   KEEP away are evicted;
- * - a failed download is retried after RETRY_MS; a missing one (404: a live exported without lip or
- *   sub-bone data, or past its last chunk) isn't asked for again.
+ * - a failed download is retried after RETRY_MS; a missing lip or sub-bone chunk (404: a live exported
+ *   without that data, or past its last chunk) isn't asked for again.
  */
 export const RETRY_MS = 3000;
 const SETTLE_MS = 100;
@@ -35,10 +35,15 @@ export class ChunkCache<T> {
   /** Counts chunks that finished loading (the viewer redraws when one lands while paused). */
   version = 0;
 
+  /**
+   * missingIsFinal: a 404 means the chunk doesn't exist (lip and sub-bone URLs are guessed; a live may
+   * have none). Motion chunks are listed in the index, so a 404 there is retried like any other error.
+   */
   constructor(
     private name: string,
     private urlFor: (i: number) => string | null,
     private parse: (buf: ArrayBuffer) => T,
+    private missingIsFinal = true,
   ) {}
 
   get(i: number): T | undefined {
@@ -79,7 +84,7 @@ export class ChunkCache<T> {
     this.inflight.set(j, ac);
     fetch(url, { signal: ac.signal })
       .then((r) => {
-        if (r.status === 404) {
+        if (r.status === 404 && this.missingIsFinal) {
           this.failedUntil.set(j, Infinity);
           return null;
         }

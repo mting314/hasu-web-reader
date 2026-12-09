@@ -174,6 +174,7 @@ export class ChunkStore {
         return meta ? `${base}/${meta.file}` : null;
       },
       parseChunk,
+      false,
     );
   }
 

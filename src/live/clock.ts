@@ -52,13 +52,14 @@ export class PlaybackClock {
       if (this.running && this.audible && !this.holding) this.hold();
     });
     // play/pause from outside the viewer (lock screen, Control Center, media keys, unplugged headphones).
-    // Our own play()/pause() change `running` before these events arrive, so they're ignored here; the
-    // end of the audio isn't a pause (the clock runs on silently, and a seek back restarts the audio)
+    // Our own play()/pause() change `running` before these events arrive, so they're ignored here, and so
+    // is an event a later call has overtaken (`paused` is already current when the queued event runs);
+    // the end of the audio isn't a pause (the clock runs on silently, and a seek back restarts the audio)
     audio.addEventListener("pause", () => {
-      if (this.running && !audio.ended) this.pause();
+      if (this.running && audio.paused && !audio.ended) this.pause();
     });
     audio.addEventListener("play", () => {
-      if (!this.running) {
+      if (!this.running && !audio.paused) {
         this.running = true;
         this.releaseFromAudio = true;
         this.hold(audio.currentTime);

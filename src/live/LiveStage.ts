@@ -123,8 +123,6 @@ interface Rig {
   lastUsed: number;
   /** Estimated GPU bytes of the model's textures (width × height × 4, + mipmaps), worked out on load. */
   textureBytes: number;
-  /** The texture size cap it was loaded with (0 = none). */
-  textureCap: number;
 }
 
 interface LookMesh {
@@ -163,21 +161,28 @@ export const isTouch = () => typeof matchMedia !== "undefined" && matchMedia("(p
 const RIG_SWEEP_MS = 5_000;
 /**
  * Largest costume texture side on phones. The fes sweep's worst song (whole cast, mid costume change)
- * needs about 1.6 GB of textures as exported (2048 px), 1.2 GB at 1024 and 320 MB at 512; freeing
- * off-stage costumes brings the 1024 figure down further. After a crash on the device: CRASH_TEXTURE_CAP_PX.
+ * needs about 1.6 GB of textures as exported (2048 px), 1.2 GB at 1024 and 320 MB at 512.
  */
-export const TEXTURE_CAP_PX = 1024;
-export const CRASH_TEXTURE_CAP_PX = 512;
+const TEXTURE_CAP_PX = 512;
+
+type MaterialSlot = THREE.Material | THREE.Material[] | null | undefined;
+
+const materialList = (mat: MaterialSlot): THREE.Material[] => (Array.isArray(mat) ? mat : mat ? [mat] : []);
+
+/** The textures a material uses: its own texture properties and, for shader materials, its uniforms. */
+function materialTextures(mat: THREE.Material): THREE.Texture[] {
+  const out: THREE.Texture[] = [];
+  for (const v of Object.values(mat)) if (v instanceof THREE.Texture) out.push(v);
+  const uniforms = (mat as THREE.ShaderMaterial).uniforms;
+  if (uniforms) for (const u of Object.values(uniforms)) if (u?.value instanceof THREE.Texture) out.push(u.value);
+  return out;
+}
 
 /** Estimated GPU bytes of the textures a costume's materials (both looks) use: w × h × 4, + ⅓ for mipmaps. */
 function textureBytes(model: THREE.Object3D, looks: LookMesh[]): number {
   const textures = new Set<THREE.Texture>();
-  const add = (mat: THREE.Material | THREE.Material[] | null | undefined) => {
-    for (const x of Array.isArray(mat) ? mat : mat ? [mat] : []) {
-      for (const v of Object.values(x)) if (v instanceof THREE.Texture) textures.add(v);
-      const uniforms = (x as THREE.ShaderMaterial).uniforms;
-      if (uniforms) for (const u of Object.values(uniforms)) if (u?.value instanceof THREE.Texture) textures.add(u.value);
-    }
+  const add = (mat: MaterialSlot) => {
+    for (const x of materialList(mat)) for (const tex of materialTextures(x)) textures.add(tex);
   };
   model.traverse((o) => add((o as THREE.Mesh).isMesh ? (o as THREE.Mesh).material : null));
   for (const l of looks) {
@@ -381,8 +386,8 @@ export class LiveStage {
   private lastRigSweep = 0;
   /** Costumes freed so far (lowMemory), for the debug overlay. */
   freedRigs = 0;
-  /** Largest texture side for costumes loaded from now on (0 = as exported); see lowerTextureCap. */
-  textureCap = this.lowMemory ? TEXTURE_CAP_PX : 0;
+  /** Largest costume texture side (0 = as exported). */
+  readonly textureCap = this.lowMemory ? TEXTURE_CAP_PX : 0;
   private capper: TextureCapper | null = null;
 
   constructor(
@@ -735,7 +740,6 @@ export class LiveStage {
           trackSlots: new Map(),
           lastUsed: performance.now(),
           textureBytes: 0,
-          textureCap: this.textureCap,
         };
         m.ready.set(costume, rig);
         this.invalidate(); // the skeleton can be drawn now
@@ -754,7 +758,7 @@ export class LiveStage {
         if (gltf && model) {
           const color = MEMBER_COLORS[m.cid] ?? "#ffffff";
           // the game's toon shading when the export carries the Unity materials, else MeshToon
-          const cap = rig.textureCap;
+          const cap = this.textureCap;
           const capper = cap ? (this.capper ??= new TextureCapper(this.renderer)) : null;
           const loadTexture = (i: number) =>
             (gltf.parser.getDependency("texture", i) as Promise<THREE.Texture>).then((tex) =>
@@ -1155,6 +1159,14 @@ export class LiveStage {
    * starved by off-stage members or encore outfits.
    */
   preload(t0 = 0) {
+    if (this.lowMemory) {
+      // the rest load when the playhead needs them (update)
+      for (const m of this.members.values()) {
+        const costume = this.costumeAt(m, t0);
+        if (costume && this.visibleAt(m, t0)) void this.loadRig(m, costume);
+      }
+      return;
+    }
     const first: Promise<Rig | null>[] = [];
     const later: { m: Member; costume: string; sortKey: number }[] = [];
     for (const m of this.members.values()) {
@@ -1171,7 +1183,6 @@ export class LiveStage {
       }
     }
     later.sort((a, b) => a.sortKey - b.sortKey);
-    if (this.lowMemory) return; // the rest load when the playhead needs them (update)
     void Promise.all(first).then(async () => {
       let idx = 0;
       const worker = async () => {
@@ -1336,35 +1347,27 @@ export class LiveStage {
   }
 
   /**
-   * Shrink costume textures further (after a crash on this device): costumes loaded with a bigger cap
-   * are freed, and update() loads the ones still needed again (from the browser cache) at the new cap.
+   * The costumes member m needs around t (update() loads and marks them): her current one while she's
+   * on stage or comes on within RIG_LOOKAHEAD_S, and the next one if she changes into it within
+   * RIG_LOOKAHEAD_S and is on stage then.
    */
-  lowerTextureCap(px: number) {
-    if (this.textureCap && this.textureCap <= px) return;
-    this.textureCap = px;
-    for (const m of this.members.values()) {
-      for (const [costume, rig] of m.ready) {
-        if (!rig.textureCap || rig.textureCap > px) {
-          if (rig.model && !rig.loading) this.unloadRig(m, costume, rig);
-          else rig.textureCap = px; // still downloading: its textures aren't shrunk yet
-        }
-      }
-    }
-    this.invalidate();
+  private neededCostumes(m: Member, t: number): { current: string | null; next: string | null } {
+    const current = this.nextOnStage(m, t) < t + RIG_LOOKAHEAD_S ? (this.costumeEntryAt(m, t)?.costume ?? null) : null;
+    const change = m.costumes.find((c) => c.from > t && c.from < t + RIG_LOOKAHEAD_S);
+    const next = change && this.nextOnStage(m, change.from) < change.from + RIG_LOOKAHEAD_S ? change.costume : null;
+    return { current, next };
   }
 
-  /**
-   * lowMemory: free costumes that haven't been needed for RIG_IDLE_MS. A member's current costume is
-   * needed while she's on stage or comes on within RIG_LOOKAHEAD_S (update() marks it used then).
-   */
+  /** lowMemory: free costumes that aren't needed at t and haven't been for RIG_IDLE_MS. */
   private sweepRigs(t: number) {
     const now = performance.now();
     if (now - this.lastRigSweep < RIG_SWEEP_MS) return;
     this.lastRigSweep = now;
     for (const m of this.members.values()) {
-      const needed = this.nextOnStage(m, t) < t + RIG_LOOKAHEAD_S ? this.costumeEntryAt(m, t)?.costume : undefined;
+      const { current, next } = this.neededCostumes(m, t);
       for (const [costume, rig] of m.ready) {
-        if (costume !== needed && !rig.loading && rig.model && now - rig.lastUsed > RIG_IDLE_MS) this.unloadRig(m, costume, rig);
+        if (costume === current || costume === next) continue;
+        if (!rig.loading && rig.model && now - rig.lastUsed > RIG_IDLE_MS) this.unloadRig(m, costume, rig);
       }
     }
   }
@@ -1389,13 +1392,11 @@ export class LiveStage {
     const materials = new Set<THREE.Material>();
     const textures = new Set<THREE.Texture>();
     const skeletons = new Set<THREE.Skeleton>();
-    const addMaterial = (mat: THREE.Material | THREE.Material[] | null | undefined) => {
-      for (const x of Array.isArray(mat) ? mat : mat ? [mat] : []) {
+    const addMaterial = (mat: MaterialSlot) => {
+      for (const x of materialList(mat)) {
         if (materials.has(x)) continue;
         materials.add(x);
-        for (const v of Object.values(x)) if (v instanceof THREE.Texture) textures.add(v);
-        const uniforms = (x as THREE.ShaderMaterial).uniforms;
-        if (uniforms) for (const u of Object.values(uniforms)) if (u?.value instanceof THREE.Texture) textures.add(u.value);
+        for (const tex of materialTextures(x)) textures.add(tex);
       }
     };
     model.traverse((o) => {
@@ -1414,12 +1415,8 @@ export class LiveStage {
     // keep anything still used elsewhere: the stage's gradient, and textures other costumes or the venue
     // share (gameToonMaterial's 1×1 defaults, …)
     textures.delete(this.gradient);
-    const inUse = (mat: THREE.Material | THREE.Material[] | null | undefined) => {
-      for (const x of Array.isArray(mat) ? mat : mat ? [mat] : []) {
-        for (const v of Object.values(x)) if (v instanceof THREE.Texture) textures.delete(v);
-        const uniforms = (x as THREE.ShaderMaterial).uniforms;
-        if (uniforms) for (const u of Object.values(uniforms)) if (u?.value instanceof THREE.Texture) textures.delete(u.value);
-      }
+    const inUse = (mat: MaterialSlot) => {
+      for (const x of materialList(mat)) for (const tex of materialTextures(x)) textures.delete(tex);
     };
     this.scene.remove(model);
     this.scene.traverse((o) => inUse((o as THREE.Mesh).isMesh ? (o as THREE.Mesh).material : null));
@@ -1571,21 +1568,20 @@ export class LiveStage {
       if (!entry) continue;
       const costume = entry.costume;
       m.onStage = this.visibleAt(m, t);
-      // Also start members entering soon, so they don't pop in as skeletons.
-      const soon = this.nextOnStage(m, t) < t + RIG_LOOKAHEAD_S;
-      if (soon) {
+      // Also start members entering soon, so they don't pop in as skeletons, and a costume change
+      // coming up (with lowMemory nothing loaded it in the background).
+      const needed = this.neededCostumes(m, t);
+      if (needed.current) {
         this.loadRig(m, costume);
         this.preloadItems(m);
       }
-      // and a costume change coming up (with lowMemory nothing loaded it in the background)
-      const next = m.costumes.find((c) => c.from > t && c.from < t + RIG_LOOKAHEAD_S);
-      if (next && this.nextOnStage(m, next.from) < next.from + RIG_LOOKAHEAD_S) {
-        this.loadRig(m, next.costume);
-        const r = m.ready.get(next.costume);
+      if (needed.next) {
+        this.loadRig(m, needed.next);
+        const r = m.ready.get(needed.next);
         if (r) r.lastUsed = performance.now();
       }
       const rig = m.ready.get(costume) ?? null;
-      if (rig && soon) rig.lastUsed = performance.now();
+      if (rig && needed.current) rig.lastUsed = performance.now();
       for (const r of m.ready.values()) if (r !== rig && r.model) r.model.visible = false;
       const s = m.onStage ? this.store.sample(m.cid, t, this.muscles) : null;
       m.present = !!s;
