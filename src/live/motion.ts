@@ -34,6 +34,18 @@ export interface LiveIndex {
   }[];
   timelines: { start: number; timeline: string }[];
   chunks: { file: string; start: number; end: number }[];
+  /**
+   * The archive's chapters (alst_export.py --details), video seconds: a With×MEETS has no song
+   * timelines, so these (本編開始, With×MEETS AFTER 開場 / 開演; extra = the AFTER) stand in for the setlist.
+   */
+  chapters?: { name: string; start: number; extra: boolean }[];
+  /**
+   * The director's fixed cameras the stream created (alst_export.py; Unity world space, euler degrees,
+   * vertical fov): a With×MEETS room's broadcast framing, used as its front view.
+   */
+  cameras?: { name: string; position: Vec3; euler: Vec3; fov: number; index: number }[];
+  /** Number of room props in props.json (alst_export.py; With×MEETS only), absent when there is none. */
+  props?: number;
   /** [start, end] video seconds with no motion: segments missing from the recording (MRS exports). */
   gaps?: [number, number][];
 }
@@ -165,8 +177,11 @@ export function sampleTrack(tr: MemberTrack, t: number, out?: Float32Array): Sam
 /** Loads chunks on demand and keeps a small cache around the playhead (ChunkCache). */
 export class ChunkStore {
   private chunks: ChunkCache<Chunk>;
+  /** The chunk numbers the index has (isReady: a gap has nothing to wait for). */
+  private readonly have: Set<number>;
 
   constructor(base: string, readonly index: LiveIndex) {
+    this.have = new Set(index.chunks.map((c) => Math.round(c.start / index.chunkSeconds)));
     this.chunks = new ChunkCache(
       "motion",
       (i) => {
@@ -216,7 +231,9 @@ export class ChunkStore {
   }
 
   isReady(t: number): boolean {
-    return this.chunks.has(this.chunkAt(t));
+    // no chunk there: nothing to wait for (a With×MEETS without a 3D member has no motion at all)
+    const i = this.chunkAt(t);
+    return this.chunks.has(i) || !this.have.has(i);
   }
 
   stats(): ChunkCacheStats {

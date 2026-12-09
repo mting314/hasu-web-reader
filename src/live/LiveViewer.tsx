@@ -32,6 +32,14 @@ import type { StageDiagnostics } from "./LiveStage";
  */
 
 const ASSET_BASE = assetUrl("/assets/live");
+
+/** English for the archive's chapter names (the Japanese stays as the subtitle). */
+function chapterLabel(name: string): string {
+  if (name === "本編開始") return "Main stream";
+  const after = /^(?:With×MEETS|Fes×LIVE) AFTER\s*(開場|開演)?$/.exec(name);
+  if (after) return after[1] === "開場" ? "AFTER: doors open" : "AFTER";
+  return name;
+}
 const RATES = [0.1, 0.25, 0.5, 0.75, 1, 1.25, 1.5, 2];
 const CAMERAS: CameraPreset[] = ["front", "back", "left", "right", "top"];
 const FRAME = 1 / 30;
@@ -215,9 +223,11 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
       const device = JSON.parse(localStorage.getItem(DETAIL_STORAGE_KEY) ?? "null");
       // a first visit on a phone or tablet starts on Light rather than everything the game draws
       const first = device === null && isTouch() ? QUALITY.light.detail : {};
-      return { ...DEFAULTS, ...first, ...live, ...device };
+      // a With×MEETS opens in its room: the stream is the members in it, not a choreography on a floor
+      const room = liveId.startsWith("wm-") ? { stage: true } : {};
+      return { ...DEFAULTS, ...room, ...first, ...live, ...device };
     } catch {
-      return DEFAULTS;
+      return liveId.startsWith("wm-") ? { ...DEFAULTS, stage: true } : DEFAULTS;
     }
   });
   const { rate, mirror, offsetMs, hidden, skeleton, volume, muted, othersOpacity, plain, fanFacing, loopGap, segments } = settings;
@@ -385,7 +395,7 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
       label?: string; kind?: string; titleEn?: string; titleJa?: string;
     })[];
     const pretty = (s: string) => s.replace(/_\d{4}$/, "").replace(/^\w/, (c) => c.toUpperCase());
-    return tl
+    const list = tl
       .map((t, i) => ({ ...t, end: tl[i + 1]?.start ?? index.duration }))
       .filter((t) => t.kind === "song")
       .map((t) => ({
@@ -394,7 +404,12 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
         start: Math.max(0, t.start),
         end: t.end,
       }));
+    if (list.length || !index.chapters?.length) return list;
+    // no songs (a With×MEETS): the archive's chapters instead
+    const ch = index.chapters;
+    return ch.map((c, i) => ({ label: chapterLabel(c.name), sub: c.name, start: c.start, end: ch[i + 1]?.start ?? index.duration }));
   }, [index]);
+  const byChapter = !!index?.chapters?.length && !(index.timelines as { kind?: string }[]).some((t) => t.kind === "song");
 
   // load the live index
   useEffect(() => {
@@ -1025,7 +1040,7 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
         <span className="truncate text-slate-400">{index?.title ?? "Loading…"}</span>
         {currentSong && (
           <span className="hidden rounded bg-amber-500/15 px-2 py-0.5 text-amber-200 wide:inline">
-            ♪ {currentSong.label}
+            {byChapter ? "" : "♪ "}{currentSong.label}
             {currentSong.sub && <span className="ml-1.5 font-jp text-amber-200/70">{currentSong.sub}</span>}
           </span>
         )}
@@ -1414,6 +1429,11 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
             Members
             <Help text="Eye: show or hide her. S: solo (hide everyone else). Crosshair: follow her with the camera. Camera: fan cam, a close-up that tracks her." />
           </div>
+          {index && index.members.length === 0 && (
+            <div className="text-xs text-slate-500">
+              Nobody was on screen in 3D: this stream showed a still image the whole time. The room and its sound are here.
+            </div>
+          )}
           {index?.members.map((m) => {
             const off = hidden.includes(m.characterId);
             const away = !onStage.has(m.characterId);
@@ -1572,7 +1592,7 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
           )}
         </section>
         <section className="border-b border-slate-800 px-3 py-2">
-          <div className="mb-1 font-medium text-slate-300">Setlist</div>
+          <div className="mb-1 font-medium text-slate-300">{byChapter ? "Chapters" : "Setlist"}</div>
           {songs.map((s) => (
             <div key={s.start} className={`flex items-center gap-2 py-0.5 touch:py-1.5 ${currentSong?.start === s.start ? "text-amber-200" : "text-slate-300"}`}>
               <button onClick={() => seek(s.start)} className="w-12 shrink-0 text-left font-mono text-xs text-slate-500 hover:text-white touch:py-2">
@@ -1582,7 +1602,7 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
                 <span className="block truncate">{s.label}</span>
                 {s.sub && <span className="block truncate font-jp text-xs text-slate-500">{s.sub}</span>}
               </button>
-              <button onClick={() => loopSong(s)} className="text-slate-500 hover:text-emerald-300 touch:p-2.5" title="Loop this song">
+              <button onClick={() => loopSong(s)} className="text-slate-500 hover:text-emerald-300 touch:p-2.5" title={byChapter ? "Loop this chapter" : "Loop this song"}>
                 <Repeat size={13} />
               </button>
             </div>

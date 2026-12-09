@@ -707,6 +707,62 @@ the formats are in `scripts/mrs_export.py`'s docstring. In short:
   the chapters (a song timeline starts a few seconds after its chapter) and sets `stage` from
   `live_location_id`. No lighting.
 
+### With×MEETS (`withmeets_batch.py`)
+
+The With×MEETS streams (archive list `live_type` 2, 369 of them) were broadcast like the concerts,
+so their recordings decode the same way: 84 ALST (2025-05-29 to 2026-03-28, every stream from then
+on) and 61 MRS (2023-11 to 2025-05); the other 224 have only their video. ALST recordings are 50 to
+190 MB, a live folder about 100 MB (`live/wm-<yyyymmdd>[-n]/`, the recording folder's JST date).
+`scripts/withmeets_batch.py <archive names | --all>` mirrors nothing itself (fetch with
+`.inspect-tmp/tools/fetch_alst.py`, giving it an archive list filtered to With×MEETS: a few names
+repeat across the list) and, per stream, remuxes `audio.m4a` from the bucket's HLS audio, measures
+the video offset, runs `alst_export.py` (full, `--faces`, `--subbones`) and exports the rooms, props
+and costumes they use.
+- **The archive video starts about 540 s into the recording.** The recording starts when the room
+  opens (the archive list's `live_start_time`); the video when the stream went on air, the details'
+  `unixtime_live_rec_started` (whole seconds; 535 to 540 s later for every With×MEETS, about 0 for the
+  concerts). `scripts/alst_audio_sync.py` measures it from the recording's program audio
+  (MusicBroadcaster updates: `07 00 11`, u16 sequence, `01 00`, u32 48000, u16 2, 4 bytes, f64 send
+  time, u32 length, a 20 ms Opus frame), 0.0 to 0.6 s past `unixtime_live_rec_started` in the pilots;
+  `alst_export.py --video-offset` shifts every output and drops what was recorded before the video.
+  Without it the motion is 9 minutes off (checked against the video: the dance in Edel Noteの練習配信
+  at 680 to 720 s). The video ends about 2 minutes before the recording.
+- **Venues are rooms** (`livelocations`: 3 部室, 6/41 花帆, 7 レッスンルーム, 9/40 さやか, 10 綴理, 11 梢,
+  12 慈, 15 瑠璃乃, 24 撮影スタジオ, 27 吟子, 28 姫芽, 29 小鈴, 31 八重咲ステージ_with用, 32 泉, 34 セラス;
+  `live_location_id` 0 for most early streams). Every one is in the iOS dump as
+  `Assets/.../Live/3d/Scenes/3d_stage_NN.unity` (06 and 41 have no `_svc` shader-variant bundle, the
+  others do). Their materials use `Ip0013/BG/unlit_lightmap_uv2_cull` (every room material enables
+  `_IGNOREDIRECTIONALLIGHT_ON`, whose forward program is `base × _TintBaseColor × clamp(_LightMap(uv2) ×
+  _TintLightMapColor + 1 - _LightMapBlend) × _EmissiveIntensity`; the lightmap is the material's own
+  texture, the scenes have no Unity lightmaps; `createRoomBgMaterial` in `src/live/stageLighting.ts`),
+  URP Unlit and Unity's built-in `Unlit/Texture` (`unity_builtin_extra` 10752 in the APK's
+  `data.unity3d`: the texture alone). ChLight is the concerts' (white ×1 at (45, 180, 0), culling
+  mask everything) and the ambient probe within 1%, but **rooms have no bloom volume**:
+  `export_live_stage.py` writes `scenes[0].extras.bloom` (the InspixBloomVolume values, or `false`;
+  pygltflib drops `null`) and the viewer renders without bloom then. The concert presets put the
+  camera outside a room's walls: in a room (a venue under 20 m across) the front view is the stream's
+  fixed camera and the others stay inside the room's bounds.
+- **Room props**: `Prefabs/ScenePropManipulator` (5.1.0 dump.cs `ScenePropManipulator`):
+  SyncProperties 0 propId (masterdata `liveprops`; the prefab `3d_prop_<id:03>`), 1 WorldPosition, 2
+  WorldRotation, 3 IsVisible, 4 AnimationTrigger, re-sent every segment. `CreatePropFromMasterId`
+  (RVA 0x502382C) instantiates the prefab at its own world pose, only if the venue lists the prop
+  (`LiveLocationsMasterExtension.PropsIdsArray`, `livelocations` column 3); the position/rotation
+  handlers set the prop's world transform. Most props never move. `alst_export.py` writes
+  `props.json` (and `index.json` `props` = their count); props are exported with
+  `export_costume.py 3d_prop_NNN --out public/assets/live/prop` (`src/live/props.ts`). RpcId 10 on the
+  whiteboard carries an image name (`<hash>.jpg`, what was drawn on it); not available.
+- **Cameras**: `Prefabs/Camera/FixedCamera` InitData is a MemoryPack `CreatedFixedCameraInitialParam`
+  after a 20-byte SyncProperty header (name, position, euler, viewSize = vertical fov, bool, Index);
+  `index.json` `cameras`. かほとるりでおしゃべり配信！ at 600 s from it matches the archive frame.
+  `Cameraman` (30 Hz) and `SwitchReceiver` (the cuts) aren't used yet. Dance-practice streams show
+  the video mirrored.
+- **Some streams have no 3D member**: 朗読するよ！ (2025-10-16) shows a still image the whole time
+  (`CoverImageReceiver`; no costume, no MotionCommunicator). They export with `members: []` (room,
+  props, audio, chapters) and the viewer says so.
+- Chapters: `alst_export.py --details` writes the archive details' `chapters` (本編開始, With×MEETS AFTER
+  開場 / 開演; `extra` = the AFTER), which the viewer lists in place of the setlist. The AFTER is in
+  the recordings.
+
 ### Live venue and its lighting (`export_live_stage.py`, `export_live_lighting.py`, `export_live_dmx.py`)
 
 - **Venue**: `scripts/export_live_stage.py 3d_stage_39` exports the scene bundle
@@ -865,7 +921,7 @@ the formats are in `scripts/mrs_export.py`'s docstring. In short:
     `MimicLensFlareByBeamCylinder` lens flares, Densyoku/blinder renderers not attached to fixtures,
     and the audience penlights (`AudiencePenlightTrack`).
 
-### Fes×LIVE archive list (`Tecotec.SchoolConnectArchiveList*`, `src/live/LiveBrowser.tsx`)
+### Live archive list (`Tecotec.SchoolConnectArchiveList*`, `src/live/LiveBrowser.tsx`)
 
 The choreo viewer's live browser (`live.html` without `?live=`, or its header's Archive button)
 copies the game's archive tab. RVAs are **5.1.0** (`data-inspect/client-dump-5.1.0/`):
@@ -882,7 +938,10 @@ copies the game's archive tab. RVAs are **5.1.0** (`data-inspect/client-dump-5.1
   (`TextAutoScroll`: ctor defaults wait 3 s, scroll 10 s, gap 50), playing time
   (`SchoolText.ToTimeSpanString` 0x441A0BC: `hh\:mm\:ss` from an hour, else `mm\:ss`), With Star
   icons (`SetWithStar`: icon i on when i < the player's `earned_star_count`) and the アフター icon
-  (`GetAfterType`: always None for Fes×LIVE, `live_type` 1).
+  (`GetAfterType` 0x406BCFC: None for Fes×LIVE, `live_type` 1; else None without an AFTER, CanWatchAfter
+  or CanNotWatchAfter by the player's admission).
+- The two アフター filter rows are `FilterAfterExist` (an AFTER or not: `has_extra`) and
+  `FilterAfterAdmission` (the player's own admission). The browser has the first only (`hasAfter`).
 - `ArchiveFilterPopup`: live type (指定なし / Fes×LIVE / With×MEETS), the two アフター rows (only
   interactable for With×MEETS, `UpdateAfterFilterInteractables` 0x4066D10) and per character
   指定なし / 出演 / 非出演 (`FilterCharacterCasting`); `ArchiveSortPopup`: the response's
@@ -895,7 +954,8 @@ copies the game's archive tab. RVAs are **5.1.0** (`data-inspect/client-dump-5.1
 `scripts/build_live_index.py` writes `public/data/live_index.json` (committed) from the archive list
 (`.inspect-tmp/llll-alfa/chocoie/archive.json`), the archive details (characters, venue) and the
 exported lives in the bucket (matched by `index.json` `liveStart` = `live_start_time`), and converts
-the thumbnails (MEGA `Assets/llll-assets-feslive.7z`; the asset server no longer serves them) to
+the thumbnails (MEGA `Assets/llll-assets-feslive.7z` and `llll-assets-with_meets.7z`: all but 2 of
+the 369 With×MEETS ones, plus 4 `cover_image`s; the asset server no longer serves them) to
 `live/thumbnails/<uuid>.webp`. Re-run it after exporting a live; archives without an export are listed
 locked.
 

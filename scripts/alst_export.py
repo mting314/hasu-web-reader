@@ -33,8 +33,9 @@ Standard library only, so it runs with the transfer VM's python3.
 
 Usage:
   alst_export.py <alst dir> <out dir> --live-start 2026-03-30T10:50:00.489Z [--chunk-seconds 60]
-  (--faces, --subbones and --items write only lip/expressions, sub-bones or items.json; a full or
-  --index-only export also writes items.json, the hand props)
+  (--faces, --subbones and --items write only lip/expressions, sub-bones or items.json + props.json;
+  a full or --index-only export also writes items.json, the hand props, and props.json, a
+  With×MEETS room's props)
 """
 from __future__ import annotations
 
@@ -58,6 +59,26 @@ def playlist_segments(folder: Path) -> list[Path]:
     m3u8 = next(folder.glob("*.m3u8"))
     names = [l.strip() for l in m3u8.read_text().splitlines() if l.strip() and not l.startswith("#")]
     return [folder / n for n in names]
+
+
+def missing_segments(folder: Path, segments: list[Path], video_offset: float) -> list[list[float]]:
+    """[start, end] video seconds of the playlist's segments that aren't in the folder (a mirror that
+    lacks a few), merged; each segment covers its #EXTINF seconds from the recording's start."""
+    m3u8 = next(folder.glob("*.m3u8"))
+    durations = [float(l.split(":", 1)[1].split(",")[0]) for l in m3u8.read_text().splitlines() if l.startswith("#EXTINF")]
+    if len(durations) != len(segments):
+        durations = [10.0] * len(segments)
+    gaps, t = [], 0.0
+    for seg, d in zip(segments, durations):
+        if not seg.exists() or seg.stat().st_size == 0:
+            a, b = max(0.0, t - video_offset), t + d - video_offset
+            if b > 0:
+                if gaps and abs(gaps[-1][1] - a) < 1e-6:
+                    gaps[-1][1] = round(b, 3)
+                else:
+                    gaps.append([round(a, 3), round(b, 3)])
+        t += d
+    return gaps
 
 
 def costume_owner(blob: bytes) -> int | None:
@@ -128,6 +149,80 @@ def track_item(items: dict, kind: int, tid, fields: dict, t: float) -> None:
         open_.pop(tid)["until"] = t  # the id is free again: a later spawn with it is a new prop
 
 
+def fixed_camera(blob: bytes) -> dict | None:
+    """A Prefabs/Camera/FixedCamera spawn's InitData: the SyncProperty header (u8, i32 length, u8, i32
+    count, u8 RpcId 0, i32 length), then a MemoryPack CreatedFixedCameraInitialParam: member count, a
+    UTF-8 string (i32 ~char count, i32 byte count, bytes), Vector3 position, Vector3 euler angles (Unity
+    degrees), f32 viewSize (the vertical field of view of a created camera:
+    FixedCamera.ConvertPhysicalCameraParamsIfNeeded), bool, i32 Index. -> {name, position, euler, fov,
+    index} in Unity world space, or None."""
+    o = 20
+    if len(blob) < o + 8:
+        return None
+    n = struct.unpack_from("<i", blob, o + 4)[0]
+    if n < 0 or len(blob) < o + 8 + n + 33:
+        return None
+    name = blob[o + 8:o + 8 + n].decode("utf-8", "replace")
+    *v, fov, _, idx = struct.unpack_from("<3f3ff?i", blob, o + 8 + n)
+    return {"name": name, "position": [round(x, 4) for x in v[:3]], "euler": [round(x, 3) for x in v[3:]],
+            "fov": round(fov, 3), "index": idx}
+
+
+def track_prop(items: dict, kind: int, tid, fields: dict, t: float) -> None:
+    """Follow the room props of a With×MEETS: the stream's ScenePropManipulator objects (5.1.0
+    dump.cs, an AlstromeriaComponent). SyncProperties: 0 propId (i32, masterdata liveprops), 1
+    WorldPosition (Vector3), 2 WorldRotation (Quaternion), 3 IsVisible (bool), 4 AnimationTrigger
+    (string). CreatePropFromMasterId (RVA 0x502382C) instantiates the prop's prefab only if the venue
+    lists it (LiveLocationsMasterExtension.PropsIdsArray), under the manipulator at the prefab's own
+    world pose; the WorldPosition/WorldRotation handlers then set the prop's world transform. Most props
+    never send them and stay where the prefab puts them. The state is re-sent in every segment, so
+    only changes are kept. t is the record time (video seconds), like the hand props.
+    items["props"]: {"open": {object id: entry}, "all": [entry]}."""
+    t = round(max(0.0, t), 3)
+    props = items.setdefault("props", {})
+    open_ = props.setdefault("open", {})
+    if kind == 128 and A.spawn_name(fields.get(10, [b""])[0]) == "Prefabs/ScenePropManipulator":
+        init = item_init(fields.get(11, [b""])[0])
+        if tid in open_ or len(init.get(0, b"")) < 4:
+            return
+        entry = {"prop": struct.unpack_from("<i", init[0])[0], "from": t, "until": None,
+                 "visible": [], "position": [], "rotation": [], "trigger": []}
+        open_[tid] = entry
+        props.setdefault("all", []).append(entry)
+    elif kind == 129 and tid in open_:
+        e = open_[tid]
+        for method, blob in zip(fields.get(9, []), fields.get(10, [])):
+            if method == 1 and len(blob) >= 12:
+                key, val = "position", [round(v, 4) for v in struct.unpack_from("<3f", blob)]
+            elif method == 2 and len(blob) >= 16:
+                key, val = "rotation", [round(v, 5) for v in struct.unpack_from("<4f", blob)]
+            elif method == 3 and blob[:1] in (b"\0", b"\1"):
+                key, val = "visible", blob[0]
+            elif method == 4 and len(blob) >= 4:
+                (n,) = struct.unpack_from("<i", blob)
+                key, val = "trigger", blob[4:4 + max(0, n)].decode("utf-8", "replace")
+            else:
+                continue  # RpcId 10 = an image name for the whiteboard / TV (AlstTvScreenReceiver)
+            if not e[key] or e[key][-1][1] != val:
+                e[key].append([t, val])
+    elif kind == 130 and tid in open_:
+        open_.pop(tid)["until"] = t
+
+
+def write_props(items: dict, out_dir: Path) -> None:
+    """<out>/props.json: {"format", "props": [{"prop" (liveprops id, prefab 3d_prop_<id:03>), "from",
+    "until" (null = to the end), "visible", "position" (Unity world metres), "rotation" (Unity x, y, z, w),
+    "trigger" (Animator trigger names): [[t, value], ...] changes only}]}. Written only when the
+    recording has props (the With×MEETS rooms; no concert spawns any)."""
+    objects = items.get("props", {}).get("all", [])
+    if not objects:
+        return
+    (out_dir / "props.json").write_text(json.dumps(
+        {"format": "live-props/1", "props": sorted(objects, key=lambda o: (o["prop"], o["from"]))},
+        separators=(",", ":")))
+    print(f"wrote props.json: {len(objects)} props {sorted({o['prop'] for o in objects})}")
+
+
 def write_items(items: dict, out_dir: Path) -> None:
     """<out>/items.json: {"format", "members": {character id: [{"item", "from", "until" (null = to
     the end), "visible": [[t, 0|1], ...] (changes only, starting at "from")}]}}."""
@@ -169,6 +264,7 @@ def scan_segment(path: Path, live_start_us: int, owners: dict, costumes: dict, o
                 tid = fields.get(8, [None])[0]
                 if items is not None:
                     track_item(items, kind, tid, fields, (rec_ts - live_start_us) / 1e6)
+                    track_prop(items, kind, tid, fields, (rec_ts - live_start_us) / 1e6)
                 if kind == 128:
                     name = A.spawn_name(fields.get(10, [b""])[0])
                     extra = fields.get(11, [b""])[0]
@@ -180,6 +276,10 @@ def scan_segment(path: Path, live_start_us: int, owners: dict, costumes: dict, o
                         receivers[tid] = ("visible", A.spawn_character(extra))
                     elif name == "LipCommunicator":
                         receivers[tid] = ("lip", A.spawn_character(extra))
+                    elif name == "Prefabs/Camera/FixedCamera" and items is not None:
+                        cam = fixed_camera(extra)
+                        if cam and cam not in items.setdefault("cameras", []):
+                            items["cameras"].append(cam)
                     elif name == "ExpressionCommunicator":
                         receivers[tid] = ("expr", A.spawn_character(extra))
                     elif name.startswith("3d_costume_"):
@@ -235,6 +335,18 @@ def drop_reset_frames(members: dict[int, list]) -> dict[int, list]:
     """{cid: frames} without the tracking-restart frames (and members left with none)."""
     members = {cid: [f for f in frames if not is_reset_frame(f)] for cid, frames in members.items()}
     return {cid: frames for cid, frames in members.items() if frames}
+
+
+def details_fields(details: dict) -> dict:
+    """index.json fields from the archive details (get_fes_archive_data): "chapters" [{name, start
+    (video seconds), extra (the With×MEETS AFTER, for fans past the gift threshold)}] and "stage"
+    (live_location_id = the venue scene number, 3d_stage_NN; With×MEETS rooms are livelocations 3,
+    6, 7, ...). Concerts label their setlist from timelines instead (live_setlist.py)."""
+    out: dict = {"chapters": [{"name": c["name"], "start": c["play_time_second"], "extra": bool(c.get("is_extra"))}
+                              for c in sorted(details.get("chapters", []), key=lambda c: c["play_time_second"])]}
+    if details.get("live_location_id"):
+        out["stage"] = f"3d_stage_{int(details['live_location_id']):02d}"
+    return out
 
 
 def write_chunk(path: Path, start: float, end: float, members: dict[int, list], offset: float) -> int:
@@ -294,6 +406,8 @@ def write_faces(out_dir: Path, faces: dict, offset: float, chunk_seconds: float)
     for cid, frames in faces["lip"].items():
         for sent, mouth in frames.items():
             t = sent - offset
+            if t < 0:
+                continue  # before the archive video
             by_chunk.setdefault(max(0, int(t // chunk_seconds)), {}).setdefault(cid, []).append((t, mouth))
     total = 0
     for idx, members in sorted(by_chunk.items()):
@@ -338,18 +452,30 @@ def main() -> None:
     ap.add_argument("--index-only", action="store_true", help="rebuild index.json, keep the existing chunks")
     ap.add_argument("--faces", action="store_true", help="only write lip chunks + expressions.json")
     ap.add_argument("--subbones", action="store_true", help="only write sub-bone chunks (sub/chunk_NNNN.bin)")
-    ap.add_argument("--items", action="store_true", help="only write items.json (hand props; a full export writes it too)")
+    ap.add_argument("--video-offset", type=float, default=0.0,
+                    help="seconds from --live-start (the recording's start) to the archive video's start: about "
+                         "540 for a With×MEETS, whose video starts when the stream went on air (measure it with "
+                         "alst_audio_sync.py); motion recorded before the video is dropped")
+    ap.add_argument("--details", type=Path,
+                    help="the archive's details JSON (archives_metadata/<id>.json): chapters and stage (With×MEETS)")
+    ap.add_argument("--items", action="store_true", help="only write items.json (hand props) and props.json (room props); a full export writes them too")
     a = ap.parse_args()
 
     live_start = datetime.datetime.fromisoformat(a.live_start.replace("Z", "+00:00"))
-    live_start_us = int(live_start.timestamp() * 1e6)
+    # the clock's 0 is the archive video's start
+    live_start_us = int(live_start.timestamp() * 1e6) + round(a.video_offset * 1e6)
     segments = playlist_segments(a.alst_dir)
+    gaps = missing_segments(a.alst_dir, segments, a.video_offset)
+    if gaps:
+        print(f"{len(segments) - sum(s.exists() for s in segments)} segments missing from the mirror: gaps {gaps}")
+    segments = [s for s in segments if s.exists() and s.stat().st_size > 0]
     if a.items:
         a.out_dir.mkdir(parents=True, exist_ok=True)
         items: dict = {}
         for seg in segments:
             scan_segment(seg, live_start_us, {}, {}, [], items=items)
         write_items(items, a.out_dir)
+        write_props(items, a.out_dir)
         return
     (a.out_dir / "motion").mkdir(parents=True, exist_ok=True)
 
@@ -357,7 +483,9 @@ def main() -> None:
     owners, costumes, offsets = {}, {}, []
     for seg in segments[:: max(1, len(segments) // 20)]:
         scan_segment(seg, live_start_us, owners, costumes, offsets)
-    offset = statistics.median(offsets)
+    # no motion packets: a stream without a 3D member (a With×MEETS that showed only a cover image);
+    # it still gets an index (no members), the props and chapters
+    offset = statistics.median(offsets) if offsets else 0.0
     print(f"{len(segments)} segments; packet time - video time = {offset:.3f}s (from {len(offsets)} packets)")
 
     # Pass 2: stream every segment into fixed-length chunks.
@@ -411,8 +539,10 @@ def main() -> None:
         for cid, frames in per_member.items():
             for fr in frames:
                 vt = fr[0] - offset
+                if vt < 0:
+                    continue  # recorded before the archive video starts (the With×MEETS waiting room)
                 last_t = max(last_t, vt)
-                idx = max(0, int(vt // a.chunk_seconds))
+                idx = int(vt // a.chunk_seconds)
                 if idx in flushed:
                     late += 1
                     continue
@@ -477,6 +607,11 @@ def main() -> None:
         "title": a.title,
         "video": a.video,
         "liveStart": a.live_start,
+        **({"videoOffset": a.video_offset} if a.video_offset else {}),
+        # the director's fixed cameras the stream created (a With×MEETS room's broadcast framing)
+        **({"cameras": items["cameras"]} if items and items.get("cameras") else {}),
+        # props.json is written (room props; the viewer fetches it only then)
+        **({"props": len(items["props"]["all"])} if items and items.get("props", {}).get("all") else {}),
         "packetClockOffset": offset,
         "duration": last_t,
         "chunkSeconds": a.chunk_seconds,
@@ -488,6 +623,7 @@ def main() -> None:
                      "frames": n_frames.get(cid, 0)} for cid in sorted(sums)],
         "timelines": timelines,
         "chunks": sorted(chunks, key=lambda c: c["start"]),
+        **({"gaps": gaps} if gaps else {}),
     }
     # Keep what later steps added to an existing index: top-level keys this script doesn't write
     # (stage, videoDelay, ...) and live_setlist.py's timeline labels/titles. stageCentre and member
@@ -502,8 +638,14 @@ def main() -> None:
         for t in index["timelines"]:
             old_t = notes.get((t["timeline"], round(t["start"], 1)), {})
             t.update({k: v for k, v in old_t.items() if k not in ("start", "timeline")})
+    if a.details:
+        details = json.loads(a.details.read_text())
+        index.update(details_fields(details))
+        # a stream without a 3D member has no motion to measure its length from: the video's
+        index["duration"] = max(index["duration"], details.get("total_play_time_second_including_extra") or 0)
     (a.out_dir / "index.json").write_text(json.dumps(index, indent=1, ensure_ascii=False))
     write_items(items or {}, a.out_dir)
+    write_props(items or {}, a.out_dir)
     print(f"wrote {len(chunks)} chunks ({total_bytes / 1e6:.1f} MB), {len(index['members'])} members, "
           f"duration {last_t:.0f}s -> {a.out_dir}")
 
