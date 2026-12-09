@@ -157,7 +157,7 @@ const DEFAULTS: Settings = {
   rate: 1, mirror: false, offsetMs: 0, hidden: [], skeleton: false, volume: 1, muted: false,
   othersOpacity: 1, fanFacing: false, loopGap: 0, segments: [],
   split: false, minimap: true,
-  moves: false, stage: false, covers: true,
+  moves: false, stage: false, covers: false,
   ...QUALITY.game.detail,
 };
 /**
@@ -167,6 +167,7 @@ const DEFAULTS: Settings = {
  */
 const SETTINGS_RESETS: Record<number, (keyof Settings)[]> = {
   2: ["moves", "fanFacing"], // the spin & walk cues and the fan cam staying in front start off
+  3: ["covers"], // the stream's still images start off: the 3D room shows through the breaks
 };
 const SETTINGS_VERSION_KEY = "live-viewer:settings-version";
 function migrateSavedSettings() {
