@@ -301,16 +301,19 @@ export function createSignerHandler({
   const cache = new Map();
   const inflight = new Map();
 
+  // one entry per object, re-signed when the client's version changes: random ?v= values can't grow
+  // the cache or evict other objects' signatures
   async function getCachedSignedUrl(method, objectKey, version = "") {
-    const cacheKey = `${method}:${objectKey}:${version}`;
+    const cacheKey = `${method}:${objectKey}`;
     const nowMs = Date.now();
     const hit = cache.get(cacheKey);
-    if (hit && nowMs < hit.expiresAt) {
+    if (hit && hit.version === version && nowMs < hit.expiresAt) {
       return hit.url;
     }
     if (hit) cache.delete(cacheKey);
 
-    let pending = inflight.get(cacheKey);
+    const flightKey = `${cacheKey}:${version}`;
+    let pending = inflight.get(flightKey);
     if (!pending) {
       pending = signUrl({ bucket, objectKey, method })
         .then((url) => {
@@ -318,13 +321,13 @@ export function createSignerHandler({
             const oldestKey = cache.keys().next().value;
             if (oldestKey !== undefined) cache.delete(oldestKey);
           }
-          cache.set(cacheKey, { url, expiresAt: Date.now() + cacheTtlMs });
+          cache.set(cacheKey, { url, version, expiresAt: Date.now() + cacheTtlMs });
           return url;
         })
         .finally(() => {
-          inflight.delete(cacheKey);
+          inflight.delete(flightKey);
         });
-      inflight.set(cacheKey, pending);
+      inflight.set(flightKey, pending);
     }
     return pending;
   }

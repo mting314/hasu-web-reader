@@ -14,3 +14,6 @@ for prefix in story/voice assets/charaicon 3d/motions 3d/ppadv bgm; do
   gcloud storage ls "$BUCKET/$prefix/**"
 done | sed "s|^$BUCKET/||" | grep -v '/$' | LC_ALL=C sort > "$OUT"
 echo "$(wc -l < "$OUT" | tr -d ' ') paths -> $OUT"
+
+# asset URLs carry their directory's version: refresh it too (commit src/assetVersions.ts and deploy)
+uv run "$(dirname "$0")/update_asset_versions.py"

@@ -115,9 +115,11 @@ function matchesPrefix(relPath: string): boolean {
 function versioned(path: string): string {
   const q = path.indexOf("?");
   const file = q < 0 ? path : path.slice(0, q);
-  // a directory (a prop's textureDir) gets joined with file names: those URLs are versioned below
-  if (file.endsWith("/") || /[?&]v=/.test(path)) return path;
-  let dir = file.slice(0, file.lastIndexOf("/"));
+  // only files (a name with an extension): a directory base (a prop's textureDir, `/assets/live/costume`)
+  // gets joined with file names, and those URLs are versioned when they come through here
+  const slash = file.lastIndexOf("/");
+  if (slash < 0 || !file.slice(slash + 1).includes(".") || /[?&]v=/.test(path)) return path;
+  let dir = file.slice(0, slash);
   try {
     dir = decodeURIComponent(dir);
   } catch {
