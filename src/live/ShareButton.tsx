@@ -1,26 +1,47 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Check, Copy, Share2, X } from "lucide-react";
+import { Check, Copy, Film, Loader2, Share2, X } from "lucide-react";
 import { fmtSec } from "./format";
+import { PREVIEW_LENGTHS } from "./shareClip";
 
 /**
  * YouTube-style sharing for the choreo viewer: a link to this live, optionally starting at the time
  * on screen when the popover opened ("Start at m:ss", on by default). The viewer already reads
  * `?live=<id>&t=<seconds>` (LiveViewer's start-time effect), so the link needs nothing else.
+ *
+ * "Video preview" (where recording and the share service are available) records a few seconds from
+ * that time and swaps the link for one whose chat embed (Discord, ...) plays the clip: see shareClip.ts.
  */
 
-/** This page's address with `t` (whole seconds, or none) and without a dev key or hash. */
+/** This page's address with `t` (whole seconds, or none) and without a dev key, hash or shared clip. */
 function shareUrl(liveId: string, t: number | null): string {
   const url = new URL(window.location.href);
   url.hash = "";
   url.searchParams.delete("devKey");
+  url.searchParams.delete("clip"); // arrived from a preview link: a plain link isn't that clip
   url.searchParams.set("live", liveId);
   if (t !== null) url.searchParams.set("t", String(Math.round(Math.max(0, t))));
   else url.searchParams.delete("t");
   return url.toString();
 }
 
-export default function ShareButton({ liveId, title, getTime }: { liveId: string; title?: string; getTime: () => number }) {
+export default function ShareButton({
+  liveId,
+  title,
+  getTime,
+  makePreviewLink,
+}: {
+  liveId: string;
+  title?: string;
+  getTime: () => number;
+  /** Record `seconds` from `from` and upload it; resolves to the preview link (LiveViewer). */
+  makePreviewLink?: (from: number, seconds: number, onStage: (stage: string) => void) => Promise<string>;
+}) {
   const [open, setOpen] = useState(false);
+  const [previewSeconds, setPreviewSeconds] = useState<number>(8);
+  /** The preview link once made (for the time it was made at), the stage while it's being made, or why it failed. */
+  const [preview, setPreview] = useState<{ at: number; url: string } | null>(null);
+  const [previewStage, setPreviewStage] = useState<string | null>(null);
+  const [previewError, setPreviewError] = useState<string | null>(null);
   const [at, setAt] = useState(0);
   const [withTime, setWithTime] = useState(true);
   const [copied, setCopied] = useState(false);
@@ -28,7 +49,8 @@ export default function ShareButton({ liveId, title, getTime }: { liveId: string
   const inputRef = useRef<HTMLInputElement>(null);
   const [copyFailed, setCopyFailed] = useState(false);
   // only while open: the viewer re-renders this ~20 times a second during playback
-  const url = useMemo(() => (open ? shareUrl(liveId, withTime ? at : null) : ""), [open, liveId, withTime, at]);
+  const plainUrl = useMemo(() => (open ? shareUrl(liveId, withTime ? at : null) : ""), [open, liveId, withTime, at]);
+  const url = preview && preview.at === at ? preview.url : plainUrl;
   const canNativeShare = typeof navigator !== "undefined" && typeof navigator.share === "function";
 
   // a click anywhere outside closes it
@@ -49,11 +71,36 @@ export default function ShareButton({ liveId, title, getTime }: { liveId: string
 
   const toggle = () => {
     if (!open) {
-      setAt(getTime());
+      // a preview being made keeps its time; otherwise a new time drops the last preview link
+      if (!previewStage) {
+        setAt(getTime());
+        setPreviewError(null);
+      }
       setCopied(false);
       setCopyFailed(false);
     }
     setOpen((o) => !o);
+  };
+
+  const makePreview = async () => {
+    if (!makePreviewLink || previewStage) return;
+    const from = at;
+    setPreviewError(null);
+    setCopied(false);
+    setPreviewStage("Getting ready…");
+    try {
+      const link = await makePreviewLink(from, previewSeconds, setPreviewStage);
+      setPreview({ at: from, url: link });
+      setWithTime(true);
+      setOpen(true); // closed while it recorded: show the link
+      // copied straight away where the browser still allows it this long after the click; else Copy does
+      navigator.clipboard?.writeText(link).then(() => setCopied(true), () => {});
+    } catch (e) {
+      setPreviewError(e instanceof Error ? e.message : String(e));
+      setOpen(true);
+    } finally {
+      setPreviewStage(null);
+    }
   };
 
   const copy = async () => {
@@ -126,7 +173,7 @@ export default function ShareButton({ liveId, title, getTime }: { liveId: string
             />
             <button
               type="button"
-              onClick={copy}
+              onClick={() => void copy()}
               className="flex shrink-0 items-center gap-1 rounded bg-amber-500 px-2.5 py-1 font-semibold text-black hover:bg-amber-400"
             >
               {copied ? <Check size={12} /> : <Copy size={12} />}
@@ -142,6 +189,41 @@ export default function ShareButton({ liveId, title, getTime }: { liveId: string
             />
             Start at <span className="font-mono text-slate-100">{fmtSec(at)}</span>
           </label>
+          {makePreviewLink && (
+            <div className="mt-3 border-t border-slate-700/70 pt-2.5">
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => void makePreview()}
+                  disabled={previewStage !== null}
+                  className="flex flex-1 items-center justify-center gap-1.5 rounded border border-slate-600 py-1.5 text-slate-200 hover:bg-slate-800 disabled:opacity-60"
+                  title="Record a few seconds from this time and make a link whose Discord (and other chat) embed plays it"
+                >
+                  {previewStage ? <Loader2 size={12} className="animate-spin" /> : <Film size={12} />}
+                  {previewStage ?? (preview && preview.at === at ? "Record the preview again" : "Link with a video preview")}
+                </button>
+                <select
+                  value={previewSeconds}
+                  onChange={(e) => setPreviewSeconds(Number(e.target.value))}
+                  disabled={previewStage !== null}
+                  aria-label="Preview length"
+                  className="rounded border border-slate-700 bg-slate-950 px-1 py-1 text-slate-200"
+                >
+                  {PREVIEW_LENGTHS.map((s) => (
+                    <option key={s} value={s}>{s} s</option>
+                  ))}
+                </select>
+              </div>
+              <div className="mt-1.5 text-[11px] leading-snug text-slate-400">
+                {previewStage
+                  ? "Records what's on screen from " + fmtSec(at) + " at 1× (camera, follow and fan cam included). Keep this tab in front."
+                  : preview && preview.at === at
+                    ? "Link with a video preview above. Anyone with the link can watch the clip."
+                    : "For Discord and other chats: records what's on screen and plays it in the link's embed."}
+              </div>
+              {previewError && <div className="mt-1 text-rose-300">Couldn't make the preview: {previewError}</div>}
+            </div>
+          )}
           {copyFailed && <div className="mt-1 text-amber-300">Couldn't copy: the link is selected, press Ctrl/⌘+C.</div>}
           {canNativeShare && (
             <button

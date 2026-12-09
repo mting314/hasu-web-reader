@@ -12,6 +12,8 @@ to download and upload, and how the app loads them. Checked against the live buc
 | `hasu-asset-signer` | A Cloud Run service (`us-central1`) at `https://hasu-asset-signer-278890546984.us-central1.run.app`. Code in `services/asset-signer/`. Takes `GET /<path>` and 302-redirects the browser to a signed URL (up to 7 days for versioned requests, 1 hour otherwise) for `gs://hasu-web-reader-assets/<path>`. |
 | GitHub Pages site | `https://mting314.github.io/hasu-web-reader/`, built by `.github/workflows/deploy-pages.yml`. Contains only the app and `public/data/` (scenario JSON); every `/assets/…` URL goes to the signer. |
 | `gs://hasu-web-reader-docs` | A separate **public** bucket for images/videos used in docs (renders of game models). Not involved in the app. |
+| `gs://hasu-web-reader-share` | A separate **public** bucket for the choreo viewer's shared clips ("Link with a video preview"): short clips recorded in the sharer's browser, their thumbnails and meta, deleted after 365 days. Only clips the signer has checked get here; see "Shared clips" below. |
+| `gs://hasu-web-reader-share-staging` | **Private** (public access prevention enforced): where those clips are uploaded before the check, plus the daily share counter. Everything is deleted after a day. |
 
 ```
 browser (Pages or localhost)
@@ -355,14 +357,91 @@ Per request:
 Signing errors return 502 `Signing unavailable` and are logged as `[asset-signer] failed to sign`
 (Cloud Run logs). For how long things are cached, see "Asset versions and caching" above.
 
+`/api/share…` and `/s/…` are answered by the share routes (`share.mjs`) before any of this, when
+`SHARE_BUCKET` is set.
+
+### Shared clips (`services/asset-signer/share.mjs`)
+
+The choreo viewer's Share popover has **Link with a video preview** (5, 8 or 15 s). Chat apps
+(Discord, …) build embeds from the `og:*` tags at the pasted URL without running JS. Pages can't vary
+those per `?live=&t=`, and Discord's media proxy can't pass the signer's origin check, so the clip and
+the tags come from here instead:
+
+1. The viewer makes the clip from the chosen time, from the view on screen, plus a JPEG thumbnail
+   (`src/live/shareClip.ts`):
+   - **Where WebCodecs can encode H.264** (Chrome, Edge, Safari 16.4+), it renders the stretch
+     offline (`src/live/shareRender.ts`). It poses and draws the stage for each 30 fps clip time
+     (`LiveStage.update(t)` depends only on t), copies each frame into a canvas of at most 1280 px,
+     and encodes with Mediabunny (lazy-loaded). The result is video only, ~2.4 MB for 8 s, with
+     `addAudio: true`.
+     - Frames are paced by `requestAnimationFrame`: as many per display frame as fit in 10 ms, and at
+       least one. The viewer's React UI holds still meanwhile.
+     - Measured on an M-series Mac: 8 s of clip in ~3.3 s.
+     - With the CPU throttled 4×: 5 s in ~11 s, where normal playback manages 1.9 fps. So it never
+       loads a device more than playing the live does.
+   - **Elsewhere,** it records the stretch in real time with the practice recorder, sound included.
+2. `POST /api/share` (origin-checked like the assets) with `{live, t, seconds, mime, bytes, width,
+   height, title, view}`. It checks `live` (`fes-`/`wm-` id whose `live/<id>/index.json` exists), the
+   type (`video/mp4` / `video/webm`), ≤ 10 MB, ≤ 15 s, 10 shares an hour per IP (in memory, per
+   instance) and the **daily cap** (below). It writes `u/<id>.json` (status `pending`) in the staging
+   bucket and returns two V4 signed **PUT** URLs (10 minutes) for staging `u/<id>.<mp4|webm>` and
+   `u/<id>.jpg`. They sign `content-type` and `x-goog-content-length-range`, so the browser can't
+   upload another type or more bytes.
+3. The browser PUTs both files straight to staging, then `POST /api/share/<id>/done`: both must
+   exist, be within size, and start like an MP4 (`ftyp`) / WebM (EBML) and a JPEG. Then they're
+   copied server-side (the rewrite API) into the public bucket as `s/<id>.<ext>` / `s/<id>.jpg`, with
+   `s/<id>.json` (status `ready`), and the staged files are deleted. For an `addAudio` clip, the signer
+   first muxes the live's audio for `[t, t + seconds)` in with ffmpeg: `-ss t -t seconds -i <signed
+   GET of live/<id>/audio.m4a>`, read by range rather than downloaded, stream copy both ways,
+   `+faststart`, under a second. It then uploads the result instead of copying the upload. The image
+   installs `ffmpeg` and `ca-certificates`, and the service has 512 MiB. A refused upload is deleted at
+   once. One that's never finished goes with the staging bucket's 1-day lifecycle, and it was never
+   downloadable.
+4. `GET /live.html?live=<id>&t=<s>&clip=<id>` (no origin check) is the link people paste: the
+   viewer's own path and query plus `clip`, on the signer's host (Pages is static, so it can't serve
+   per-clip tags itself). It gives the crawler `og:video`, `og:image`, `twitter:player` etc. and an
+   oEmbed link (`GET /oembed?clip=<id>`), whose `author_name` / `author_url` Discord shows as a
+   clickable "▶ Open in the 3D viewer at m:ss" line above the title (embeds can't have real
+   buttons). People get a meta refresh / `location.replace` to the same `live.html?…&clip=` under
+   `SITE_URL`. `/live.html` without `clip` just 302s to the site with its query. The first links,
+   `/s/<id>`, still give the same page. Unknown or pending ids get a plain card that opens the viewer.
+
+**Abuse limits.** A bot calling the API directly can fake the Origin header, so the real bounds are:
+- **The daily cap:** `SHARES_PER_DAY`, default 300. It's shared by every instance: a counter in staging
+  `_quota/<yyyy-mm-dd>.json` (UTC), updated with `ifGenerationMatch` and retried on conflict. Once
+  it's hit, creates return 429 until the next day, and it fails closed if the counter can't be
+  updated. With the signed size limit, a day's uploads are at most about 300 × 11 MB ≈ 3.3 GB, and
+  only checked clips are kept.
+- **The per-IP hourly limit,** which slows a single client.
+- **`--max-instances=5`.**
+
+Nothing stops someone repeatedly downloading a public clip (GCS egress); Discord caches the clips it
+embeds.
+
+`s/<id>.json` also keeps `view` (camera preset, position/target/fov, follow, fan cam, mirror,
+split), so old previews could be re-rendered someday. Re-exporting models doesn't touch existing
+clips: they're snapshots, and the link opens the viewer with the current models. Env:
+`SHARE_BUCKET`, `SHARE_STAGING_BUCKET` (default `<SHARE_BUCKET>-staging`), `SITE_URL`,
+`SHARES_PER_DAY`. The service account is `objectAdmin` on these two buckets only (still
+`objectViewer` on the asset bucket). `deploy.sh` creates both if missing and (re)applies:
+- CORS: PUT/GET from any origin, since uploads need a signature anyway.
+- The lifecycles: 365 days for the public bucket, 1 day for staging.
+- `allUsers:objectViewer`, on the public bucket only.
+- The SA bindings. A local run of the routes needs `GCP_ACCESS_TOKEN`
+(`gcloud auth print-access-token`), which is used for the GCS calls and `signBlob`.
+
+```sh
+curl -s "https://hasu-asset-signer-278890546984.us-central1.run.app/live.html?live=<live>&t=<s>&clip=<id>" | grep og:video
+```
+
 **Deploy / change config**: edit `env.yaml` or `server.mjs`, then
 `services/asset-signer/deploy.sh`. Traffic follows the latest revision; if it was ever pinned (`gcloud run
 services update-traffic --to-revisions=…`, e.g. after testing a `--no-traffic --tag` revision), a deploy
 leaves it on the old one until `gcloud run services update-traffic hasu-asset-signer --region=us-central1
 --to-latest`. It creates the service account if missing, (re)applies the
-three IAM bindings, and runs `gcloud run deploy --source` (1 CPU, 256 MiB, concurrency 250,
+three IAM bindings, sets up the share buckets (above), and runs `gcloud run deploy --source` (1 CPU, 512 MiB, concurrency 250,
 max 5 instances, unauthenticated invocations allowed). Overrides: `GCP_PROJECT`, `GCP_REGION`,
-`CLOUD_RUN_SERVICE`, `HASU_ASSET_BUCKET`, `DEV_KEY_SECRET`. To serve a new site origin, add its
+`CLOUD_RUN_SERVICE`, `HASU_ASSET_BUCKET`, `HASU_SHARE_BUCKET`, `HASU_SHARE_STAGING_BUCKET`, `DEV_KEY_SECRET`. To serve a new site origin, add its
 host to `ALLOWED_HOSTS`; for a new top-level folder, add it to `ALLOWED_PREFIXES`.
 
 **Tests**: `node services/asset-signer/server.test.mjs` (CI runs it before every Pages build).

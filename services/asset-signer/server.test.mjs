@@ -1,4 +1,19 @@
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { Readable } from "node:stream";
+import {
+  SHARE_LIMITS,
+  createShareHandler,
+  ffmpegMuxAudio,
+  fmtClock,
+  looksLikeVideo,
+  newShareId,
+  renderSharePage,
+  validateShareRequest,
+} from "./share.mjs";
 import {
   checkRequestOrigin,
   createSignerHandler,
@@ -215,5 +230,321 @@ assert.equal(seen.at(-1).now.getTime(), w.end);
 const unv = await ask("/live/x/other.json");
 assert.equal(unv.headers["cache-control"], "private, max-age=900");
 assert.equal(seen.at(-1).now, undefined);
+
+// 5. Share uploads: extra signed headers join host in SignedHeaders (sorted, lowercase), and the
+// default (no extra headers) canonical request is exactly what it was
+const getInput = prepareV4SignInput({
+  bucket: "hasu-web-reader-assets",
+  objectKey: "3d/a.glb",
+  method: "GET",
+  serviceAccountEmail: "signer@future-name-201021.iam.gserviceaccount.com",
+  now: new Date("2026-11-27T04:00:00Z"),
+  expiresSec: 3600,
+});
+assert.ok(getInput.canonicalRequest.endsWith("\nhost:storage.googleapis.com\n\nhost\nUNSIGNED-PAYLOAD"));
+assert.ok(getInput.canonicalQuery.includes("X-Goog-SignedHeaders=host"));
+const putInput = prepareV4SignInput({
+  bucket: "hasu-web-reader-share",
+  objectKey: "s/abc.mp4",
+  method: "PUT",
+  serviceAccountEmail: "signer@future-name-201021.iam.gserviceaccount.com",
+  now: new Date("2026-11-27T04:00:00Z"),
+  expiresSec: 600,
+  extraHeaders: [["x-goog-content-length-range", "0,15000000"], ["Content-Type", "video/mp4"]],
+});
+assert.ok(putInput.canonicalQuery.includes("X-Goog-SignedHeaders=content-type%3Bhost%3Bx-goog-content-length-range"));
+assert.ok(
+  putInput.canonicalRequest.includes(
+    "content-type:video/mp4\nhost:storage.googleapis.com\nx-goog-content-length-range:0,15000000\n\ncontent-type;host;x-goog-content-length-range\n"
+  )
+);
+
+// 6. Share routes
+assert.match(newShareId(), /^[A-Za-z0-9]{10}$/);
+assert.notEqual(newShareId(), newShareId());
+const goodShare = { live: "fes-20250629", t: 1062.4, seconds: 8, mime: "video/mp4", bytes: 3_000_000, width: 1366, height: 768, title: "撫子祭 · 17:42" };
+assert.equal(validateShareRequest(goodShare).ok, true);
+assert.equal(validateShareRequest({ ...goodShare, live: "wm-20250911" }).ok, true);
+assert.equal(validateShareRequest({ ...goodShare, live: "fes-20231030-2" }).ok, true);
+assert.equal(validateShareRequest({ ...goodShare, live: "../dump" }).ok, false);
+assert.equal(validateShareRequest({ ...goodShare, bytes: 20_000_000 }).ok, false);
+assert.equal(validateShareRequest({ ...goodShare, mime: "text/html" }).ok, false);
+assert.equal(validateShareRequest({ ...goodShare, seconds: 60 }).ok, false);
+assert.equal(validateShareRequest({ ...goodShare, title: "a\u0000b" }).share.title, "a b");
+assert.equal(validateShareRequest({ ...goodShare, addAudio: true }).share.addAudio, true);
+assert.equal(validateShareRequest({ ...goodShare, mime: "video/webm", addAudio: true }).ok, false);
+assert.equal(looksLikeVideo(Buffer.from("\0\0\0\x18ftypmp42", "latin1"), "video/mp4"), true);
+assert.equal(looksLikeVideo(Buffer.from([0x1a, 0x45, 0xdf, 0xa3, 0]), "video/webm"), true);
+assert.equal(looksLikeVideo(Buffer.from("<html>", "latin1"), "video/mp4"), false);
+assert.equal(fmtClock(1062.4), "17:42");
+assert.equal(fmtClock(3725), "1:02:05");
+
+/** An in-memory bucket store standing in for createGcs. */
+function fakeGcs(objects = {}) {
+  const store = new Map(Object.entries(objects));
+  const gens = new Map(); // key -> generation, for the counter's preconditions
+  return {
+    store,
+    gens,
+    async head(bucket, key) {
+      const v = store.get(`${bucket}/${key}`);
+      return v === undefined ? null : { size: Buffer.byteLength(v), contentType: "" };
+    },
+    async readRange(bucket, key, start, end) {
+      return Buffer.from(store.get(`${bucket}/${key}`), "latin1").subarray(start, end + 1);
+    },
+    async readJson(bucket, key) {
+      const v = store.get(`${bucket}/${key}`);
+      return v === undefined ? null : JSON.parse(v);
+    },
+    async readJsonGen(bucket, key) {
+      const v = store.get(`${bucket}/${key}`);
+      return { value: v === undefined ? null : JSON.parse(v), generation: String(gens.get(`${bucket}/${key}`) ?? 0) };
+    },
+    async writeJson(bucket, key, value, _cc, ifGenerationMatch = null) {
+      const k = `${bucket}/${key}`;
+      if (ifGenerationMatch !== null && String(gens.get(k) ?? 0) !== String(ifGenerationMatch)) return false;
+      store.set(k, JSON.stringify(value));
+      gens.set(k, (gens.get(k) ?? 0) + 1);
+      return true;
+    },
+    async copy(bucket, from, toBucket, to) {
+      store.set(`${toBucket}/${to}`, store.get(`${bucket}/${from}`));
+    },
+    async remove(bucket, key) {
+      store.delete(`${bucket}/${key}`);
+    },
+    async download(bucket, key) {
+      return Buffer.from(store.get(`${bucket}/${key}`), "latin1");
+    },
+    async upload(bucket, key, data) {
+      store.set(`${bucket}/${key}`, Buffer.from(data).toString("latin1"));
+    },
+  };
+}
+
+function invokeBody(h, { method = "POST", url, headers = {}, body = "" }) {
+  const req = Readable.from(body ? [Buffer.from(typeof body === "string" ? body : JSON.stringify(body))] : []);
+  Object.assign(req, { method, url, headers });
+  let status = 200;
+  let hdrs = {};
+  let out = "";
+  const res = {
+    writeHead(code, h2 = {}) {
+      status = code;
+      hdrs = Object.fromEntries(Object.entries(h2).map(([k, v]) => [k.toLowerCase(), String(v)]));
+    },
+    end(chunk = "") {
+      out += chunk;
+    },
+  };
+  return h(req, res).then(() => ({ status, headers: hdrs, body: out }));
+}
+
+const gcs = fakeGcs({ "hasu-web-reader-assets/live/fes-20250629/index.json": "{}" });
+const signed = [];
+let ids = 0;
+const shareHandler = createSignerHandler({
+  signUrl: async (req) => {
+    signed.push(req);
+    return `https://storage.googleapis.com/${req.bucket}/${req.objectKey}?sig=${signed.length}`;
+  },
+  share: createShareHandler({
+    assetBucket: "hasu-web-reader-assets",
+    shareBucket: "hasu-web-reader-share",
+    stagingBucket: "hasu-web-reader-share-staging",
+    siteUrl: "https://mting314.github.io/hasu-web-reader/",
+    signUrl: async (req) => {
+      signed.push(req);
+      return `https://storage.googleapis.com/${req.bucket}/${req.objectKey}?sig=${signed.length}`;
+    },
+    gcs,
+    checkOrigin: (h) => checkRequestOrigin(h),
+    limits: { ...SHARE_LIMITS, sharesPerHour: 3 },
+    newId: () => `abcdefghi${ids++}`,
+  }),
+});
+const site = { origin: "https://mting314.github.io", host: "hasu-asset-signer-1.us-central1.run.app" };
+
+// creating one needs an allowed origin and a live that exists
+assert.equal((await invokeBody(shareHandler, { url: "/api/share", headers: { origin: "https://evil.example.com" }, body: goodShare })).status, 403);
+assert.equal((await invokeBody(shareHandler, { url: "/api/share", headers: site, body: { ...goodShare, live: "fes-20990101" } })).status, 404);
+assert.equal((await invokeBody(shareHandler, { url: "/api/share", headers: site, body: "{nope" })).status, 400);
+const pre = await invokeBody(shareHandler, { method: "OPTIONS", url: "/api/share", headers: site });
+assert.equal(pre.status, 204);
+assert.match(pre.headers["access-control-allow-methods"], /POST/);
+
+const created = await invokeBody(shareHandler, { url: "/api/share", headers: site, body: goodShare });
+assert.equal(created.status, 200);
+const c = JSON.parse(created.body);
+assert.equal(c.id, "abcdefghi0");
+assert.equal(c.url, "https://hasu-asset-signer-1.us-central1.run.app/live.html?live=fes-20250629&t=1062&clip=abcdefghi0");
+assert.equal(c.clip.headers["Content-Type"], "video/mp4");
+assert.equal(c.clip.headers["x-goog-content-length-range"], "0,10000000");
+const clipSign = signed.find((s) => s.objectKey === "u/abcdefghi0.mp4"); // uploads are staged, privately
+assert.equal(clipSign.method, "PUT");
+assert.equal(clipSign.bucket, "hasu-web-reader-share-staging");
+assert.deepEqual(Object.fromEntries(clipSign.extraHeaders), c.clip.headers);
+assert.equal(JSON.parse(gcs.store.get("hasu-web-reader-share-staging/u/abcdefghi0.json")).status, "pending");
+
+// a pending share's page has no video yet; done refuses until both uploads are there and look right
+let pagePending = await invokeBody(shareHandler, { method: "GET", url: "/s/abcdefghi0", headers: {} });
+assert.equal(pagePending.status, 200);
+assert.doesNotMatch(pagePending.body, /og:video/);
+assert.equal(pagePending.headers["cache-control"], "no-store");
+assert.equal((await invokeBody(shareHandler, { url: "/api/share/abcdefghi0/done", headers: site })).status, 409);
+gcs.store.set("hasu-web-reader-share-staging/u/abcdefghi0.mp4", "\0\0\0\x18ftypmp42 rest of the clip");
+gcs.store.set("hasu-web-reader-share-staging/u/abcdefghi0.jpg", "\xff\xd8\xff\xe0jpeg");
+const doneRes = await invokeBody(shareHandler, { url: "/api/share/abcdefghi0/done", headers: site });
+assert.equal(doneRes.status, 200);
+assert.equal(JSON.parse(doneRes.body).url, "https://hasu-asset-signer-1.us-central1.run.app/live.html?live=fes-20250629&t=1062&clip=abcdefghi0");
+assert.equal(JSON.parse(gcs.store.get("hasu-web-reader-share/s/abcdefghi0.json")).status, "ready");
+// copied into s/, staging cleared; done again is a no-op
+assert.ok(gcs.store.has("hasu-web-reader-share/s/abcdefghi0.mp4") && gcs.store.has("hasu-web-reader-share/s/abcdefghi0.jpg"));
+assert.ok(![...gcs.store.keys()].some((k) => k.includes("/u/abcdefghi0")));
+assert.equal((await invokeBody(shareHandler, { url: "/api/share/abcdefghi0/done", headers: site })).status, 200);
+
+// junk uploaded with a valid share: refused, and the staged files are deleted rather than kept
+const junk = JSON.parse((await invokeBody(shareHandler, { url: "/api/share", headers: site, body: goodShare })).body);
+gcs.store.set(`hasu-web-reader-share-staging/u/${junk.id}.mp4`, "<html>not a video</html>");
+gcs.store.set(`hasu-web-reader-share-staging/u/${junk.id}.jpg`, "\xff\xd8\xff\xe0jpeg");
+assert.equal((await invokeBody(shareHandler, { url: `/api/share/${junk.id}/done`, headers: site })).status, 400);
+assert.ok(![...gcs.store.keys()].some((k) => k.includes(junk.id)));
+
+// the ready page: every tag, the title escaped, the viewer link at the whole second
+const pageReady = await invokeBody(shareHandler, { method: "GET", url: "/s/abcdefghi0", headers: { host: "x.run.app" } });
+for (const tag of [
+  'property="og:type" content="video.other"',
+  'property="og:video" content="https://storage.googleapis.com/hasu-web-reader-share/s/abcdefghi0.mp4"',
+  'property="og:video:type" content="video/mp4"',
+  'property="og:video:width" content="1366"',
+  'property="og:image" content="https://storage.googleapis.com/hasu-web-reader-share/s/abcdefghi0.jpg"',
+  'property="og:title" content="撫子祭 · 17:42"',
+  'property="og:url" content="https://x.run.app/live.html?live=fes-20250629&amp;t=1062&amp;clip=abcdefghi0"',
+  '<link rel="alternate" type="application/json+oembed" href="https://x.run.app/oembed?clip=abcdefghi0"',
+  'name="twitter:card" content="player"',
+  "https://mting314.github.io/hasu-web-reader/live.html?live=fes-20250629&amp;t=1062&amp;clip=abcdefghi0",
+]) {
+  assert.ok(pageReady.body.includes(tag), `share page missing ${tag}`);
+}
+assert.ok(pageReady.body.includes('location.replace("https://mting314.github.io/hasu-web-reader/live.html?live=fes-20250629&t=1062&clip=abcdefghi0")'));
+// the link people paste: the viewer's own path and query plus &clip=, same page as /s/<id>
+const pageQuery = await invokeBody(shareHandler, {
+  method: "GET",
+  url: "/live.html?live=fes-20250629&t=1062&clip=abcdefghi0",
+  headers: { host: "x.run.app" },
+});
+assert.equal(pageQuery.body, pageReady.body);
+// without clip, a viewer link on this host goes to the site with its query
+const plain = await invokeBody(shareHandler, { method: "GET", url: "/live.html?live=fes-20250629&t=1062", headers: {} });
+assert.equal(plain.status, 302);
+assert.equal(plain.headers.location, "https://mting314.github.io/hasu-web-reader/live.html?live=fes-20250629&t=1062");
+// oEmbed: the "open in the viewer" link Discord shows above the title
+const oe = JSON.parse((await invokeBody(shareHandler, { method: "GET", url: "/oembed?clip=abcdefghi0", headers: {} })).body);
+assert.equal(oe.author_name, "▶ Open in the 3D viewer at 17:42");
+assert.equal(oe.author_url, "https://mting314.github.io/hasu-web-reader/live.html?live=fes-20250629&t=1062&clip=abcdefghi0");
+assert.equal(oe.title, "撫子祭 · 17:42");
+const oeUnknown = JSON.parse((await invokeBody(shareHandler, { method: "GET", url: "/oembed?clip=nope", headers: {} })).body);
+assert.equal(oeUnknown.author_url, "https://mting314.github.io/hasu-web-reader/live.html");
+assert.equal(pageReady.headers["cache-control"], "public, max-age=86400");
+const html = renderSharePage({
+  meta: { ...goodShare, title: '"><script>alert(1)</script>' },
+  id: "abcdefghi0",
+  shareBucket: "b",
+  siteUrl: "https://mting314.github.io/hasu-web-reader/",
+  selfUrl: "https://x/s/abcdefghi0",
+  selfBase: "https://x",
+});
+assert.doesNotMatch(html, /<script>alert/);
+// unknown and malformed ids: a plain card that sends people to the viewer
+const unknown = await invokeBody(shareHandler, { method: "GET", url: "/s/zzzzzzzzzz", headers: {} });
+assert.equal(unknown.status, 200);
+assert.doesNotMatch(unknown.body, /og:video/);
+assert.ok(unknown.body.includes("https://mting314.github.io/hasu-web-reader/live.html"));
+assert.equal((await invokeBody(shareHandler, { method: "GET", url: "/s/../../etc", headers: {} })).status, 403); // not a share path
+// rate limit: 3 an hour per IP in this test (one already used above, plus the 404 for the unknown live)
+const ipHeaders = { ...site, "x-forwarded-for": "203.0.113.9" };
+for (let i = 0; i < 3; i++) assert.equal((await invokeBody(shareHandler, { url: "/api/share", headers: ipHeaders, body: goodShare })).status, 200);
+assert.equal((await invokeBody(shareHandler, { url: "/api/share", headers: ipHeaders, body: goodShare })).status, 429);
+// an offline-rendered clip (video only): done muxes the live's audio for [t, t + seconds) in, from a
+// signed GET of audio.m4a, and publishes the muxed file instead of copying the upload
+const muxCalls = [];
+const audioGcs = fakeGcs({ "hasu-web-reader-assets/live/fes-20250629/index.json": "{}" });
+const audioHandler = createShareHandler({
+  assetBucket: "hasu-web-reader-assets",
+  shareBucket: "hasu-web-reader-share",
+  stagingBucket: "hasu-web-reader-share-staging",
+  siteUrl: "https://mting314.github.io/hasu-web-reader/",
+  signUrl: async (req) => `https://storage.googleapis.com/${req.bucket}/${req.objectKey}?m=${req.method}`,
+  gcs: audioGcs,
+  checkOrigin: () => true,
+  muxAudio: async (video, url, t, seconds) => {
+    muxCalls.push({ video: video.toString("latin1"), url, t, seconds });
+    return Buffer.from("\0\0\0\x18ftypisom muxed with audio", "latin1");
+  },
+});
+const ah = (url, body) => invokeBody((req, res) => audioHandler(req, res, url.split("?")[0]), { url, headers: site, body });
+const ac = JSON.parse((await ah("/api/share", { ...goodShare, t: 1062.833, addAudio: true })).body);
+audioGcs.store.set(`hasu-web-reader-share-staging/u/${ac.id}.mp4`, "\0\0\0\x18ftypisom video only");
+audioGcs.store.set(`hasu-web-reader-share-staging/u/${ac.id}.jpg`, "\xff\xd8\xff\xe0jpeg");
+assert.equal((await ah(`/api/share/${ac.id}/done`)).status, 200);
+assert.equal(muxCalls.length, 1);
+assert.equal(muxCalls[0].url, "https://storage.googleapis.com/hasu-web-reader-assets/live/fes-20250629/audio.m4a?m=GET");
+assert.equal(muxCalls[0].t, 1062.833); // the share's time to the millisecond, not the link's whole second
+assert.equal(muxCalls[0].seconds, 8);
+assert.ok(muxCalls[0].video.includes("video only"));
+assert.ok(audioGcs.store.get(`hasu-web-reader-share/s/${ac.id}.mp4`).includes("muxed with audio"));
+
+// the real mux, where ffmpeg is installed: a video-only MP4 plus 2 s from the middle of a longer audio
+let haveFfmpeg = true;
+try {
+  execFileSync("ffmpeg", ["-version"], { stdio: "ignore" });
+} catch {
+  haveFfmpeg = false;
+}
+if (haveFfmpeg) {
+  const dir = mkdtempSync(join(tmpdir(), "share-test-"));
+  try {
+    const run = (...a) => execFileSync("ffmpeg", ["-hide_banner", "-loglevel", "error", "-y", ...a]);
+    run("-f", "lavfi", "-i", "testsrc=size=320x240:rate=30", "-t", "2", "-c:v", "libx264", "-pix_fmt", "yuv420p", join(dir, "v.mp4"));
+    run("-f", "lavfi", "-i", "sine=frequency=440:duration=10", "-c:a", "aac", join(dir, "a.m4a"));
+    const muxed = await ffmpegMuxAudio(readFileSync(join(dir, "v.mp4")), join(dir, "a.m4a"), 5, 2);
+    assert.equal(muxed.toString("latin1", 4, 8), "ftyp");
+    const probe = join(dir, "m.mp4");
+    execFileSync("sh", ["-c", `cat > "${probe}"`], { input: muxed });
+    const streams = execFileSync("ffprobe", ["-v", "error", "-show_entries", "stream=codec_type", "-of", "csv=p=0", probe]).toString();
+    assert.deepEqual(streams.trim().split("\n").sort(), ["audio", "video"]);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+} else {
+  console.log("(ffmpeg not installed: skipped the real audio mux test)");
+}
+
+// the daily cap is shared by every instance: two handlers on one bucket, a cap of 4 between them
+const capGcs = fakeGcs({ "hasu-web-reader-assets/live/fes-20250629/index.json": "{}" });
+const capped = () =>
+  createShareHandler({
+    assetBucket: "hasu-web-reader-assets",
+    shareBucket: "hasu-web-reader-share",
+    stagingBucket: "hasu-web-reader-share-staging",
+    siteUrl: "https://mting314.github.io/hasu-web-reader/",
+    signUrl: async (req) => `https://storage.googleapis.com/${req.bucket}/${req.objectKey}?sig`,
+    gcs: capGcs,
+    checkOrigin: () => true,
+    limits: { ...SHARE_LIMITS, sharesPerHour: 100, sharesPerDay: 4 },
+    clock: () => Date.UTC(2026, 11, 9, 12),
+  });
+const [instA, instB] = [capped(), capped()];
+const statuses = [];
+for (let i = 0; i < 6; i++) {
+  const h = i % 2 ? instB : instA;
+  statuses.push((await invokeBody((req, res) => h(req, res, "/api/share"), { url: "/api/share", headers: site, body: goodShare })).status);
+}
+assert.deepEqual(statuses, [200, 200, 200, 200, 429, 429]);
+assert.equal(JSON.parse(capGcs.store.get("hasu-web-reader-share-staging/_quota/2026-12-09.json")).count, 4);
+
+// assets still go through the redirects untouched
+assert.equal((await invoke(shareHandler, { url: "/3d/a.glb", headers: site })).status, 302);
 
 console.log("All asset-signer tests passed.");
