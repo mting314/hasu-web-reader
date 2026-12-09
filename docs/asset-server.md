@@ -203,29 +203,34 @@ The bucket is the source of truth for exported assets. Export into `public/asset
 ```sh
 scripts/upload_assets_gcs.sh 3d/costume/3d_costume_1001103101   # any path under public/assets/
 scripts/upload_assets_gcs.sh live/fes-20251228
-scripts/update_store_manifest.sh     # then commit data_cache/asset_store_manifest.txt
+scripts/update_store_manifest.sh
+# then commit data_cache/asset_store_manifest.txt and src/assetVersions.ts, and deploy
 ```
 
 `upload_assets_gcs.sh`:
 - mirrors `public/assets/<rel>` to `gs://hasu-web-reader-assets/<rel>` (`gcloud storage cp
   --recursive`);
 - gzip-encodes `.glb` and `.json` (`--gzip-local=glb,json`; GLBs shrink to about 60%);
-- sets `Cache-Control: public, max-age=3600` (`HASU_ASSET_CACHE_CONTROL` to override). Keep it
-  short: paths aren't versioned, so a long max-age would pin stale re-exports in browsers;
-- fixes content types gcloud guesses wrong: `.glb` → `model/gltf-binary`, `.webm` → `audio/webm`.
+- sets `Cache-Control: public, max-age=3600` (`HASU_ASSET_CACHE_CONTROL` to override). Long or
+  immutable caching isn't on: the signed URL changes every time it's re-signed, so it wouldn't help;
+- fixes content types gcloud guesses wrong: `.glb` → `model/gltf-binary`, `.webm` → `audio/webm`;
+- finally runs `scripts/update_asset_versions.py`, which regenerates `src/assetVersions.ts` (see
+  "Asset versions" below).
 
 Its header comment still says the bucket is public-read; that's out of date.
 
 `update_store_manifest.sh` lists `story/voice`, `assets/charaicon`, `3d/motions`, `3d/ppadv` and
-`bgm` into `data_cache/asset_store_manifest.txt`. `npm run build-scenarios` checks references
-against that file, not against your local cache, so **re-run it after every upload** or the build
-will report assets as missing.
+`bgm` into `data_cache/asset_store_manifest.txt`, then also refreshes `src/assetVersions.ts`.
+`npm run build-scenarios` checks references against the manifest, not against your local cache, so
+**re-run it after every upload** or the build will report assets as missing.
+
+**After any write to the bucket, commit `src/assetVersions.ts` and deploy the site**, or browsers
+can keep showing the old files for up to an hour. Uploads made some other way (a direct
+`gcloud storage cp`, `.inspect-tmp/tools/fetch_alst.py`) don't regenerate it; run
+`uv run scripts/update_asset_versions.py` yourself.
 
 Docs media goes to the other bucket: `scripts/upload_docs_media.sh [files…]` uploads
 `docs/media/` to `gs://hasu-web-reader-docs/docs/media/` and prints the public URLs to link.
-
-Overwriting an object is immediate, but browsers and the signer may keep the old copy for up to
-an hour (see caching below).
 
 ## How the app uses it
 
@@ -247,9 +252,41 @@ All asset URLs in the app and in the compiled scenario JSON are written as `/ass
 3. `rewriteAssetUrls(data)`, called on scenario/catalog JSON after load, which rewrites every
    `/assets/…` string inside it (audio `src`, `<img>`, prefetch lists).
 
+`<img>` / `<audio>` sources built by joining a bucket base and a file name don't pass through any
+of these, so that code calls `assetUrl` itself (the live viewer's audio, the minimap icons).
+
 For a production build with all assets remote (`VITE_ASSET_BASE_URL` set,
 `VITE_REMOTE_ASSET_PREFIXES` empty), `vite.config.ts` disables `publicDir` and copies only
-`public/data/` into `dist/`, so the multi-GB local cache never ships.
+`public/data/` and the files at the top of `public/` (web app manifest, icon) into `dist/`, so the
+multi-GB local cache never ships.
+
+### Asset versions and caching
+
+Paths in the bucket aren't versioned, so the URLs are:
+- **Assets:** `assetUrl` appends `?v=<hash>` to every bucket file URL. The hash belongs to the
+  file's directory and comes from `src/assetVersions.ts`, a generated module with one entry per
+  directory (about 1,400). `scripts/update_asset_versions.py` builds it from the bucket's MD5s. When
+  an upload changes a directory, its hash changes, so browsers request URLs they've never cached.
+  Only file paths are versioned (the last segment has an extension). Code that derives a sibling URL
+  from an asset URL must keep the query (`x.glb?v=…` → `x_materials.json?v=…`). The module only
+  covers the signer's public prefixes, so `pjsk/` URLs stay unversioned and its folder names aren't
+  shipped in the bundle.
+- **Scenario data:** `dataUrl` adds `?b=<build id>` (`__BUILD_ID__`, a Vite `define`) to
+  `public/data/` URLs, so a new deploy never reads the previous deploy's JSON from the Pages cache
+  (10 minutes).
+
+Re-uploading GLB/JSON that didn't change still changes its directory's hash, because gzip writes a
+timestamp into the file. That only costs one extra download.
+
+Without a new version, the old file can stick for up to an hour:
+- the browser caches the signer's 302 for 15 minutes;
+- an instance reuses a signed URL for 45 minutes;
+- the object itself is cached for 1 hour.
+
+**Reload latest files** (`ReloadLatestFilesButton`, `refreshAssets()` in `remoteAssets.ts`) reloads
+the page and sends each fetch to the network once (`cache: "reload"`), replacing the cached copies.
+Three.js `TextureLoader` images and `<audio>` elements don't go through `fetch`, so it doesn't
+refresh those.
 
 To test against the bucket locally, keep `.env.local` as is and run `npm run dev`;
 `localhost` and `127.0.0.1` are allowed origins. To work offline from `public/assets/`, comment
@@ -279,16 +316,14 @@ Per request:
    trailing `/`) and the prefix (403 `prefix not allowed`); `pjsk/` needs a valid key.
 5. Signs a GCS V4 URL valid for 60 min (`SIGN_EXPIRES_SEC`) without a key file: it gets a token
    from the metadata server and calls IAM Credentials `signBlob` as its own service account.
-   Signed URLs are cached in memory for 45 min (`CACHE_TTL_MS`, max 20,000 entries).
+   Signed URLs are cached in memory for 45 min (`CACHE_TTL_MS`, max 20,000 entries). The cache
+   keeps one entry per object along with the request's `?v=` (`parseVersion`). A request with a
+   different version gets a fresh signature, so made-up `v` values can't grow the cache.
 6. 302 with `Cache-Control: private, max-age=900`. It never checks that the object exists: a
    missing file shows up as a 404 from `storage.googleapis.com` after the redirect.
 
 Signing errors return 502 `Signing unavailable` and are logged as `[asset-signer] failed to sign`
-(Cloud Run logs).
-
-Caching end to end: the browser keeps the redirect 15 min and the object itself up to 1 h
-(`max-age=3600` on the object); an instance may hand out the same signed URL for 45 min. After a
-re-upload, a hard reload (or waiting an hour) gets the new file.
+(Cloud Run logs). For how long things are cached, see "Asset versions and caching" above.
 
 **Deploy / change config**: edit `env.yaml` or `server.mjs`, then
 `services/asset-signer/deploy.sh`. It creates the service account if missing, (re)applies the
@@ -314,9 +349,10 @@ by Google's front end with its own 404 page and never reaches the container.
 
 Push to `main` (or `pjsk-cast-swap`), or run the workflow by hand. The workflow runs `npm ci`,
 the signer tests, and `npm run build` with `VITE_BASE_PATH=/hasu-web-reader/` and
-`VITE_ASSET_BASE_URL=<signer>`, then publishes `dist/` to Pages. New assets don't need a site
-deploy (they're fetched from the bucket at runtime), but new or rebuilt scenario JSON in
-`public/data/` does.
+`VITE_ASSET_BASE_URL=<signer>`, then publishes `dist/` to Pages. Assets are fetched from the
+bucket at runtime, so a new asset works without a deploy. A deploy that includes the regenerated
+`src/assetVersions.ts` is what makes browsers pick up a re-uploaded file straight away. New or
+rebuilt scenario JSON in `public/data/` always needs a deploy.
 
 ## Gotchas
 
@@ -335,7 +371,8 @@ deploy (they're fetched from the bucket at runtime), but new or rebuilt scenario
 A project hook (`.claude/hooks/asset-doc-reminder.sh`, registered in `.claude/settings.json`)
 reminds Claude Code agents to check this doc after they upload to or delete from the bucket, run
 `upload_assets_gcs.sh` / `update_store_manifest.sh` / the signer's `deploy.sh`, or edit
-`services/asset-signer/`, `src/remoteAssets.ts`, the upload/cache scripts or the Pages workflow.
+`services/asset-signer/`, `src/remoteAssets.ts`, the upload/cache/version scripts or the Pages
+workflow.
 Update this doc when a top-level folder or a folder layout changes, when the signer's env, prefixes,
 hosts or IAM change, or when the counts drift noticeably. Downloads and small uploads into existing
 folders don't need an edit.

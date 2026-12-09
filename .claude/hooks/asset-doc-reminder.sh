@@ -11,7 +11,11 @@ reason=""
 case "$tool" in
   Bash)
     cmd="$(jq -r '.tool_input.command // empty' <<<"$payload")"
-    if grep -Eq 'upload_assets_gcs\.sh|update_store_manifest\.sh|asset-signer/deploy\.sh|gcloud run (deploy|services update)' <<<"$cmd"; then
+    # the scripts run as a command (start of a line or after ; & | ( , optionally behind VAR=x or
+    # bash/sh), not merely named as a path in git diff, grep, etc.
+    run='(^|[;&|(])[[:space:]]*([A-Za-z_][A-Za-z0-9_]*=[^[:space:]]*[[:space:]]+)*((bash|sh)[[:space:]]+)?[^[:space:];&|]*'
+    if grep -Eq "${run}(upload_assets_gcs\.sh|update_store_manifest\.sh|asset-signer/deploy\.sh)" <<<"$cmd" \
+      || grep -Eq 'gcloud run (deploy|services update)' <<<"$cmd"; then
       reason="ran an asset upload / signer deploy script"
     elif grep -Eq 'gcloud storage (rm|objects update|buckets update|buckets add-iam-policy-binding|buckets remove-iam-policy-binding)[^;&|]*gs://hasu-web-reader-assets' <<<"$cmd"; then
       reason="changed objects or settings in gs://hasu-web-reader-assets"
@@ -22,7 +26,7 @@ case "$tool" in
     ;;
   Edit|Write|MultiEdit)
     file="$(jq -r '.tool_input.file_path // .tool_response.filePath // empty' <<<"$payload")"
-    if grep -Eq '(services/asset-signer/|src/remoteAssets\.ts$|scripts/(upload_assets_gcs|update_store_manifest|upload_docs_media)\.sh$|scripts/cache_episode_assets\.py$|\.github/workflows/deploy-pages\.yml$)' <<<"$file"; then
+    if grep -Eq '(services/asset-signer/|src/remoteAssets\.ts$|scripts/(upload_assets_gcs|update_store_manifest|upload_docs_media)\.sh$|scripts/(cache_episode_assets|update_asset_versions)\.py$|\.github/workflows/deploy-pages\.yml$)' <<<"$file"; then
       reason="edited ${file##*/hasu-web-reader/}"
     fi
     ;;
