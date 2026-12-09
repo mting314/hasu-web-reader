@@ -115,6 +115,8 @@ function normalized(u: Partial<UnityMaterial>): UnityMaterial {
 export async function prepareLiveCostume(
   root: THREE.Object3D,
   loadTexture: (index: number) => Promise<THREE.Texture>,
+  /** The textures hold the game's own bottom-up rows (an ASTC export, export_live_astc.py). */
+  unityRows = false,
 ): Promise<GameCostume> {
   const meshes: THREE.Mesh[] = [];
   root.traverse((o) => {
@@ -149,19 +151,19 @@ export async function prepareLiveCostume(
       };
       let outline: THREE.Mesh | null = null;
       if (unity.shader && TOON.has(unity.shader)) {
-        const passes = await createGameToonPasses(src.name, unity, loadTexture);
+        const passes = await createGameToonPasses(src.name, unity, loadTexture, unityRows);
         outline = applyGameToonPasses(mesh, passes, rootBone);
         outline.morphTargetDictionary = undefined; // shares the influences; FaceRig drives the mesh once
         outline.frustumCulled = false;
         slot.materials.push(passes.forward, passes.outline);
       } else if (unity.shader && EYE.has(unity.shader)) {
-        const eye = await createGameEyeMaterial(src.name, unity, loadTexture);
+        const eye = await createGameEyeMaterial(src.name, unity, loadTexture, unityRows);
         mesh.material = eye.material;
         bindObjectSpace(mesh, rootBone);
         slot.materials.push(eye.material);
       } else if (unity.shader === HIGHLIGHT && src.map) {
         // the story reader's port of the highlight (its compiled program isn't converted yet)
-        const m = createEyeHighlightMaterial(src.map, { clip: unity.floats._AlphaClipThreshold ?? 0.5 });
+        const m = createEyeHighlightMaterial(src.map, { clip: unity.floats._AlphaClipThreshold ?? 0.5, unityRows });
         applyStencil(m, unity.floats);
         mesh.material = m;
       } else {

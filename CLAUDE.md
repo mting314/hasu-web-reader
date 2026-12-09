@@ -124,6 +124,12 @@ recordings: the show timelines (`3d_timeline_*`) hold stage and camera clips, no
   `meshCategory` / tangents (flat shading, no member lighting; #26) and motion in world metres instead
   of avatar-root-relative / humanScale (#23), and had to be redone. `live_moves.py` reads each
   costume's `<id>_avatar.json` from `costume/` beside the live folder.
+- **ASTC costumes.** The game's costume textures are ASTC 6×6 (Unity format 50, full mips, no
+  streaming): ~22 MB of GPU memory per costume, against 100–200 MB for our PNG/WebP decoded to RGBA.
+  `export_live_astc.py` writes `<id>_astc.glb` beside each `<id>.glb` with that data passed through as
+  KTX2 (rows bottom-up as Unity stores them; the shaders compile with `UNITY_TEXTURE_ROWS` and fetch
+  at the Unity UV), and the viewer loads it where WebGL has ASTC. After (re-)exporting a live costume,
+  regenerate its `_astc.glb` (docs/asset-server.md).
 - **Venue.** The archive details' `live_location_id` is the stage number (`3d_stage_<n>`, names in
   masterdata `livelocations`), exported with `export_live_stage.py` and set as `index.json` `stage`:
   BGP 39, The Buds 38, 竜胆祭 37, A Day in Summer Light 36, 撫子祭 35, 105期OPENING 33, the 2025-01

@@ -10,8 +10,9 @@ The converted body is left as it is; only its inputs are adapted to three.js:
   - Vertex inputs come from three's skinning/morph chunks, moved into Unity's "object space" of a
     skinned mesh, which is its root bone (uObjectToWorld / uWorldToObject, set per draw).
   - Unity's UV origin is bottom-left, glTF's top-left: the vertex stage hands the body Unity UVs
-    (v flipped back) and every texture fetch flips v again (U2G), so tiling/offset and the
-    computed matcap UVs work exactly as in Unity.
+    (v flipped back) and every texture fetch flips v again (TEX_UV = U2G), so tiling/offset and the
+    computed matcap UVs work exactly as in Unity. With UNITY_TEXTURE_ROWS defined (textures holding
+    the game's own bottom-up rows, e.g. its ASTC data passed through) fetches use the Unity UV as is.
   - unity_MatrixVP = projectionMatrix * viewMatrix, unity_MatrixV = viewMatrix,
     _WorldSpaceCameraPos = cameraPosition.
 What three.js has no equivalent for is stubbed explicitly: real-time shadow-map lookups return
@@ -100,6 +101,13 @@ uniform mat4 uObjectToWorld;
 uniform mat4 uWorldToObject;
 #define fma_(a, b, c) ((a) * (b) + (c))
 vec2 U2G(vec2 uv) { return vec2(uv.x, 1.0 - uv.y); }
+// Texture fetches: glTF images are top-down, so v flips back (U2G); the game's own texture data
+// (UNITY_TEXTURE_ROWS: ASTC passed through, rows bottom-up as in Unity) is sampled at the Unity UV.
+#ifdef UNITY_TEXTURE_ROWS
+#define TEX_UV(uv) (uv)
+#else
+#define TEX_UV(uv) U2G(uv)
+#endif
 """
 
 VERTEX_INPUTS = """\
@@ -132,6 +140,13 @@ uniform mat4 uWorldToObject;
 #define _WorldSpaceCameraPos cameraPosition
 const mat4 uIdentity = mat4(1.0);
 vec2 U2G(vec2 uv) { return vec2(uv.x, 1.0 - uv.y); }
+// Texture fetches: glTF images are top-down, so v flips back (U2G); the game's own texture data
+// (UNITY_TEXTURE_ROWS: ASTC passed through, rows bottom-up as in Unity) is sampled at the Unity UV.
+#ifdef UNITY_TEXTURE_ROWS
+#define TEX_UV(uv) (uv)
+#else
+#define TEX_UV(uv) U2G(uv)
+#endif
 """
 
 
@@ -214,9 +229,9 @@ def convert_body(body: str, stage: str) -> str:
     s = re.sub(r"hlslcc_mtx4x4(\w+)\[([^\]]+)\]", mat, s)
     # texture sampling (Unity UVs -> glTF UVs at every fetch)
     s = re.sub(r"(\w+)\.sample_compare\([^;]*\)", "1.0", s)  # shadow maps: always lit
-    s = re.sub(r"(\w+)\.sample\(\s*\w+\s*,\s*([^;]*?),\s*level\(([^)]*)\)\s*\)", r"textureLod(\1, U2G(\2), \3)", s)
-    s = re.sub(r"(\w+)\.sample\(\s*\w+\s*,\s*([^;]*?),\s*bias\(([^)]*)\)\s*\)(\.[xyzw]+)?;", r"texture(\1, U2G(\2))\4;", s)
-    s = re.sub(r"(\w+)\.sample\(\s*\w+\s*,\s*([^;]*?)\)(\.[xyzw]+)?;", r"texture(\1, U2G(\2))\3;", s)
+    s = re.sub(r"(\w+)\.sample\(\s*\w+\s*,\s*([^;]*?),\s*level\(([^)]*)\)\s*\)", r"textureLod(\1, TEX_UV(\2), \3)", s)
+    s = re.sub(r"(\w+)\.sample\(\s*\w+\s*,\s*([^;]*?),\s*bias\(([^)]*)\)\s*\)(\.[xyzw]+)?;", r"texture(\1, TEX_UV(\2))\4;", s)
+    s = re.sub(r"(\w+)\.sample\(\s*\w+\s*,\s*([^;]*?)\)(\.[xyzw]+)?;", r"texture(\1, TEX_UV(\2))\3;", s)
     if "constexpr sampler" in s:
         raise ValueError("an inline sampler the converter couldn't parse")
     if ".sample(" in s:

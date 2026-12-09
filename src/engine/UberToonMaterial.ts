@@ -139,7 +139,12 @@ uniform float uClip;
 varying vec2 vUv;
 
 void main() {
+  // UNITY_TEXTURE_ROWS: the texture holds Unity's bottom-up rows (see gameToonMaterial.ts)
+  #ifdef UNITY_TEXTURE_ROWS
+  vec3 col = texture2D(uMainTex, vec2(vUv.x, 1.0 - vUv.y)).rgb * uMainColor;
+  #else
   vec3 col = texture2D(uMainTex, vUv).rgb * uMainColor;
+  #endif
   float lum = dot(col, vec3(0.212672904, 0.715152204, 0.0721750036));
   float w = max(fwidth(lum), 0.0001);
   float coverage = clamp((lum - uClip) / w + 0.5, 0.0, 1.0);
@@ -157,10 +162,14 @@ function useRaw(tex: THREE.Texture | null | undefined) {
   }
 }
 
-export function createEyeHighlightMaterial(tex: THREE.Texture, opts?: { color?: [number, number, number]; clip?: number }) {
+export function createEyeHighlightMaterial(
+  tex: THREE.Texture,
+  opts?: { color?: [number, number, number]; clip?: number; unityRows?: boolean },
+) {
   useRaw(tex);
   const color = opts?.color ?? [1, 1, 1];
   return new THREE.ShaderMaterial({
+    defines: opts?.unityRows ? { UNITY_TEXTURE_ROWS: "" } : {},
     vertexShader: UBER_TOON_VERTEX,
     fragmentShader: EYE_HIGHLIGHT_FRAGMENT,
     uniforms: {

@@ -83,6 +83,8 @@ export interface StageDiagnostics {
   textureMB: number;
   /** Largest costume texture side for new loads (0 = as exported). */
   textureCap: number;
+  /** Costumes loaded with the game's ASTC textures (the rest as decoded RGBA). */
+  astcRigs: number;
   rigsFreed: number;
   lowMemory: boolean;
   /** three.js resources uploaded to the GPU. */
@@ -124,6 +126,8 @@ interface Rig {
   lastUsed: number;
   /** Estimated GPU bytes of the model's textures (width × height × 4, + mipmaps), worked out on load. */
   textureBytes: number;
+  /** Loaded from <id>_astc.glb: the game's own ASTC textures (export_live_astc.py). */
+  astc: boolean;
 }
 
 interface LookMesh {
@@ -319,6 +323,7 @@ export class LiveStage {
   time = 0;
 
   private loader = new GLTFLoader();
+  private ktx2 = new KTX2Loader();
   private lips: LipStore;
   private subs: SubBoneStore;
   /** Apply the packet's helper-bone transforms (toggle to compare). */
@@ -395,8 +400,12 @@ export class LiveStage {
   freedRigs = 0;
   /** Largest costume texture side (0 = as exported). */
   readonly textureCap = this.lowMemory ? TEXTURE_CAP_PX : 0;
-  /** Test: load costume GLBs from here first (`?costumeBase=/ktx2-test`), falling back to the store. */
-  costumeBase: string | null = null;
+  /**
+   * Load costumes' ASTC versions (<id>_astc.glb: the game's own compressed textures, ~22 MB of GPU memory
+   * per costume instead of 100-200 MB decoded) where the GPU has ASTC: iPhones, Android, Apple Silicon.
+   * Elsewhere, or for a costume without one, <id>.glb. `?astc=0` turns it off to compare.
+   */
+  useAstc: boolean;
   private capper: TextureCapper | null = null;
 
   constructor(
@@ -435,7 +444,9 @@ export class LiveStage {
     useLiveLighting();
     this.renderer.setPixelRatio(this.pixelRatio());
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
-    this.loader.setKTX2Loader(new KTX2Loader().setTranscoderPath(`${import.meta.env.BASE_URL}basis/`).detectSupport(this.renderer));
+    // the ASTC costumes are raw-format KTX2 (no Basis transcoder needed)
+    this.loader.setKTX2Loader(this.ktx2.detectSupport(this.renderer));
+    this.useAstc = this.renderer.extensions.has("WEBGL_compressed_texture_astc");
     this.bloomSupported = InspixBloom.supported(this.renderer);
     this.mirrorCamera.matrixAutoUpdate = false;
     this.mirrorCamera.matrixWorldAutoUpdate = false;
@@ -492,6 +503,7 @@ export class LiveStage {
     this.controls.dispose();
     for (const b of this.bloomViews) b.dispose();
     this.capper?.dispose();
+    this.ktx2.dispose();
     this.renderer.dispose();
     this.renderer.domElement.remove();
   }
@@ -750,13 +762,15 @@ export class LiveStage {
           trackSlots: new Map(),
           lastUsed: performance.now(),
           textureBytes: 0,
+          astc: false,
         };
         m.ready.set(costume, rig);
         this.invalidate(); // the skeleton can be drawn now
 
         const [gltf, fj] = await Promise.all([
-          (this.costumeBase
-            ? this.loader.loadAsync(`${this.costumeBase}/${costume}/${costume}.glb`).catch(() => this.loader.loadAsync(`${dir}/${costume}.glb`))
+          // the ASTC version where the GPU takes it, else (or if it isn't exported yet) the plain one
+          (this.useAstc
+            ? this.loader.loadAsync(`${dir}/${costume}_astc.glb`).catch(() => this.loader.loadAsync(`${dir}/${costume}.glb`))
             : this.loader.loadAsync(`${dir}/${costume}.glb`)
           ).catch(() => null),
           fetch(`${this.assetBase}/face/${costume}_face.json`)
@@ -777,7 +791,9 @@ export class LiveStage {
             (gltf.parser.getDependency("texture", i) as Promise<THREE.Texture>).then((tex) =>
               capper && !this.disposed ? capper.cap(tex, cap) : tex,
             );
-          const game = hasUnityMaterials(model) ? await prepareLiveCostume(model, loadTexture) : null;
+          // an ASTC export keeps Unity's bottom-up texture rows (export_live_astc.py)
+          rig.astc = model.userData.textureRows === "unity";
+          const game = hasUnityMaterials(model) ? await prepareLiveCostume(model, loadTexture, rig.astc) : null;
           if (this.disposed) {
             rig.loading = false;
             return rig;
@@ -1240,11 +1256,13 @@ export class LiveStage {
   /** Memory and load counters for the debug overlay and the crash detector (diagnostics.ts). */
   diagnostics(): StageDiagnostics {
     let rigs = 0;
+    let astcRigs = 0;
     let texBytes = 0;
     for (const m of this.members.values()) {
       for (const r of m.ready.values()) {
         if (!r.model) continue;
         rigs++;
+        if (r.astc) astcRigs++;
         texBytes += r.textureBytes;
       }
     }
@@ -1256,6 +1274,7 @@ export class LiveStage {
       sub: this.subs.stats(),
       rigs,
       textureMB: texBytes / 1e6,
+      astcRigs,
       textureCap: this.textureCap,
       rigsFreed: this.freedRigs,
       lowMemory: this.lowMemory,
