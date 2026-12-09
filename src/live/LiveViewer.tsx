@@ -142,9 +142,15 @@ const DEFAULTS: Settings = {
   rate: 1, mirror: false, offsetMs: 0, hidden: [], skeleton: false, volume: 1, muted: false,
   othersOpacity: 1, fanFacing: false, loopGap: 0, segments: [],
   split: false, minimap: true,
-  moves: true, stage: false,
+  moves: false, stage: false,
   ...QUALITY.game.detail,
 };
+/**
+ * Bumped when a default changes in a way saved settings should pick up. 2: the spin & walk cues and
+ * the fan cam staying in front are off by default, so settings saved before then drop both once.
+ */
+const SETTINGS_VERSION = 2;
+const RESET_IN_VERSION_2: (keyof Settings)[] = ["moves", "fanFacing"];
 
 export default function LiveViewer({ liveId }: { liveId: string }) {
   const params = useMemo(() => new URLSearchParams(window.location.search), []);
@@ -178,6 +184,7 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
   const [settings, setSettings] = useState<Settings>(() => {
     try {
       const live = JSON.parse(localStorage.getItem(storageKey) ?? "{}");
+      if ((live.version ?? 1) < 2) for (const k of RESET_IN_VERSION_2) delete live[k];
       const device = JSON.parse(localStorage.getItem(DETAIL_STORAGE_KEY) ?? "null");
       // a first visit on a phone or tablet starts on Light rather than everything the game draws
       const first = device === null && isTouch() ? QUALITY.light.detail : {};
@@ -301,7 +308,7 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
   };
   const chromeHidden = fs !== null && !chromeShown && playing;
   useEffect(() => {
-    localStorage.setItem(storageKey, JSON.stringify(settings));
+    localStorage.setItem(storageKey, JSON.stringify({ ...settings, version: SETTINGS_VERSION }));
     localStorage.setItem(DETAIL_STORAGE_KEY, JSON.stringify(pick(settings)));
   }, [storageKey, settings]);
 
