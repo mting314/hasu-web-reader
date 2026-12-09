@@ -2,7 +2,7 @@
 
 How hasu-web-reader stores and serves its game assets: where they live, how to get access, how
 to download and upload, and how the app loads them. Checked against the live bucket and signer on
-2026-12-08.
+2026-12-09.
 
 ## The pieces
 
@@ -37,7 +37,7 @@ The bucket holds two kinds of things side by side:
 - **Source material and storage**: `dump/`, `archive/`, `tools/`, `docs/`. The app never loads
   these and the signer refuses them.
 
-Counts and sizes as of 2026-12-08 (about 570 GB in total, almost all of it `archive/hls/`):
+Counts and sizes as of 2026-12-09 (`live/` and `archive/alst/`; the rest 2026-12-08; about 577 GB in total, almost all of it `archive/hls/`):
 
 | Prefix | Objects | Size | Served? |
 | --- | ---: | ---: | --- |
@@ -46,10 +46,10 @@ Counts and sizes as of 2026-12-08 (about 570 GB in total, almost all of it `arch
 | `sound/effects/` | 172 | < 0.1 GB | yes |
 | `bgm/` | 58 | 0.2 GB | yes |
 | `assets/charaicon/` | 11 | < 0.1 GB | yes |
-| `live/` | 7,918 | 11.8 GB | yes |
+| `live/` | 13,705 | 18.5 GB | yes |
 | `pjsk/` | 27 | < 0.1 GB | dev key only |
 | `archive/hls/` | 2,417 | 503 GB | no |
-| `archive/alst/` | 14,783 | 11.3 GB | no |
+| `archive/alst/` | 24,257 | 17.2 GB | no |
 | `dump/` | 16 | 36.3 GB | no |
 | `tools/` | 183 | 0.7 GB | no |
 | `docs/` | 7 | < 0.1 GB | no |
