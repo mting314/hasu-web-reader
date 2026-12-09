@@ -221,7 +221,24 @@ def scan_segment(path: Path, live_start_us: int, owners: dict, costumes: dict, o
     return out
 
 
+def is_reset_frame(frame) -> bool:
+    """A tracking-restart frame: when a performer's tracking restarts between songs the recording holds
+    a few seconds without frames, then the body at (0, 1, 0) and at (root x, 1, 0) with an exactly
+    identity rotation and a default pose, usually two per restart (撫子祭: 17 frames over 8 restarts,
+    竜胆祭 21). No real body rotation is exactly identity. Also dropped from the sub-bone chunks (the
+    same frames), so callers filter the {cid: frames} they write and count with drop_reset_frames."""
+    q = frame[2]
+    return max(abs(q[0]), abs(q[1]), abs(q[2])) < 1e-6 and abs(abs(q[3]) - 1) < 1e-6
+
+
+def drop_reset_frames(members: dict[int, list]) -> dict[int, list]:
+    """{cid: frames} without the tracking-restart frames (and members left with none)."""
+    members = {cid: [f for f in frames if not is_reset_frame(f)] for cid, frames in members.items()}
+    return {cid: frames for cid, frames in members.items() if frames}
+
+
 def write_chunk(path: Path, start: float, end: float, members: dict[int, list], offset: float) -> int:
+    members = drop_reset_frames(members)  # callers drop them first, for their frame counts
     buf = bytearray(b"LLM1")
     buf += struct.pack("<HHff", CHUNK_VERSION, len(members), start, end)
     for cid in sorted(members):
@@ -353,8 +370,9 @@ def main() -> None:
 
     def flush(idx: int):
         nonlocal total_bytes
-        members = {cid: fr for cid, fr in pending.get(idx, {}).items() if fr}
+        members = drop_reset_frames({cid: fr for cid, fr in pending.get(idx, {}).items() if fr})
         if not members:
+            pending.pop(idx, None)
             return
         flushed.add(idx)
         s, e = bounds(idx)

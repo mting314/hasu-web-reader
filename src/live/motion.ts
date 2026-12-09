@@ -68,9 +68,38 @@ export function parseChunk(buf: ArrayBuffer): Chunk {
     const muscles = new Int16Array(buf.slice(o, o + n * MUSCLE_COUNT * 2));
     o += n * MUSCLE_COUNT * 2;
     o = (o + 3) & ~3;
-    out.set(cid, { times, pos, rot, muscles });
+    out.set(cid, dropResetFrames({ times, pos, rot, muscles }));
   }
   return out;
+}
+
+/**
+ * Tracking-restart frames of the ALST recordings: when a performer's tracking restarts between songs
+ * the stream has a few seconds without frames, then frames with an exactly identity body rotation and
+ * a default pose, at (0, 1, 0) and at (root x, 1, 0), usually two per restart (撫子祭: 17 frames over 8
+ * restarts, 竜胆祭 21). No real body rotation is exactly identity, so they go; with MAX_BLEND_GAP the
+ * member then holds her last real frame until tracking resumes. (Exporters: alst_export.py
+ * is_reset_frame; helper bones: subbones.ts.)
+ */
+function dropResetFrames(tr: MemberTrack): MemberTrack {
+  const n = tr.times.length;
+  const reset = (i: number) =>
+    Math.abs(tr.rot[i * 4]) < 1e-6 && Math.abs(tr.rot[i * 4 + 1]) < 1e-6 && Math.abs(tr.rot[i * 4 + 2]) < 1e-6 &&
+    Math.abs(Math.abs(tr.rot[i * 4 + 3]) - 1) < 1e-6;
+  const keep: number[] = [];
+  for (let i = 0; i < n; i++) if (!reset(i)) keep.push(i);
+  if (keep.length === n) return tr;
+  const pick = <T extends Float32Array | Int16Array>(src: T, w: number, make: (len: number) => T): T => {
+    const dst = make(keep.length * w);
+    keep.forEach((i, k) => dst.set(src.subarray(i * w, i * w + w), k * w));
+    return dst;
+  };
+  return {
+    times: pick(tr.times, 1, (l) => new Float32Array(l)),
+    pos: pick(tr.pos, 3, (l) => new Float32Array(l)),
+    rot: pick(tr.rot, 4, (l) => new Float32Array(l)),
+    muscles: pick(tr.muscles, MUSCLE_COUNT, (l) => new Int16Array(l)),
+  };
 }
 
 export interface Sample {
@@ -80,6 +109,15 @@ export interface Sample {
 }
 
 /** Interpolated state of one member at time t (seconds), or null outside the track. */
+/**
+ * Longest gap between frames that is blended across. Past it the earlier frame holds until the next
+ * arrives: a gap is lost tracking (a performer's tracking restarting between songs, a segment missing
+ * from an MRS archive), and gliding through it moves members across the stage on their own. The game
+ * lerps between buffered packets (MotionReceiver.Update -> GetLerpData); whether it caps the gap isn't
+ * known, so this is the viewer's choice.
+ */
+export const MAX_BLEND_GAP = 0.5;
+
 /** The frames around t and the blend between them, or null if t is outside the track (±0.2 s). */
 function bracket(times: Float32Array, t: number): [number, number, number] | null {
   const n = times.length;
@@ -93,7 +131,7 @@ function bracket(times: Float32Array, t: number): [number, number, number] | nul
   }
   const t0 = times[lo];
   const t1 = times[hi];
-  return [lo, hi, hi === lo || t1 <= t0 ? 0 : Math.min(1, Math.max(0, (t - t0) / (t1 - t0)))];
+  return [lo, hi, hi === lo || t1 <= t0 || t1 - t0 > MAX_BLEND_GAP ? 0 : Math.min(1, Math.max(0, (t - t0) / (t1 - t0)))];
 }
 
 /** Root position only (no rotation or muscles), into out. */

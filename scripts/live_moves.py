@@ -50,9 +50,13 @@ import argparse
 import json
 import math
 import struct
+import sys
 from pathlib import Path
 
 import numpy as np
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))  # python -I leaves the script dir off sys.path
+from alst_export import is_reset_frame  # noqa: E402
 
 FPS = 15.0
 GAP_S = 0.5            # a hole in the data longer than this cuts the track
@@ -99,6 +103,8 @@ def read_tracks(live: Path, index: dict) -> dict[int, tuple[np.ndarray, np.ndarr
         t = np.concatenate([x[0] for x in ps])
         p = np.concatenate([x[1] for x in ps])
         q = np.concatenate([x[2] for x in ps])
+        real = np.array([not is_reset_frame((None, None, x)) for x in q], bool)  # before the dedupe
+        t, p, q = t[real], p[real], q[real]
         order = np.argsort(t, kind="stable")
         t, p, q = t[order], p[order], q[order]
         keep = np.concatenate([[True], np.diff(t) > 1e-4])  # chunks/segments overlap by a frame
