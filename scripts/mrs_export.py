@@ -28,6 +28,10 @@ The members' streams are the same as ALST's, as RPCs on their communicators:
   ReceiveExpression(byte[4])   ExpressionCommunicator: NextId, LastId, Weight 0-100, IsSwitchControl
   UpdateAvatarVisibility(bool) VisibleCommunicator (ReceiveVisible is FootShadowManipulator's)
   ReceiveItemVisible(bool)     CharacterItemManipulator
+The 2023 recordings send motion as SyncMotionData(byte[668]) on the costume (mrs_smd.py) and lip-sync
+and expressions as CommandPackets whose first value is the communicator's object id << 16:
+  lip-sync     object[6] {u32 id << 16, byte A, I, U, E, O}
+  expression   object[4] {u32 id << 16, i32 NextId, i32 LastId, f32 Weight 0-100}
 
 Times: each RPC's send time (the sender's clock, jitter-free) is mapped onto the timeline clock by
 the median of (send - time_ms), then onto the archive video's clock with --sync: the
@@ -58,6 +62,7 @@ RECORD_TYPES = {10, RPC, COMMAND, SPAWN, DESTROY, 18}
 MOTION_BYTES = 542
 SMD_BYTES = 668  # 2023 recordings' SyncMotionData (mrs_smd.py)
 LIP_COMMAND = bytes.fromhex("1a000000020000008101c00600000089")  # 2023 lip-sync CommandPacket
+EXPR_COMMAND = bytes.fromhex("1f000000020000008101c00400000089")  # 2023 expression CommandPacket
 GAP_SECONDS = 2.0  # slack when snapping a missing segment's span to the motion frames around it
 SEND_TIME = bytes.fromhex("e10100000087008a")  # Hashtable, 1 entry, byte key 0, long value
 # an init-list spawn entry: u32 object id, u32 len + name, u32 len + params
@@ -387,6 +392,21 @@ def main() -> None:
                     t = clock.at(t_ms, None)
                     if cid and prefab == "LipCommunicator" and t >= -1.0:
                         faces["lip"].setdefault(cid, {})[t] = [x / 100 for x in mouth] + [0.0]
+                    continue
+                if tail.startswith(EXPR_COMMAND) and tail[20:21] == tail[25:26] == b"\x85" and tail[30:31] == b"\x8b":
+                    # 2023 expression: object[4] {u32 ExpressionCommunicator object id << 16, i32 NextId,
+                    # i32 LastId, f32 Weight 0-100}; no IsSwitchControl (the viewer doesn't use it)
+                    uid = struct.unpack_from("<I", tail, 16)[0] >> 16
+                    nxt, last, w = struct.unpack_from("<i", tail, 21)[0], struct.unpack_from("<i", tail, 26)[0], \
+                        struct.unpack_from("<f", tail, 31)[0]
+                    prefab, cid = objects.get(uid, ("", None))
+                    if cid and prefab == "ExpressionCommunicator":
+                        t = clock.at(t_ms, None)
+                        e = (nxt, last, w / 100, False)
+                        if t >= -1.0:
+                            faces["expr"].setdefault(cid, {})[t] = e
+                        elif t >= pre_expr.get(cid, (-1e9, None))[0]:
+                            pre_expr[cid] = (t, e)
                     continue
                 j = tail.find(b"\xc0\x02\x00\x00\x00\x86")
                 if j >= 0 and len(body) == 102:

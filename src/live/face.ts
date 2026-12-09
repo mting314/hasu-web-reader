@@ -32,6 +32,17 @@ export type Mouth = [number, number, number, number, number, number];
 const LIP_PARAM: Record<string, number> = { lip_a: 0, lip_i: 1, lip_u: 2, lip_e: 3, lip_o: 4, lip_close: 5 };
 const REST_MOUTH: Mouth = [0, 0, 0, 0, 0, 1];
 
+/**
+ * Expression slots that were in use before mid-2024 and are disabled (空欄, key expression_wink-r) in
+ * the 5.1.0 ExpressionSettings. The recordings send the slot index (ExpressionSettings.GetExpressionKey
+ * indexes expressionData directly), so the old lives still use them: Tsuzuri holds slot 3 for 20-30
+ * minutes per live from 2023-11 to 2024-07. Her controller keeps one clip no enabled slot uses,
+ * expression_laugh (笑顔, which every other member has and she otherwise lacks), and its open eyes and
+ * smiling brows match her face in the archive video. Kaho's slot 6, Sayaka's 11 and Ginko's 11 have no
+ * single leftover clip to point at, so they fall back to the normal face.
+ */
+const RETIRED_SLOTS: Record<string, Record<number, string>> = { tsuzuri: { 3: "expression_laugh" } };
+
 interface LipTrack {
   times: Float32Array;
   values: Uint8Array;
@@ -172,8 +183,17 @@ export class FaceRig {
 
   private keyFor(index: number): string {
     const e = this.face.expressions[index];
-    const key = e && e.enable ? e.key : "expression_normal";
+    const key = e && e.enable ? e.key : (RETIRED_SLOTS[this.face.character]?.[index] ?? "expression_normal");
     return this.face.face[key] ? key : "expression_normal";
+  }
+
+  /** ExpressionSettings.GetAbleBlink, except that a disabled slot blinks like the face drawn in its place. */
+  private ableBlink(index: number): boolean {
+    const e = this.face.expressions[index];
+    if (!e) return true;
+    if (e.enable) return e.ableBlink;
+    const key = this.keyFor(index);
+    return this.face.expressions.find((x) => x.enable && x.key === key)?.ableBlink ?? true;
   }
 
   /** The resting face (normal expression, mouth at rest, eyes open), for faces the viewer stops animating. */
@@ -186,8 +206,7 @@ export class FaceRig {
     const add = (k: string, w: number) => params.set(k, (params.get(k) ?? 0) + w);
     add(this.keyFor(expr.next), expr.w);
     if (expr.w < 1) add(this.keyFor(expr.last), 1 - expr.w);
-    const dominant = this.face.expressions[expr.w >= 0.5 ? expr.next : expr.last];
-    const b = dominant?.ableBlink === false ? 0 : blink;
+    const b = this.ableBlink(expr.w >= 0.5 ? expr.next : expr.last) ? blink : 0;
 
     const faceAcc = new Map<string, number>();
     const mouthAcc = new Map<string, number>();
