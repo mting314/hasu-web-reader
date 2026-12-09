@@ -90,7 +90,7 @@ are in CLAUDE.md under "Layout and naming".
 ```
 live/
   fes-<yyyymmdd>[-2]/      20 Fes×LIVE concerts (-2 = second show that day)
-  wm-<yyyymmdd>/           42 With×MEETS streams
+  wm-<yyyymmdd>/           84 With×MEETS streams (withmeets_batch.py; -2 would be a second stream that day)
     index.json               members, costumes, timing, setlist cues, stage (alst_export.py)
     audio.m4a                the stream's audio, the viewer's clock
     motion/chunk_NNNN.bin    body motion        ┐
@@ -99,13 +99,17 @@ live/
     expressions.json, items.json, moves.json (live_moves.py)
     Fes×LIVE only, when the venue's timeline bundles exist:
       renderers.json + renderers/ (lightmaps), dmx.json + dmx/ (per-timeline lighting)
-    With×MEETS only: props.json
-  costume/<costumeId>/     176 live costumes shared by every live:
+    With×MEETS only: props.json (room props, screen pictures), camera.json (the switcher's cameras)
+  costume/<costumeId>/     203 live costumes shared by every live:
     <costumeId>.glb, <costumeId>_avatar.json, <costumeId>_materials.json
   face/<costumeId>_face.json     face rig data (export_live_face.py)
   cloth/<costumeId>_cloth.json   MagicaCloth parameters
-  stage/3d_stage_NN.glb (+ _report.json)   venue models (export_live_stage.py)
-  item/<itemId>/<itemId>.glb, item/items.json   hand items
+  stage/3d_stage_NN.glb (+ _report.json)   venue models and With×MEETS rooms (export_live_stage.py)
+  prop/<3d_prop_NNN>/<3d_prop_NNN>.glb      With×MEETS room props (export_costume.py)
+  tv/<name>.webp                            whiteboard / TV pictures recovered from the videos
+  cover/<name>.webp                         the streams' full-screen stills, recovered from the videos
+                                            (both: scripts/withmeets_tv_images.py)
+  item/<itemId>/<itemId>.glb, item/items.json   hand items (43)
   icons/icon_charasymbol_<charId>.png           minimap icons
   thumbnails/<uuid>.webp                        archive thumbnails
   effect_forms.json

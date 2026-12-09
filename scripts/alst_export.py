@@ -319,10 +319,18 @@ def track_covers(items: dict, kind: int, tid, fields: dict, t: float) -> None:
     elif kind == 129 and tid in cv["ids"]:
         for blob in fields.get(10, []):
             o = 1 if blob[:1] == b"\x02" else 0
-            if len(blob) < o + 8:
+            if len(blob) < o + 4:
                 continue
-            (n,) = struct.unpack_from("<i", blob, o + 4)
-            name = blob[o + 8:o + 8 + n].decode("utf-8", "replace") if 0 <= n <= len(blob) - o - 8 else ""
+            # MemoryPack string header: 0 = "", -1 = null (both: no cover; sent as a bare 4 bytes to take
+            # the cover down), else ~(UTF-8 char count) followed by the byte count and the bytes
+            (head,) = struct.unpack_from("<i", blob, o)
+            if head in (0, -1):
+                name = ""
+            elif len(blob) >= o + 8:
+                (n,) = struct.unpack_from("<i", blob, o + 4)
+                name = blob[o + 8:o + 8 + n].decode("utf-8", "replace") if 0 <= n <= len(blob) - o - 8 else ""
+            else:
+                continue
             if not cv["changes"] or cv["changes"][-1][1] != name:
                 cv["changes"].append([round(t, 3), name])
 

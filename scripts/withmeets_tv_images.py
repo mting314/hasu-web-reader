@@ -117,11 +117,19 @@ def screen_quads(glb: Path) -> tuple[list, tuple, tuple]:
         if n.mesh is not None and "screen" in (n.name or "").lower():
             pts = np.concatenate([acc(p.attributes.POSITION) for p in g.meshes[n.mesh].primitives])
             p = (w @ np.c_[pts, np.ones(len(pts))].T).T[:, :3]
-            # a flat quad: its extent in the plane (glTF space, relative to the root), then Unity (-x)
+            # a flat, upright quad (glTF space, relative to the root): its thin axis is the normal (a
+            # screen facing ±z on a back wall, ±x on a side wall), the other horizontal axis its width
             lo, hi = p.min(0), p.max(0)
-            z = float(p[:, 2].mean())
-            corners = [(lo[0], lo[1]), (hi[0], lo[1]), (hi[0], hi[1]), (lo[0], hi[1])]  # glTF: bl, br, tr, tl
-            quads.append((float(p[:, 0].mean()), [(-x, y, z) for x, y in corners]))
+            ext = hi - lo
+            u = 0 if ext[0] >= ext[2] else 2  # the horizontal axis it spans
+            ax = 2 - u                         # the one it faces along
+            depth = float(p[:, ax].mean())
+            def pt(a, y):
+                v = [0.0, y, 0.0]
+                v[u], v[ax] = a, depth
+                return (-v[0], v[1], v[2])  # glTF -> Unity
+            corners = [pt(lo[u], lo[1]), pt(hi[u], lo[1]), pt(hi[u], hi[1]), pt(lo[u], hi[1])]  # bl, br, tr, tl
+            quads.append((float(p[:, u].mean()) * (1 if u == 0 else 0), corners))
         for c in n.children or []:
             visit(c, w)
 
@@ -307,8 +315,8 @@ def main() -> None:
                 pick = [times[int(k)] for k in np.linspace(0, len(times) - 1, min(a.frames, len(times)))]
                 for i, name in todo:
                     corners = quads[i]
-                    w_m = abs(corners[1][0] - corners[0][0])
-                    h_m = abs(corners[2][1] - corners[1][1])
+                    w_m = float(np.linalg.norm(np.subtract(corners[1], corners[0])))
+                    h_m = float(np.linalg.norm(np.subtract(corners[2], corners[1])))
                     out_h = max(16, round(OUT_W * h_m / w_m))
                     stack, masks = [], []
                     for t in pick:
