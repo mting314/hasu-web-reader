@@ -107,28 +107,30 @@ type Detail = {
   /** Frames per second at most (0 = every display frame). */
   fpsCap: number;
   plain: boolean;
+  /** Skip members outside the view, and the outline pass of members too small on screen to show it. */
+  cull: boolean;
 };
 type Quality = "game" | "balanced" | "light" | "minimal";
 const QUALITY: Record<Quality, { label: string; title: string; detail: Detail }> = {
   game: {
     label: "Game",
     title: "Everything the game draws",
-    detail: { lights: "full", bloom: true, faces: "all", secondary: true, resolution: 1, fpsCap: 0, plain: false },
+    detail: { lights: "full", bloom: true, faces: "all", secondary: true, resolution: 1, fpsCap: 0, plain: false, cull: false },
   },
   balanced: {
     label: "Balanced",
     title: "Moving lights without their floor pools; faces too small on screen to read stay still",
-    detail: { lights: "beams", bloom: true, faces: "near", secondary: true, resolution: 1, fpsCap: 0, plain: false },
+    detail: { lights: "beams", bloom: true, faces: "near", secondary: true, resolution: 1, fpsCap: 0, plain: false, cull: false },
   },
   light: {
     label: "Light",
-    title: "No moving lights or bloom, 75% resolution, 60 fps at most",
-    detail: { lights: "off", bloom: false, faces: "near", secondary: true, resolution: 0.75, fpsCap: 60, plain: false },
+    title: "No moving lights or bloom, 75% resolution, 60 fps at most; members out of view aren't drawn, and far-away ones lose their outlines",
+    detail: { lights: "off", bloom: false, faces: "near", secondary: true, resolution: 0.75, fpsCap: 60, plain: false, cull: true },
   },
   minimal: {
     label: "Minimal (practice)",
     title: "Plain-coloured members without faces or skirt/hair motion, no stage effects: just the formation and the moves",
-    detail: { lights: "off", bloom: false, faces: "off", secondary: false, resolution: 0.75, fpsCap: 60, plain: true },
+    detail: { lights: "off", bloom: false, faces: "off", secondary: false, resolution: 0.75, fpsCap: 60, plain: true, cull: true },
   },
 };
 const DETAIL_KEYS = Object.keys(QUALITY.game.detail) as (keyof Detail)[];
@@ -139,6 +141,18 @@ const qualityOf = (s: Detail): Quality | null =>
 /** Detail settings describe the device, not the live, so they're kept for every live under one key. */
 const DETAIL_STORAGE_KEY = "live-viewer:quality";
 const pick = (s: Detail): Detail => Object.fromEntries(DETAIL_KEYS.map((k) => [k, s[k]])) as Detail;
+/**
+ * Detail saved before a key existed: the missing keys come from the preset the saved ones match (Game's
+ * if none), so a device on Light stays on Light instead of turning Custom.
+ */
+function completeDetail(stored: Partial<Detail> | null): Partial<Detail> | null {
+  if (!stored || typeof stored !== "object") return stored;
+  const missing = DETAIL_KEYS.filter((k) => !(k in stored));
+  if (!missing.length) return stored;
+  const q = (Object.keys(QUALITY) as Quality[]).find((q) =>
+    DETAIL_KEYS.every((k) => missing.includes(k) || QUALITY[q].detail[k] === stored[k])) ?? "game";
+  return { ...Object.fromEntries(missing.map((k) => [k, QUALITY[q].detail[k]])), ...stored };
+}
 
 /**
  * Auto quality: when playback stays under SLOW_FPS for SLOW_WINDOW_MS (loading excluded), step down a
@@ -231,7 +245,7 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
       migrateSavedSettings();
       const saved = JSON.parse(localStorage.getItem(storageKey) ?? "{}");
       const live = saved && typeof saved === "object" ? saved : {};
-      const device = JSON.parse(localStorage.getItem(DETAIL_STORAGE_KEY) ?? "null");
+      const device = completeDetail(JSON.parse(localStorage.getItem(DETAIL_STORAGE_KEY) ?? "null"));
       // a first visit on a phone or tablet starts on Light rather than everything the game draws
       const first = device === null && isTouch() ? QUALITY.light.detail : {};
       // a With×MEETS opens in its room: the stream is the members in it, not a choreography on a floor
@@ -253,7 +267,7 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
   const audioOnly = !!index && index.members.length === 0 && !!index.covers?.length;
   const showCovers = settings.covers || audioOnly;
   const showStage = settings.stage && !audioOnly;
-  const { lights, bloom, faces, secondary, resolution, fpsCap } = settings;
+  const { lights, bloom, faces, secondary, resolution, fpsCap, cull } = settings;
   const quality = qualityOf(settings);
   /** Wall-clock time (performance.now) when a paused loop repeat resumes, during a loop gap. */
   const resumeAtRef = useRef<number | null>(null);
@@ -271,7 +285,7 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
       // (Game) chose it by hand
       let stored: Partial<Detail> | null = null;
       try {
-        stored = JSON.parse(localStorage.getItem(DETAIL_STORAGE_KEY) ?? "null");
+        stored = completeDetail(JSON.parse(localStorage.getItem(DETAIL_STORAGE_KEY) ?? "null"));
       } catch {
         // unreadable: like a first visit
       }
@@ -638,8 +652,9 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
     stage.bloom = bloom;
     stage.faces = faces;
     stage.subBones = secondary;
+    stage.cullMembers = cull;
     stage.setResolution(resolution);
-  }, [lights, bloom, faces, secondary, resolution, index]);
+  }, [lights, bloom, faces, secondary, resolution, cull, index]);
 
   const seek = useCallback(
     (t: number) => {
@@ -1666,6 +1681,12 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
                 checked={secondary}
                 onChange={(v) => updateDetail({ secondary: v })}
               />
+              <LabeledCheckbox
+                label="Skip unseen members"
+                title="Don't draw members outside the view (close-ups, fan cam), and drop the outline of members too small on screen to show it"
+                checked={cull}
+                onChange={(v) => updateDetail({ cull: v })}
+              />
               <LabeledSelect
                 label="Resolution"
                 title="Render at a fraction of the screen's resolution"
@@ -1852,6 +1873,7 @@ function DiagnosticsPanel({ diag, history, onClose }: { diag: StageDiagnostics |
           <div>
             GPU: {diag.geometries} geometries, {diag.textures} textures, {diag.drawCalls} draws, canvas {diag.canvas}
             {diag.venueBatched.batches ? ` · venue: ${diag.venueBatched.batched} renderers in ${diag.venueBatched.batches} batches` : ""}
+            {diag.culled ? ` · members skipped: ${diag.culled.members} out of view, ${diag.culled.outlines} without outlines` : ""}
           </div>
           <div>
             JS heap: {heap ? `${mb(heap.usedJSHeapSize)} of ${mb(heap.jsHeapSizeLimit)}` : "not exposed by this browser"}
