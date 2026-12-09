@@ -1928,7 +1928,7 @@ export class LiveStage {
         if (shown) {
           this.setLook(rig, this.plain, alpha);
           this.applyPose(rig, pose);
-          const sb = this.subBones ? this.subs.sample(m.cid, t) : null;
+          const sb = this.subBones ? this.subs.sample(m.cid, t, s.blend) : null;
           if (sb) {
             rig.sub.move.forEach((n, i) => {
               if (n) n.position.set(-sb.pos[i * 3], sb.pos[i * 3 + 1], sb.pos[i * 3 + 2]);
