@@ -199,7 +199,23 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
   const [recNote, setRecNote] = useState<string | null>(null);
   const recSupported = useMemo(recordingSupported, []);
   const update = useCallback((p: Partial<Settings>) => setSettings((s) => ({ ...s, ...p })), []);
-  const autoQualityRef = useRef(localStorage.getItem(AUTO_STORAGE_KEY) !== "off");
+  const [autoInitially] = useState(() => {
+    let auto = localStorage.getItem(AUTO_STORAGE_KEY);
+    if (auto === null) {
+      // Auto is newer than the quality setting: a device already on anything but the old default
+      // (Game) chose it by hand
+      let stored: Partial<Detail> | null = null;
+      try {
+        stored = JSON.parse(localStorage.getItem(DETAIL_STORAGE_KEY) ?? "null");
+      } catch {
+        // unreadable: like a first visit
+      }
+      auto = stored && qualityOf({ ...QUALITY.game.detail, ...stored }) !== "game" ? "off" : "on";
+      localStorage.setItem(AUTO_STORAGE_KEY, auto);
+    }
+    return auto !== "off";
+  });
+  const autoQualityRef = useRef(autoInitially);
   /** A detail setting changed by hand: Auto quality stops for good. */
   const updateDetail = useCallback((p: Partial<Detail>) => {
     autoQualityRef.current = false;
@@ -257,7 +273,7 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
   }, [fs]);
   useEffect(() => {
     if (fs) pokeChrome();
-  }, [fs, pokeChrome]);
+  }, [fs, playing, pokeChrome]);
   const toggleFullscreen = () => {
     if (fs === "native") {
       const d = document as unknown as { exitFullscreen?: () => Promise<void>; webkitExitFullscreen?: () => void };
@@ -270,7 +286,8 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
     const fake = () => {
       setFs("fake");
       const homeScreen = matchMedia("(display-mode: standalone)").matches || (navigator as { standalone?: boolean }).standalone;
-      if (isTouch() && !homeScreen && !localStorage.getItem(HOME_TIP_STORAGE_KEY)) setHomeTip(true);
+      const iOS = /iP(hone|od|ad)/.test(navigator.userAgent);
+      if (iOS && !homeScreen && !localStorage.getItem(HOME_TIP_STORAGE_KEY)) setHomeTip(true);
     };
     const req = el.requestFullscreen ?? el.webkitRequestFullscreen;
     if (!req) return fake();
@@ -416,8 +433,9 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
           stage.update(t); // draws the move-cue arrows through onPosed, after posing
         }
         // Auto quality counts animation frames while playing (not draws, so a frame cap isn't slow);
-        // a gap of over a second (a hidden or throttled tab, not a slow frame) starts the window over
-        if (!autoQualityRef.current || clock.paused || busyRef.current || now - lastTick > 1000 || document.hidden) {
+        // a gap of over a second (a hidden or throttled tab, not a slow frame) starts the window over;
+        // never while recording, where a step would change the captured canvas's size and look
+        if (!autoQualityRef.current || clock.paused || busyRef.current || r || now - lastTick > 1000 || document.hidden) {
           slowStart = now;
           slowFrames = 0;
         } else if (++slowFrames && now - slowStart >= SLOW_WINDOW_MS) {
@@ -440,13 +458,15 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
           }
           setSilent(clock.silentReason);
           setBuffering(!storeRef.current?.isReady(t));
-          setModels(stage.loadedModels());
+          const loaded = stage.loadedModels();
+          setModels(loaded);
           const pending = stage.pendingStageModels(t);
           setLoadingStageModels((prev) =>
             prev.length === pending.length && prev.every((n, i) => n === pending[i]) ? prev : pending,
           );
           setLoadingVenue(stage.stageLoading);
-          busyRef.current = !storeRef.current?.isReady(t) || pending.length > 0 || stage.stageLoading;
+          busyRef.current =
+            !storeRef.current?.isReady(t) || pending.length > 0 || stage.stageLoading || loaded.loaded + loaded.missing < loaded.total;
           const staged = stage.onStageMembers();
           setOnStage((prev) => (prev.size === staged.size && [...staged].every((c) => prev.has(c)) ? prev : staged));
         }
@@ -747,7 +767,7 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
         setLoopB(null);
         setLoopOn(false);
       } else if (k === "s") saveSegment();
-      else if (k === "p") update({ plain: !plain });
+      else if (k === "p") updateDetail({ plain: !plain });
       else if (k === "m") update({ mirror: !mirror });
       else if (k === "d") update({ split: !split });
       else if (k === "k") update({ skeleton: !skeleton });
@@ -1028,8 +1048,12 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
               <RotateCw size={18} />
             </button>
             <span className="font-mono text-xs text-slate-400">
-              {fmt(time)} / {fmt(duration)}
+              {fmt(time)}
+              <span className="hidden wide:inline"> / {fmt(duration)}</span>
             </span>
+            <button onClick={() => update({ muted: !muted })} className="text-slate-300 touch:p-2.5 wide:hidden" aria-label={muted ? "Unmute" : "Mute"}>
+              {muted || volume === 0 ? <VolumeX size={16} /> : <Volume2 size={16} />}
+            </button>
             <select
               value={RATES.findIndex((r) => Math.abs(rate - r) < 1e-6)}
               onChange={(e) => update({ rate: RATES[Number(e.target.value)] })}
@@ -1126,7 +1150,7 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
                 </button>
               </span>
             )}
-            {/* phones have volume buttons, and the transport has no room for it */}
+            {/* phones: the hardware buttons set the volume, and the mute button is in the play row */}
             <div className="ml-auto hidden items-center gap-1.5 wide:flex">
               <button onClick={() => update({ muted: !muted })} className="text-slate-300 hover:text-white touch:p-2.5" aria-label={muted ? "Unmute" : "Mute"}>
                 {muted || volume === 0 ? <VolumeX size={16} /> : <Volume2 size={16} />}
@@ -1138,7 +1162,7 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
                 step={0.05}
                 value={muted ? 0 : volume}
                 onChange={(e) => update({ volume: Number(e.target.value), muted: false })}
-                className="hidden w-24 accent-amber-500 wide:block"
+                className="w-24 accent-amber-500"
                 aria-label="Volume"
               />
             </div>
@@ -1207,42 +1231,37 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
           {othersOpacity < 1 && follow === null && (
             <div className="text-[11px] text-slate-500">Follow a member to fade the others.</div>
           )}
-          <div className="relative flex items-center gap-2" title="Draw each member in one flat colour, without costume detail (P)">
-            <label className="flex min-w-0 flex-1 items-center gap-2">
-              <input type="checkbox" checked={plain} onChange={(e) => update({ plain: e.target.checked })} className="accent-amber-500 touch:h-5 touch:w-5" />
-              Plain colours (no costume detail)
-            </label>
-            <Help />
-          </div>
-          <div className="relative flex items-center gap-2" title="The fan cam swings round to stay in front of her, instead of watching from the audience side">
-            <label className="flex min-w-0 flex-1 items-center gap-2">
-              <input type="checkbox" checked={fanFacing} onChange={(e) => update({ fanFacing: e.target.checked })} className="accent-amber-500 touch:h-5 touch:w-5" />
-              Fan cam stays in front of her
-            </label>
-            <Help />
-          </div>
-          <div className="relative flex items-center gap-2" title="Front and back side by side: the right half always shows the left half's camera from behind (D)">
-            <label className="flex min-w-0 flex-1 items-center gap-2">
-              <input type="checkbox" checked={split} onChange={(e) => update({ split: e.target.checked })} className="accent-amber-500 touch:h-5 touch:w-5" />
-              Split view: front and back (D)
-            </label>
-            <Help />
-          </div>
-          <div className="relative flex items-center gap-2" title="Top-down stage map with each member's next 2 s of movement; click a member to follow her (N)">
-            <label className="flex min-w-0 flex-1 items-center gap-2">
-              <input type="checkbox" checked={minimap} onChange={(e) => update({ minimap: e.target.checked })} className="accent-amber-500 touch:h-5 touch:w-5" />
-              Formation minimap (N)
-            </label>
-            <Help />
-          </div>
+          <LabeledCheckbox
+            label="Plain colours (no costume detail)"
+            title="Draw each member in one flat colour, without costume detail (P)"
+            checked={plain}
+            onChange={(v) => updateDetail({ plain: v })}
+          />
+          <LabeledCheckbox
+            label="Fan cam stays in front of her"
+            title="The fan cam swings round to stay in front of her, instead of watching from the audience side"
+            checked={fanFacing}
+            onChange={(v) => update({ fanFacing: v })}
+          />
+          <LabeledCheckbox
+            label="Split view: front and back (D)"
+            title="Front and back side by side: the right half always shows the left half's camera from behind (D)"
+            checked={split}
+            onChange={(v) => update({ split: v })}
+          />
+          <LabeledCheckbox
+            label="Formation minimap (N)"
+            title="Top-down stage map with each member's next 2 s of movement; click a member to follow her (N)"
+            checked={minimap}
+            onChange={(v) => update({ minimap: v })}
+          />
           {index?.stage && (
-            <div className="relative flex items-center gap-2" title="The venue as exported from the game, lit like each song and MC in the game (house lights, colour washes and moving lights). A ~33 MB download the first time (T)">
-              <label className="flex min-w-0 flex-1 items-center gap-2">
-                <input type="checkbox" checked={showStage} onChange={(e) => update({ stage: e.target.checked })} className="accent-amber-500 touch:h-5 touch:w-5" />
-                3D stage (T)
-              </label>
-              <Help />
-            </div>
+            <LabeledCheckbox
+              label="3D stage (T)"
+              title="The venue as exported from the game, lit like each song and MC in the game (house lights, colour washes and moving lights). A ~33 MB download the first time (T)"
+              checked={showStage}
+              onChange={(v) => update({ stage: v })}
+            />
           )}
           <LabeledSelect
             label="Quality"
@@ -1268,13 +1287,12 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
                 options={[{ value: "full", label: "Full" }, { value: "beams", label: "Beams only" }, { value: "off", label: "Off" }]}
                 onChange={(v) => updateDetail({ lights: v })}
               />
-              <div className="relative flex items-center gap-2" title="The game's glow around bright lights (3D stage)">
-                <label className="flex min-w-0 flex-1 items-center gap-2">
-                  <input type="checkbox" checked={bloom} onChange={(e) => updateDetail({ bloom: e.target.checked })} className="accent-amber-500 touch:h-5 touch:w-5" />
-                  Bloom
-                </label>
-                <Help />
-              </div>
+              <LabeledCheckbox
+                label="Bloom"
+                title="The game's glow around bright lights (3D stage)"
+                checked={bloom}
+                onChange={(v) => updateDetail({ bloom: v })}
+              />
               <LabeledSelect
                 label="Faces"
                 title="Expressions, blinking and lip-sync. 'Readable size' animates only faces big enough on screen to read (close-ups, larger windows)"
@@ -1282,13 +1300,12 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
                 options={[{ value: "all", label: "Everyone" }, { value: "near", label: "Readable size" }, { value: "off", label: "Off" }]}
                 onChange={(v) => updateDetail({ faces: v })}
               />
-              <div className="relative flex items-center gap-2" title="Skirt, hair and accessory sway recorded in the stream">
-                <label className="flex min-w-0 flex-1 items-center gap-2">
-                  <input type="checkbox" checked={secondary} onChange={(e) => updateDetail({ secondary: e.target.checked })} className="accent-amber-500 touch:h-5 touch:w-5" />
-                  Skirt &amp; hair motion
-                </label>
-                <Help />
-              </div>
+              <LabeledCheckbox
+                label="Skirt &amp; hair motion"
+                title="Skirt, hair and accessory sway recorded in the stream"
+                checked={secondary}
+                onChange={(v) => updateDetail({ secondary: v })}
+              />
               <LabeledSelect
                 label="Resolution"
                 title="Render at a fraction of the screen's resolution"
@@ -1305,13 +1322,12 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
               />
             </div>
           </details>
-          <div className="relative flex items-center gap-2" title="Spin and walk markers on the timeline, plus a cue and a floor arrow shortly before each of the followed member's moves (W)">
-            <label className="flex min-w-0 flex-1 items-center gap-2">
-              <input type="checkbox" checked={moves} onChange={(e) => update({ moves: e.target.checked })} className="accent-amber-500 touch:h-5 touch:w-5" />
-              Spin &amp; walk cues
-            </label>
-            <Help />
-          </div>
+          <LabeledCheckbox
+            label="Spin &amp; walk cues"
+            title="Spin and walk markers on the timeline, plus a cue and a floor arrow shortly before each of the followed member's moves (W)"
+            checked={moves}
+            onChange={(v) => update({ moves: v })}
+          />
           {moves && !movesFile && <div className="text-[11px] text-slate-500">No move data (moves.json) for this live.</div>}
           {moves && movesFile && cueMember === null && (
             <div className="text-[11px] text-slate-500">Follow a member to get cues before her spins and walks.</div>
@@ -1399,6 +1415,24 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
         preload="metadata"
         crossOrigin="anonymous" // so recorder.ts can capture it (the store and signer allow any origin)
       />
+    </div>
+  );
+}
+
+/** A checkbox row in the View panel, with its title as touch-screen help. */
+function LabeledCheckbox({ label, title, checked, onChange }: {
+  label: string;
+  title: string;
+  checked: boolean;
+  onChange: (checked: boolean) => void;
+}) {
+  return (
+    <div className="relative flex items-center gap-2" title={title}>
+      <label className="flex min-w-0 flex-1 items-center gap-2">
+        <input type="checkbox" checked={checked} onChange={(e) => onChange(e.target.checked)} className="accent-amber-500 touch:h-5 touch:w-5" />
+        {label}
+      </label>
+      <Help />
     </div>
   );
 }

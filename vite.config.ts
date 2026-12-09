@@ -1,4 +1,4 @@
-import { cpSync, existsSync } from "node:fs";
+import { cpSync, existsSync, readdirSync } from "node:fs";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { defineConfig, loadEnv } from "vite";
@@ -21,7 +21,8 @@ export default defineConfig(({ command, mode }) => {
   return {
     base: basePath,
     // When all /assets/* come from VITE_ASSET_BASE_URL, skip copying the multi-GB local
-    // public/assets/ cache into dist/ and copy only public/data/.
+    // public/assets/ cache into dist/ and copy only public/data/ and the files at public/'s top level
+    // (web app manifests, icon).
     publicDir: remoteAllAssets ? false : "public",
     plugins: [
       react(),
@@ -34,6 +35,9 @@ export default defineConfig(({ command, mode }) => {
           const srcData = resolve(ROOT, "public/data");
           if (existsSync(srcData)) {
             cpSync(srcData, resolve(outDirAbs, "data"), { recursive: true });
+          }
+          for (const f of readdirSync(resolve(ROOT, "public"), { withFileTypes: true })) {
+            if (f.isFile()) cpSync(resolve(ROOT, "public", f.name), resolve(outDirAbs, f.name));
           }
         },
       },
