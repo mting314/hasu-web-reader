@@ -226,7 +226,9 @@ Its header comment still says the bucket is public-read; that's out of date.
 **re-run it after every upload** or the build will report assets as missing.
 
 **After any write to the bucket, commit `src/assetVersions.ts` and deploy the site**, or browsers
-can keep showing the old files for up to an hour. Uploads made some other way (a direct
+can keep showing the old files for up to 6 days (a versioned link's window). Upload only what changed:
+re-uploading unchanged GLB/JSON still bumps their directory's version (gcloud's gzip header holds a
+timestamp), and returning users then re-download that whole directory. Uploads made some other way (a direct
 `gcloud storage cp`, `.inspect-tmp/tools/fetch_alst.py`) don't regenerate it; run
 `uv run scripts/update_asset_versions.py` yourself.
 
@@ -336,7 +338,10 @@ Signing errors return 502 `Signing unavailable` and are logged as `[asset-signer
 (Cloud Run logs). For how long things are cached, see "Asset versions and caching" above.
 
 **Deploy / change config**: edit `env.yaml` or `server.mjs`, then
-`services/asset-signer/deploy.sh`. It creates the service account if missing, (re)applies the
+`services/asset-signer/deploy.sh`. Traffic follows the latest revision; if it was ever pinned (`gcloud run
+services update-traffic --to-revisions=…`, e.g. after testing a `--no-traffic --tag` revision), a deploy
+leaves it on the old one until `gcloud run services update-traffic hasu-asset-signer --region=us-central1
+--to-latest`. It creates the service account if missing, (re)applies the
 three IAM bindings, and runs `gcloud run deploy --source` (1 CPU, 256 MiB, concurrency 250,
 max 5 instances, unauthenticated invocations allowed). Overrides: `GCP_PROJECT`, `GCP_REGION`,
 `CLOUD_RUN_SERVICE`, `HASU_ASSET_BUCKET`, `DEV_KEY_SECRET`. To serve a new site origin, add its

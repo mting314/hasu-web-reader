@@ -89,7 +89,10 @@ any write to the bucket, **regenerate, commit `src/assetVersions.ts` and deploy*
 of the current epoch-aligned 6-day window (7-day expiry), so every instance hands out the same link and
 browsers keep files up to 6 days; the 302 is cached for a day (never past the link's expiry). A file
 overwritten without regenerating the versions can therefore stay stale for up to 6 days (until the
-window rolls over, or "Reload latest files"). Unversioned requests (`pjsk/`, pages older than #51) keep
+window rolls over; "Reload latest files" only refreshes what loads through `fetch`, not `<audio>`/`<img>`
+textures). Google rotating the signBlob key occasionally changes a link mid-window (one extra download).
+Upload only what changed: re-uploading unchanged GLB/JSON bumps their directory's version (gzip
+timestamps). Unversioned requests (`pjsk/`, pages older than #51) keep
 1-hour links re-signed every 45 min with a 15-min 302. Only file paths (last segment has an extension) are versioned; URLs built by joining a bucket base and
 a file name get their version when they pass through `assetUrl` (three's URL modifier, the fetch
 wrapper); `<img>`/`<audio>` `src`s built that way must call `assetUrl` themselves. Code that derives a

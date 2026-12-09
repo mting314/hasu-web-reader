@@ -110,7 +110,8 @@ function matchesPrefix(relPath: string): boolean {
 /**
  * Append `v=<version of the file's directory>` (src/assetVersions.ts, scripts/update_asset_versions.py).
  * The signer keys its signed URLs on it, so after a re-export is uploaded and the versions redeployed,
- * the browser asks for URLs it has never cached instead of serving old copies for up to an hour.
+ * the browser asks for URLs it has never cached instead of serving old copies (a versioned signed link
+ * stays the same for a 6-day window, and the bucket's objects are cached for 7 days).
  */
 function versioned(path: string): string {
   const q = path.indexOf("?");
@@ -176,7 +177,7 @@ export function rewriteAssetUrls<T>(data: T): T {
 
 /**
  * "Reload latest files": after a deploy the browser can keep serving old copies (the signer's redirects
- * and the signed GCS files are cached for up to an hour, and some loads ask for force-cache). JS can't
+ * and the files are cached under them, and some loads ask for force-cache). JS can't
  * empty the HTTP cache, but a request can skip it: refreshAssets() flags the next page load and reloads,
  * and on that load fetches go to the network (`cache: "reload"`) until a URL has come back once, which
  * also replaces its cached copy for later visits. Three.js TextureLoader images and <audio> elements
