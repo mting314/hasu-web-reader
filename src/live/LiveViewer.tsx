@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
-  Bone, BookmarkPlus, Circle, Crosshair, Eye, EyeOff, FlipHorizontal2, Info, LayoutGrid, Maximize2, Minimize2, Pause, Play, Repeat,
+  Bone, BookmarkPlus, ChevronLeft, ChevronRight, Circle, Crosshair, Eye, EyeOff, FlipHorizontal2, Info, LayoutGrid, Maximize2, Minimize2, Pause, Play, Repeat,
   RotateCcw, RotateCw, Square, StepBack, StepForward, Video, Volume2, VolumeX, X,
 } from "lucide-react";
 import { ChunkStore, type LiveIndex } from "./motion";
@@ -538,6 +538,21 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
     [duration],
   );
 
+  /**
+   * Skip by delta seconds with a YouTube-style "‹ −5" flash on that side of the stage; skips the same
+   * way while it's still showing add up (−5, −10, …).
+   */
+  const [seekFlash, setSeekFlash] = useState<{ amount: number; n: number } | null>(null);
+  const seekBy = (delta: number) => {
+    seek((clockRef.current?.time ?? time) + delta);
+    setSeekFlash((f) => ({ amount: f && Math.sign(f.amount) === Math.sign(delta) ? f.amount + delta : delta, n: (f?.n ?? 0) + 1 }));
+  };
+  useEffect(() => {
+    if (!seekFlash) return;
+    const id = window.setTimeout(() => setSeekFlash(null), 800);
+    return () => window.clearTimeout(id);
+  }, [seekFlash]);
+
   const togglePlay = useCallback(() => {
     const clock = clockRef.current;
     if (!clock) return;
@@ -765,8 +780,8 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
       if (k === " ") togglePlay();
       else if (k === ",") step(-1);
       else if (k === ".") step(1);
-      else if (k === "arrowleft") seek(now - (e.shiftKey ? 5 : 1));
-      else if (k === "arrowright") seek(now + (e.shiftKey ? 5 : 1));
+      else if (k === "arrowleft") seekBy(-(e.shiftKey ? 5 : 1));
+      else if (k === "arrowright") seekBy(e.shiftKey ? 5 : 1);
       else if (k === "[" || k === "]") {
         const i = RATES.findIndex((r) => r >= rate - 1e-6);
         const j = Math.min(Math.max((i < 0 ? RATES.length - 1 : i) + (k === "]" ? 1 : -1), 0), RATES.length - 1);
@@ -920,6 +935,20 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
               </span>
             )}
           </div>
+          {seekFlash && (
+            <div
+              className={`pointer-events-none absolute top-1/2 -translate-y-1/2 ${seekFlash.amount < 0 ? "left-[12%]" : "right-[12%]"}`}
+            >
+              <div
+                key={seekFlash.n} // restarts the fade on every skip
+                className="flex animate-seek-flash items-center gap-1 text-2xl font-semibold text-white drop-shadow-[0_1px_3px_rgba(0,0,0,0.9)]"
+              >
+                {seekFlash.amount < 0 && <ChevronLeft size={30} strokeWidth={2.5} />}
+                {seekFlash.amount < 0 ? `−${-seekFlash.amount}` : `+${seekFlash.amount}`}
+                {seekFlash.amount > 0 && <ChevronRight size={30} strokeWidth={2.5} />}
+              </div>
+            </div>
+          )}
           {cueMember !== null && (
             <MoveCue
               events={cueEvents}
@@ -1052,7 +1081,7 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
           </div>
           <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-sm wide:gap-x-3 wide:gap-y-2">
             {/* touch screens have no arrow keys: ±5 s like a video app */}
-            <button onClick={() => seek((clockRef.current?.time ?? time) - 5)} className="hidden p-2.5 text-slate-300 touch:block" aria-label="Back 5 seconds">
+            <button onClick={() => seekBy(-5)} className="hidden p-2.5 text-slate-300 touch:block" aria-label="Back 5 seconds">
               <RotateCcw size={18} />
             </button>
             <button onClick={() => step(-1)} className="text-slate-300 hover:text-white touch:p-2.5" aria-label="Previous frame">
@@ -1064,7 +1093,7 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
             <button onClick={() => step(1)} className="text-slate-300 hover:text-white touch:p-2.5" aria-label="Next frame">
               <StepForward size={18} />
             </button>
-            <button onClick={() => seek((clockRef.current?.time ?? time) + 5)} className="hidden p-2.5 text-slate-300 touch:block" aria-label="Forward 5 seconds">
+            <button onClick={() => seekBy(5)} className="hidden p-2.5 text-slate-300 touch:block" aria-label="Forward 5 seconds">
               <RotateCw size={18} />
             </button>
             <span className="font-mono text-xs text-slate-400">
