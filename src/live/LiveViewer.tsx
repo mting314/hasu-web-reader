@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
-  Bone, BookmarkPlus, Circle, Crosshair, Eye, EyeOff, FlipHorizontal2, LayoutGrid, Pause, Play, Repeat, Square, StepBack, StepForward,
-  Video, Volume2, VolumeX, X,
+  Bone, BookmarkPlus, Circle, Crosshair, Eye, EyeOff, FlipHorizontal2, LayoutGrid, Pause, Play, Repeat, RotateCcw, RotateCw, Square,
+  StepBack, StepForward, Video, Volume2, VolumeX, X,
 } from "lucide-react";
 import { ChunkStore, type LiveIndex } from "./motion";
 import { LiveStage, MEMBER_COLORS, type CameraPreset } from "./LiveStage";
@@ -670,9 +670,12 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
   }
 
   return (
-    <div className="flex h-screen flex-col">
-      <header className="flex items-center gap-3 border-b border-slate-800 px-4 py-2 text-sm">
-        <span className="font-semibold text-amber-300">Fes×LIVE Choreo Viewer</span>
+    // Wide screens: header, stage beside the settings, transport along the bottom (a grid). Phones,
+    // either way up: the stage full width at the top with the transport under it, then the settings,
+    // and the page scrolls; in portrait the stage and transport stay pinned while it does.
+    <div className="min-h-dvh wide:grid wide:h-dvh wide:grid-cols-[minmax(0,1fr)_18rem] wide:grid-rows-[auto_minmax(0,1fr)_auto] wide:[grid-template-areas:'header_header'_'stage_panel'_'transport_transport']">
+      <header className="flex min-w-0 items-center gap-3 border-b border-slate-800 px-3 py-2 text-sm wide:px-4 wide:[grid-area:header]">
+        <span className="hidden shrink-0 font-semibold text-amber-300 wide:inline">Fes×LIVE Choreo Viewer</span>
         <button
           onClick={() => {
             // the browser covers the stage: stop the live (and any recording) while choosing
@@ -682,26 +685,26 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
             setPlaying(false);
             setBrowserOpen(true);
           }}
-          className="flex shrink-0 items-center gap-1 rounded bg-slate-800 px-2 py-0.5 text-xs text-slate-200 hover:bg-slate-700"
+          className="flex shrink-0 items-center gap-1 rounded bg-slate-800 px-2 py-0.5 text-xs text-slate-200 hover:bg-slate-700 touch:px-3 touch:py-2"
           title="Choose another live (the game's archive list)"
         >
           <LayoutGrid size={12} /> Archive
         </button>
         <span className="truncate text-slate-400">{index?.title ?? "Loading…"}</span>
         {currentSong && (
-          <span className="rounded bg-amber-500/15 px-2 py-0.5 text-amber-200">
+          <span className="hidden rounded bg-amber-500/15 px-2 py-0.5 text-amber-200 wide:inline">
             ♪ {currentSong.label}
             {currentSong.sub && <span className="ml-1.5 font-jp text-amber-200/70">{currentSong.sub}</span>}
           </span>
         )}
-        <span className="ml-auto text-xs text-slate-500">
+        <span className="ml-auto hidden shrink-0 text-xs text-slate-500 wide:inline">
           models {models.loaded}/{models.total}
           {models.missing > 0 && ` (${models.missing} shown as skeletons)`}
         </span>
       </header>
 
-      <div className="flex min-h-0 flex-1">
-        <div className="relative min-w-0 flex-1 bg-black">
+      <div className="sticky top-0 z-20 bg-[#0b0e14] short:static wide:contents">
+        <div className="relative aspect-video max-h-[75dvh] w-full bg-black short:max-h-[calc(100dvh-9.5rem)] wide:aspect-auto wide:max-h-none wide:min-w-0 wide:[grid-area:stage]">
           <div ref={containerRef} className="absolute inset-0" />
           {(!index || buffering) && (
             <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
@@ -776,7 +779,7 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
               <button
                 key={c}
                 onClick={() => setCamera(c)}
-                className={`rounded px-2 py-0.5 capitalize ${camera === c ? "bg-amber-500 text-black" : "bg-black/60 text-slate-200 hover:bg-black/80"}`}
+                className={`rounded px-2 py-0.5 capitalize touch:px-3 touch:py-2 ${camera === c ? "bg-amber-500 text-black" : "bg-black/60 text-slate-200 hover:bg-black/80"}`}
                 title={`Camera: ${c} (${i + 1})`}
               >
                 {c}
@@ -784,351 +787,395 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
             ))}
           </div>
           {minimap && (
-            <div className="pointer-events-none absolute bottom-3 right-3">
+            <div className="pointer-events-none absolute bottom-2 right-2 origin-bottom-right scale-50 wide:bottom-3 wide:right-3 wide:scale-100">
               <Minimap stageRef={stageRef} iconBase={`${ASSET_BASE}/icons`} mirror={mirror} onPick={(cid) => setFollowMember(follow === cid ? null : cid)} />
             </div>
           )}
         </div>
 
-        <aside className="flex w-72 flex-col overflow-y-auto border-l border-slate-800 text-sm">
-          <section className="border-b border-slate-800 px-3 py-2">
-            <div className="mb-1 font-medium text-slate-300">Members</div>
-            {index?.members.map((m) => {
-              const off = hidden.includes(m.characterId);
-              const away = !onStage.has(m.characterId);
-              return (
-                <div key={m.characterId} className="flex items-center gap-2 py-0.5">
-                  <span className="h-2.5 w-2.5 rounded-full" style={{ background: MEMBER_COLORS[m.characterId], opacity: away ? 0.35 : 1 }} />
-                  <span className={`flex-1 ${off || away ? "text-slate-600" : "text-slate-200"}`}>
-                    {m.name}
-                    {away && <span className="ml-1.5 text-[10px] uppercase tracking-wide text-slate-600">off stage</span>}
-                  </span>
-                  <button onClick={() => toggleHidden(m.characterId)} className="text-slate-400 hover:text-white" title="Show/hide">
-                    {off ? <EyeOff size={14} /> : <Eye size={14} />}
-                  </button>
-                  <button onClick={() => solo(m.characterId)} className="rounded px-1 text-xs text-slate-400 hover:bg-slate-800 hover:text-white" title="Solo">
-                    S
-                  </button>
-                  <button
-                    onClick={() => setFollowMember(follow === m.characterId ? null : m.characterId)}
-                    className={follow === m.characterId ? "text-amber-300" : "text-slate-400 hover:text-white"}
-                    title="Follow with the camera"
-                  >
-                    <Crosshair size={14} />
-                  </button>
-                  <button
-                    onClick={() => startFanCam(fanCam && follow === m.characterId ? null : m.characterId)}
-                    className={fanCam && follow === m.characterId ? "text-rose-300" : "text-slate-400 hover:text-white"}
-                    title="Fan cam: close-up that tracks this member (V)"
-                  >
-                    <Video size={14} />
-                  </button>
-                </div>
-              );
-            })}
-          </section>
-          <section className="space-y-1.5 border-b border-slate-800 px-3 py-2 text-xs text-slate-300">
-            <div className="text-sm font-medium text-slate-300">View</div>
-            <label className="flex items-center gap-2" title="Fade everyone except the member you follow (crosshair or fan cam)">
-              <span className="w-24 shrink-0">Others' opacity</span>
+        <footer className="border-t border-slate-800 px-3 py-2 wide:px-4 wide:[grid-area:transport]">
+          <div
+            ref={scrubRef}
+            className="relative h-7 cursor-pointer touch-none touch:h-10"
+            onPointerDown={(e) => {
+              (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
+              scrubTo(e.clientX);
+            }}
+            onPointerMove={(e) => {
+              if (e.buttons & 1) scrubTo(e.clientX);
+            }}
+          >
+            <div className="absolute inset-x-0 top-1/2 h-1 -translate-y-1/2 rounded bg-slate-800" />
+            {songs.map((s) => (
+              <div
+                key={s.start}
+                title={s.label}
+                className="absolute top-1/2 h-2 -translate-y-1/2 rounded bg-amber-500/35"
+                style={{ left: pct(s.start), width: `calc(${pct(s.end)} - ${pct(s.start)})` }}
+              />
+            ))}
+            {loopA !== null && loopB !== null && (
+              <div
+                className={`absolute top-1/2 h-3 -translate-y-1/2 rounded ${loopOn ? "bg-emerald-500/50" : "bg-emerald-500/20"}`}
+                style={{ left: pct(loopA), width: `calc(${pct(loopB)} - ${pct(loopA)})` }}
+              />
+            )}
+            {moves && movesFile && index && (
+              <MoveTicks
+                moves={movesFile}
+                members={cueMember !== null ? [cueMember] : index.members.map((m) => m.characterId).filter((c) => onStage.has(c) && !hidden.includes(c))}
+                names={Object.fromEntries(index.members.map((m) => [m.characterId, m.name]))}
+                duration={duration}
+              />
+            )}
+            <div className="absolute top-1/2 h-3.5 w-3.5 -translate-x-1/2 -translate-y-1/2 rounded-full bg-white shadow touch:h-5 touch:w-5" style={{ left: pct(time) }} />
+          </div>
+          <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-sm wide:gap-x-3 wide:gap-y-2">
+            {/* touch screens have no arrow keys: ±5 s like a video app */}
+            <button onClick={() => seek((clockRef.current?.time ?? time) - 5)} className="hidden p-2.5 text-slate-300 touch:block" aria-label="Back 5 seconds">
+              <RotateCcw size={18} />
+            </button>
+            <button onClick={() => step(-1)} className="text-slate-300 hover:text-white touch:p-2.5" aria-label="Previous frame">
+              <StepBack size={18} />
+            </button>
+            <button onClick={togglePlay} className="text-white touch:p-2.5" aria-label={playing ? "Pause" : "Play"}>
+              {playing ? <Pause size={22} /> : <Play size={22} />}
+            </button>
+            <button onClick={() => step(1)} className="text-slate-300 hover:text-white touch:p-2.5" aria-label="Next frame">
+              <StepForward size={18} />
+            </button>
+            <button onClick={() => seek((clockRef.current?.time ?? time) + 5)} className="hidden p-2.5 text-slate-300 touch:block" aria-label="Forward 5 seconds">
+              <RotateCw size={18} />
+            </button>
+            <span className="font-mono text-xs text-slate-400">
+              {fmt(time)} / {fmt(duration)}
+            </span>
+            <select
+              value={RATES.findIndex((r) => Math.abs(rate - r) < 1e-6)}
+              onChange={(e) => update({ rate: RATES[Number(e.target.value)] })}
+              className="rounded bg-slate-800 px-1.5 py-1 text-xs text-slate-200 touch:py-2 wide:hidden"
+              aria-label="Speed"
+            >
+              {RATES.map((r, i) => (
+                <option key={r} value={i}>{r}×</option>
+              ))}
+            </select>
+            <div className="hidden items-center gap-1 wide:flex">
+              {RATES.map((r) => (
+                <button
+                  key={r}
+                  onClick={() => update({ rate: r })}
+                  className={`rounded px-1.5 py-0.5 touch:px-3 touch:py-2 text-xs ${Math.abs(rate - r) < 1e-6 ? "bg-amber-500 text-black" : "bg-slate-800 text-slate-300 hover:bg-slate-700"}`}
+                >
+                  {r}×
+                </button>
+              ))}
+            </div>
+            <div className="flex items-center gap-1 text-xs">
+              <button onClick={() => setPoint("A")} className="rounded bg-slate-800 px-1.5 py-0.5 touch:min-h-9 touch:px-3 touch:py-2 hover:bg-slate-700" aria-label={`Set loop start A (${fmt(loopA)})`}>
+                A<span className="hidden wide:inline"> {fmt(loopA)}</span>
+              </button>
+              <button onClick={() => setPoint("B")} className="rounded bg-slate-800 px-1.5 py-0.5 touch:min-h-9 touch:px-3 touch:py-2 hover:bg-slate-700" aria-label={`Set loop end B (${fmt(loopB)})`}>
+                B<span className="hidden wide:inline"> {fmt(loopB)}</span>
+              </button>
+              <button
+                onClick={() => setLoopOn((v) => !v)}
+                disabled={loopA === null || loopB === null}
+                aria-label="Loop"
+                className={`flex items-center gap-1 rounded px-1.5 py-0.5 touch:min-h-9 touch:px-3 touch:py-2 disabled:opacity-40 ${loopOn ? "bg-emerald-600 text-white" : "bg-slate-800 hover:bg-slate-700"}`}
+              >
+                <Repeat size={12} /><span className="hidden wide:inline">Loop</span>
+              </button>
+              <button
+                onClick={saveSegment}
+                disabled={loopA === null || loopB === null}
+                className="flex items-center gap-1 rounded bg-slate-800 px-1.5 py-0.5 touch:min-h-9 touch:px-3 touch:py-2 hover:bg-slate-700 disabled:opacity-40"
+                title="Save this loop to Practice loops (S)"
+                aria-label="Save loop"
+              >
+                <BookmarkPlus size={12} /><span className="hidden wide:inline">Save</span>
+              </button>
+              {(loopA !== null || loopB !== null) && (
+                <button
+                  onClick={() => {
+                    setLoopA(null);
+                    setLoopB(null);
+                    setLoopOn(false);
+                  }}
+                  className="flex items-center gap-1 rounded bg-slate-800 px-1.5 py-0.5 touch:min-h-9 touch:px-3 touch:py-2 hover:bg-slate-700"
+                  title="Clear A, B and the loop (C)"
+                  aria-label="Clear loop"
+                >
+                  <X size={12} /><span className="hidden wide:inline">Clear</span>
+                </button>
+              )}
+            </div>
+            <button
+              onClick={() => update({ mirror: !mirror })}
+              aria-label="Mirror"
+              className={`flex items-center gap-1 rounded px-1.5 py-0.5 touch:min-h-9 touch:px-3 touch:py-2 text-xs ${mirror ? "bg-sky-600 text-white" : "bg-slate-800 hover:bg-slate-700"}`}
+            >
+              <FlipHorizontal2 size={12} /><span className="hidden wide:inline">Mirror</span>
+            </button>
+            <button
+              onClick={() => update({ skeleton: !skeleton })}
+              aria-label="Skeleton"
+              className={`flex items-center gap-1 rounded px-1.5 py-0.5 touch:min-h-9 touch:px-3 touch:py-2 text-xs ${skeleton ? "bg-violet-600 text-white" : "bg-slate-800 hover:bg-slate-700"}`}
+            >
+              <Bone size={12} /><span className="hidden wide:inline">Skeleton</span>
+            </button>
+            <button
+              onClick={() => toggleRecording()}
+              aria-label={rec ? "Stop recording" : "Record"}
+              disabled={!recSupported || rec?.phase === "saving"}
+              className={`flex items-center gap-1 rounded px-1.5 py-0.5 touch:min-h-9 touch:px-3 touch:py-2 text-xs disabled:opacity-40 ${rec ? "bg-rose-600 text-white" : "bg-slate-800 hover:bg-slate-700"}`}
+              title={
+                !recSupported
+                  ? "This browser can't record the canvas"
+                  : "Save what's on screen as a video: one pass of the A/B loop if set, else until you stop (R). Keep this tab in front while it records."
+              }
+            >
+              {rec ? <Square size={11} fill="currentColor" /> : <Circle size={11} className="text-rose-400" fill="currentColor" />}
+              <span className="hidden wide:inline">{rec ? "Stop" : loopA !== null && loopB !== null && loopB > loopA ? "Record loop" : "Record"}</span>
+            </button>
+            {recNote && (
+              <span className="flex items-center gap-1 text-xs text-slate-400">
+                {recNote}
+                <button onClick={() => setRecNote(null)} className="text-slate-600 hover:text-slate-300" aria-label="Dismiss">
+                  <X size={12} />
+                </button>
+              </span>
+            )}
+            {/* phones have volume buttons, and the transport has no room for it */}
+            <div className="ml-auto hidden items-center gap-1.5 wide:flex">
+              <button onClick={() => update({ muted: !muted })} className="text-slate-300 hover:text-white touch:p-2.5" aria-label={muted ? "Unmute" : "Mute"}>
+                {muted || volume === 0 ? <VolumeX size={16} /> : <Volume2 size={16} />}
+              </button>
               <input
                 type="range"
                 min={0}
                 max={1}
                 step={0.05}
-                value={othersOpacity}
-                onChange={(e) => update({ othersOpacity: Number(e.target.value) })}
-                className="min-w-0 flex-1 accent-amber-500"
+                value={muted ? 0 : volume}
+                onChange={(e) => update({ volume: Number(e.target.value), muted: false })}
+                className="hidden w-24 accent-amber-500 wide:block"
+                aria-label="Volume"
               />
-              <span className="w-8 text-right font-mono text-slate-400">{Math.round(othersOpacity * 100)}%</span>
-            </label>
-            {othersOpacity < 1 && follow === null && (
-              <div className="text-[11px] text-slate-500">Follow a member to fade the others.</div>
-            )}
-            <label className="flex items-center gap-2" title="Draw each member in one flat colour, without costume detail (P)">
-              <input type="checkbox" checked={plain} onChange={(e) => update({ plain: e.target.checked })} className="accent-amber-500" />
-              Plain colours (no costume detail)
-            </label>
-            <label className="flex items-center gap-2" title="The fan cam swings round to stay in front of her, instead of watching from the audience side">
-              <input type="checkbox" checked={fanFacing} onChange={(e) => update({ fanFacing: e.target.checked })} className="accent-amber-500" />
-              Fan cam stays in front of her
-            </label>
-            <label className="flex items-center gap-2" title="Front and back side by side: the right half always shows the left half's camera from behind (D)">
-              <input type="checkbox" checked={split} onChange={(e) => update({ split: e.target.checked })} className="accent-amber-500" />
-              Split view: front and back (D)
-            </label>
-            <label className="flex items-center gap-2" title="Top-down stage map with each member's next 2 s of movement; click a member to follow her (N)">
-              <input type="checkbox" checked={minimap} onChange={(e) => update({ minimap: e.target.checked })} className="accent-amber-500" />
-              Formation minimap (N)
-            </label>
-            {index?.stage && (
-              <label className="flex items-center gap-2" title="The venue as exported from the game, lit like each song and MC in the game (house lights, colour washes and moving lights). A ~33 MB download the first time (T)">
-                <input type="checkbox" checked={showStage} onChange={(e) => update({ stage: e.target.checked })} className="accent-amber-500" />
-                3D stage (T)
-              </label>
-            )}
-            <LabeledSelect
-              label="Quality"
-              title="How much of the game's detail to draw. Lighter settings keep scrubbing and playback smooth on slower computers"
-              value={quality ?? "custom"}
-              options={[
-                ...(Object.keys(QUALITY) as Quality[]).map((q) => ({ value: q, label: QUALITY[q].label, title: QUALITY[q].title })),
-                ...(quality === null ? [{ value: "custom" as const, label: "Custom" }] : []),
-              ]}
-              onChange={(q) => q !== "custom" && update(QUALITY[q].detail)}
-            />
-            <details className="rounded bg-slate-900/50 px-2 py-1">
-              <summary className="cursor-pointer select-none text-slate-400">Advanced</summary>
-              <div className="mt-1.5 space-y-1.5">
-                <LabeledSelect
-                  label="Moving lights"
-                  title="The venue's moving lights (3D stage): beam cones, the light pools they cast on the floor, and string lights. 'Beams only' drops the floor pools, the costliest part"
-                  value={lights}
-                  options={[{ value: "full", label: "Full" }, { value: "beams", label: "Beams only" }, { value: "off", label: "Off" }]}
-                  onChange={(v) => update({ lights: v })}
-                />
-                <label className="flex items-center gap-2" title="The game's glow around bright lights (3D stage)">
-                  <input type="checkbox" checked={bloom} onChange={(e) => update({ bloom: e.target.checked })} className="accent-amber-500" />
-                  Bloom
-                </label>
-                <LabeledSelect
-                  label="Faces"
-                  title="Expressions, blinking and lip-sync. 'Readable size' animates only faces big enough on screen to read (close-ups, larger windows)"
-                  value={faces}
-                  options={[{ value: "all", label: "Everyone" }, { value: "near", label: "Readable size" }, { value: "off", label: "Off" }]}
-                  onChange={(v) => update({ faces: v })}
-                />
-                <label className="flex items-center gap-2" title="Skirt, hair and accessory sway recorded in the stream">
-                  <input type="checkbox" checked={secondary} onChange={(e) => update({ secondary: e.target.checked })} className="accent-amber-500" />
-                  Skirt &amp; hair motion
-                </label>
-                <LabeledSelect
-                  label="Resolution"
-                  title="Render at a fraction of the screen's resolution"
-                  value={resolution}
-                  options={[{ value: 1, label: "100%" }, { value: 0.75, label: "75%" }, { value: 0.5, label: "50%" }]}
-                  onChange={(v) => update({ resolution: v })}
-                />
-                <LabeledSelect
-                  label="Frame rate"
-                  title="Draw at most this many frames per second (saves battery and keeps the rest of the page responsive)"
-                  value={fpsCap}
-                  options={[{ value: 0, label: "Max" }, { value: 60, label: "60 fps" }, { value: 30, label: "30 fps" }]}
-                  onChange={(v) => update({ fpsCap: v })}
-                />
-              </div>
-            </details>
-            <label className="flex items-center gap-2" title="Spin and walk markers on the timeline, plus a cue and a floor arrow shortly before each of the followed member's moves (W)">
-              <input type="checkbox" checked={moves} onChange={(e) => update({ moves: e.target.checked })} className="accent-amber-500" />
-              Spin &amp; walk cues
-            </label>
-            {moves && !movesFile && <div className="text-[11px] text-slate-500">No move data (moves.json) for this live.</div>}
-            {moves && movesFile && cueMember === null && (
-              <div className="text-[11px] text-slate-500">Follow a member to get cues before her spins and walks.</div>
-            )}
-          </section>
-          <section className="border-b border-slate-800 px-3 py-2">
-            <div className="mb-1 font-medium text-slate-300">Setlist</div>
-            {songs.map((s) => (
-              <div key={s.start} className={`flex items-center gap-2 py-0.5 ${currentSong?.start === s.start ? "text-amber-200" : "text-slate-300"}`}>
-                <button onClick={() => seek(s.start)} className="w-12 shrink-0 text-left font-mono text-xs text-slate-500 hover:text-white">
-                  {fmt(s.start).replace(/\.\d$/, "")}
-                </button>
-                <button onClick={() => seek(s.start)} className="min-w-0 flex-1 text-left leading-tight hover:text-white" title={s.sub || s.label}>
-                  <span className="block truncate">{s.label}</span>
-                  {s.sub && <span className="block truncate font-jp text-xs text-slate-500">{s.sub}</span>}
-                </button>
-                <button onClick={() => loopSong(s)} className="text-slate-500 hover:text-emerald-300" title="Loop this song">
-                  <Repeat size={13} />
-                </button>
-              </div>
-            ))}
-          </section>
-          <section className="border-b border-slate-800 px-3 py-2 text-xs">
-            <div className="mb-1 text-sm font-medium text-slate-300">Practice loops</div>
-            {segments.length === 0 && (
-              <div className="text-slate-500">Set A and B, then press Save (S) to keep a loop here.</div>
-            )}
-            {segments.map((s) => (
-              <div key={s.id} className="flex items-center gap-1.5 py-0.5">
-                <button onClick={() => playSegment(s)} className="text-slate-400 hover:text-emerald-300" title="Loop this segment">
-                  <Repeat size={13} />
-                </button>
-                <input
-                  value={s.name}
-                  onChange={(e) => renameSegment(s.id, e.target.value)}
-                  className="min-w-0 flex-1 rounded bg-transparent px-1 py-0.5 text-slate-200 hover:bg-slate-900 focus:bg-slate-900 focus:outline-none focus:ring-1 focus:ring-slate-700"
-                  title={`${fmt(s.a)} – ${fmt(s.b)}`}
-                />
-                <button onClick={() => deleteSegment(s.id)} className="text-slate-600 hover:text-rose-300" title="Delete">
-                  <X size={13} />
-                </button>
-              </div>
-            ))}
-            <label className="mt-1.5 flex items-center gap-2 text-slate-400">
-              Pause between repeats
-              <select
-                value={loopGap}
-                onChange={(e) => update({ loopGap: Number(e.target.value) })}
-                className="rounded bg-slate-900 px-1 py-0.5 text-slate-200 ring-1 ring-slate-700"
-              >
-                {LOOP_GAPS.map((g) => (
-                  <option key={g} value={g}>{g === 0 ? "none" : `${g} s`}</option>
-                ))}
-              </select>
-            </label>
-          </section>
-          <section className="px-3 py-2 text-xs leading-5 text-slate-500">
-            <div><kbd>Space</kbd> play · <kbd>,</kbd>/<kbd>.</kbd> frame · <kbd>←</kbd>/<kbd>→</kbd> ±1s</div>
-            <div><kbd>[</kbd>/<kbd>]</kbd> speed · <kbd>A</kbd>/<kbd>B</kbd>/<kbd>L</kbd>/<kbd>C</kbd> loop · <kbd>S</kbd> save loop</div>
-            <div><kbd>M</kbd> mirror · <kbd>K</kbd> skeleton · <kbd>P</kbd> plain · <kbd>N</kbd> minimap · <kbd>1</kbd>–<kbd>5</kbd> cameras · <kbd>F</kbd> unfollow · <kbd>V</kbd> fan cam · <kbd>D</kbd> split</div>
-            <div><kbd>W</kbd> spin &amp; walk cues · <kbd>T</kbd> 3D stage · <kbd>R</kbd> record</div>
-            <div>Drag to orbit, right-drag to pan, wheel to zoom.</div>
-            <label className="mt-2 flex items-center gap-2">
-              Audio sync
-              <input
-                type="number"
-                step={10}
-                value={offsetMs}
-                onChange={(e) => update({ offsetMs: Number(e.target.value) || 0 })}
-                className="w-20 rounded bg-slate-900 px-1 py-0.5 text-slate-200 ring-1 ring-slate-700"
-              />
-              ms
-            </label>
-          </section>
-        </aside>
+            </div>
+          </div>
+        </footer>
       </div>
 
-      <footer className="border-t border-slate-800 px-4 py-2">
-        <div
-          ref={scrubRef}
-          className="relative h-7 cursor-pointer"
-          onPointerDown={(e) => {
-            (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
-            scrubTo(e.clientX);
-          }}
-          onPointerMove={(e) => {
-            if (e.buttons & 1) scrubTo(e.clientX);
-          }}
-        >
-          <div className="absolute inset-x-0 top-1/2 h-1 -translate-y-1/2 rounded bg-slate-800" />
-          {songs.map((s) => (
-            <div
-              key={s.start}
-              title={s.label}
-              className="absolute top-1/2 h-2 -translate-y-1/2 rounded bg-amber-500/35"
-              style={{ left: pct(s.start), width: `calc(${pct(s.end)} - ${pct(s.start)})` }}
-            />
-          ))}
-          {loopA !== null && loopB !== null && (
-            <div
-              className={`absolute top-1/2 h-3 -translate-y-1/2 rounded ${loopOn ? "bg-emerald-500/50" : "bg-emerald-500/20"}`}
-              style={{ left: pct(loopA), width: `calc(${pct(loopB)} - ${pct(loopA)})` }}
-            />
-          )}
-          {moves && movesFile && index && (
-            <MoveTicks
-              moves={movesFile}
-              members={cueMember !== null ? [cueMember] : index.members.map((m) => m.characterId).filter((c) => onStage.has(c) && !hidden.includes(c))}
-              names={Object.fromEntries(index.members.map((m) => [m.characterId, m.name]))}
-              duration={duration}
-            />
-          )}
-          <div className="absolute top-1/2 h-3.5 w-3.5 -translate-x-1/2 -translate-y-1/2 rounded-full bg-white shadow" style={{ left: pct(time) }} />
-        </div>
-        <div className="mt-1 flex flex-wrap items-center gap-3 text-sm">
-          <button onClick={() => step(-1)} className="text-slate-300 hover:text-white" aria-label="Previous frame">
-            <StepBack size={18} />
-          </button>
-          <button onClick={togglePlay} className="text-white" aria-label={playing ? "Pause" : "Play"}>
-            {playing ? <Pause size={22} /> : <Play size={22} />}
-          </button>
-          <button onClick={() => step(1)} className="text-slate-300 hover:text-white" aria-label="Next frame">
-            <StepForward size={18} />
-          </button>
-          <span className="font-mono text-xs text-slate-400">
-            {fmt(time)} / {fmt(duration)}
-          </span>
-          <div className="flex items-center gap-1">
-            {RATES.map((r) => (
-              <button
-                key={r}
-                onClick={() => update({ rate: r })}
-                className={`rounded px-1.5 py-0.5 text-xs ${Math.abs(rate - r) < 1e-6 ? "bg-amber-500 text-black" : "bg-slate-800 text-slate-300 hover:bg-slate-700"}`}
-              >
-                {r}×
-              </button>
-            ))}
-          </div>
-          <div className="flex items-center gap-1 text-xs">
-            <button onClick={() => setPoint("A")} className="rounded bg-slate-800 px-1.5 py-0.5 hover:bg-slate-700">A {fmt(loopA)}</button>
-            <button onClick={() => setPoint("B")} className="rounded bg-slate-800 px-1.5 py-0.5 hover:bg-slate-700">B {fmt(loopB)}</button>
-            <button
-              onClick={() => setLoopOn((v) => !v)}
-              disabled={loopA === null || loopB === null}
-              className={`flex items-center gap-1 rounded px-1.5 py-0.5 disabled:opacity-40 ${loopOn ? "bg-emerald-600 text-white" : "bg-slate-800 hover:bg-slate-700"}`}
-            >
-              <Repeat size={12} /> Loop
-            </button>
-            <button
-              onClick={saveSegment}
-              disabled={loopA === null || loopB === null}
-              className="flex items-center gap-1 rounded bg-slate-800 px-1.5 py-0.5 hover:bg-slate-700 disabled:opacity-40"
-              title="Save this loop to Practice loops (S)"
-            >
-              <BookmarkPlus size={12} /> Save
-            </button>
-          </div>
-          <button
-            onClick={() => update({ mirror: !mirror })}
-            className={`flex items-center gap-1 rounded px-1.5 py-0.5 text-xs ${mirror ? "bg-sky-600 text-white" : "bg-slate-800 hover:bg-slate-700"}`}
-          >
-            <FlipHorizontal2 size={12} /> Mirror
-          </button>
-          <button
-            onClick={() => update({ skeleton: !skeleton })}
-            className={`flex items-center gap-1 rounded px-1.5 py-0.5 text-xs ${skeleton ? "bg-violet-600 text-white" : "bg-slate-800 hover:bg-slate-700"}`}
-          >
-            <Bone size={12} /> Skeleton
-          </button>
-          <button
-            onClick={() => toggleRecording()}
-            disabled={!recSupported || rec?.phase === "saving"}
-            className={`flex items-center gap-1 rounded px-1.5 py-0.5 text-xs disabled:opacity-40 ${rec ? "bg-rose-600 text-white" : "bg-slate-800 hover:bg-slate-700"}`}
-            title={
-              !recSupported
-                ? "This browser can't record the canvas"
-                : "Save what's on screen as a video: one pass of the A/B loop if set, else until you stop (R). Keep this tab in front while it records."
-            }
-          >
-            {rec ? <Square size={11} fill="currentColor" /> : <Circle size={11} className="text-rose-400" fill="currentColor" />}
-            {rec ? "Stop" : loopA !== null && loopB !== null && loopB > loopA ? "Record loop" : "Record"}
-          </button>
-          {recNote && (
-            <span className="flex items-center gap-1 text-xs text-slate-400">
-              {recNote}
-              <button onClick={() => setRecNote(null)} className="text-slate-600 hover:text-slate-300" aria-label="Dismiss">
-                <X size={12} />
-              </button>
-            </span>
-          )}
-          <div className="ml-auto flex items-center gap-1.5">
-            <button onClick={() => update({ muted: !muted })} className="text-slate-300 hover:text-white" aria-label={muted ? "Unmute" : "Mute"}>
-              {muted || volume === 0 ? <VolumeX size={16} /> : <Volume2 size={16} />}
-            </button>
+      <aside className="flex flex-col border-t border-slate-800 text-sm wide:min-h-0 wide:overflow-y-auto wide:border-l wide:border-t-0 wide:[grid-area:panel]">
+        <section className="border-b border-slate-800 px-3 py-2">
+          <div className="mb-1 font-medium text-slate-300">Members</div>
+          {index?.members.map((m) => {
+            const off = hidden.includes(m.characterId);
+            const away = !onStage.has(m.characterId);
+            return (
+              <div key={m.characterId} className="flex items-center gap-2 py-0.5">
+                <span className="h-2.5 w-2.5 rounded-full" style={{ background: MEMBER_COLORS[m.characterId], opacity: away ? 0.35 : 1 }} />
+                <span className={`flex-1 ${off || away ? "text-slate-600" : "text-slate-200"}`}>
+                  {m.name}
+                  {away && <span className="ml-1.5 text-[10px] uppercase tracking-wide text-slate-600">off stage</span>}
+                </span>
+                <button onClick={() => toggleHidden(m.characterId)} className="text-slate-400 hover:text-white touch:p-2.5" title="Show/hide">
+                  {off ? <EyeOff size={14} /> : <Eye size={14} />}
+                </button>
+                <button onClick={() => solo(m.characterId)} className="rounded px-1 text-xs text-slate-400 hover:bg-slate-800 hover:text-white touch:px-3 touch:py-2.5" title="Solo">
+                  S
+                </button>
+                <button
+                  onClick={() => setFollowMember(follow === m.characterId ? null : m.characterId)}
+                  className={`touch:p-2.5 ${follow === m.characterId ? "text-amber-300" : "text-slate-400 hover:text-white"}`}
+                  title="Follow with the camera"
+                >
+                  <Crosshair size={14} />
+                </button>
+                <button
+                  onClick={() => startFanCam(fanCam && follow === m.characterId ? null : m.characterId)}
+                  className={`touch:p-2.5 ${fanCam && follow === m.characterId ? "text-rose-300" : "text-slate-400 hover:text-white"}`}
+                  title="Fan cam: close-up that tracks this member (V)"
+                >
+                  <Video size={14} />
+                </button>
+              </div>
+            );
+          })}
+        </section>
+        <section className="space-y-1.5 border-b border-slate-800 px-3 py-2 text-xs text-slate-300 touch:space-y-3 touch:py-3 touch:text-sm">
+          <div className="text-sm font-medium text-slate-300">View</div>
+          <label className="flex items-center gap-2" title="Fade everyone except the member you follow (crosshair or fan cam)">
+            <span className="w-24 shrink-0">Others' opacity</span>
             <input
               type="range"
               min={0}
               max={1}
               step={0.05}
-              value={muted ? 0 : volume}
-              onChange={(e) => update({ volume: Number(e.target.value), muted: false })}
-              className="w-24 accent-amber-500"
-              aria-label="Volume"
+              value={othersOpacity}
+              onChange={(e) => update({ othersOpacity: Number(e.target.value) })}
+              className="min-w-0 flex-1 accent-amber-500"
             />
-          </div>
-        </div>
-      </footer>
+            <span className="w-8 text-right font-mono text-slate-400">{Math.round(othersOpacity * 100)}%</span>
+          </label>
+          {othersOpacity < 1 && follow === null && (
+            <div className="text-[11px] text-slate-500">Follow a member to fade the others.</div>
+          )}
+          <label className="flex items-center gap-2" title="Draw each member in one flat colour, without costume detail (P)">
+            <input type="checkbox" checked={plain} onChange={(e) => update({ plain: e.target.checked })} className="accent-amber-500 touch:h-5 touch:w-5" />
+            Plain colours (no costume detail)
+          </label>
+          <label className="flex items-center gap-2" title="The fan cam swings round to stay in front of her, instead of watching from the audience side">
+            <input type="checkbox" checked={fanFacing} onChange={(e) => update({ fanFacing: e.target.checked })} className="accent-amber-500 touch:h-5 touch:w-5" />
+            Fan cam stays in front of her
+          </label>
+          <label className="flex items-center gap-2" title="Front and back side by side: the right half always shows the left half's camera from behind (D)">
+            <input type="checkbox" checked={split} onChange={(e) => update({ split: e.target.checked })} className="accent-amber-500 touch:h-5 touch:w-5" />
+            Split view: front and back (D)
+          </label>
+          <label className="flex items-center gap-2" title="Top-down stage map with each member's next 2 s of movement; click a member to follow her (N)">
+            <input type="checkbox" checked={minimap} onChange={(e) => update({ minimap: e.target.checked })} className="accent-amber-500 touch:h-5 touch:w-5" />
+            Formation minimap (N)
+          </label>
+          {index?.stage && (
+            <label className="flex items-center gap-2" title="The venue as exported from the game, lit like each song and MC in the game (house lights, colour washes and moving lights). A ~33 MB download the first time (T)">
+              <input type="checkbox" checked={showStage} onChange={(e) => update({ stage: e.target.checked })} className="accent-amber-500 touch:h-5 touch:w-5" />
+              3D stage (T)
+            </label>
+          )}
+          <LabeledSelect
+            label="Quality"
+            title="How much of the game's detail to draw. Lighter settings keep scrubbing and playback smooth on slower computers"
+            value={quality ?? "custom"}
+            options={[
+              ...(Object.keys(QUALITY) as Quality[]).map((q) => ({ value: q, label: QUALITY[q].label, title: QUALITY[q].title })),
+              ...(quality === null ? [{ value: "custom" as const, label: "Custom" }] : []),
+            ]}
+            onChange={(q) => q !== "custom" && update(QUALITY[q].detail)}
+          />
+          <details className="rounded bg-slate-900/50 px-2 py-1">
+            <summary className="cursor-pointer select-none text-slate-400 touch:py-2">Advanced</summary>
+            <div className="mt-1.5 space-y-1.5">
+              <LabeledSelect
+                label="Moving lights"
+                title="The venue's moving lights (3D stage): beam cones, the light pools they cast on the floor, and string lights. 'Beams only' drops the floor pools, the costliest part"
+                value={lights}
+                options={[{ value: "full", label: "Full" }, { value: "beams", label: "Beams only" }, { value: "off", label: "Off" }]}
+                onChange={(v) => update({ lights: v })}
+              />
+              <label className="flex items-center gap-2" title="The game's glow around bright lights (3D stage)">
+                <input type="checkbox" checked={bloom} onChange={(e) => update({ bloom: e.target.checked })} className="accent-amber-500 touch:h-5 touch:w-5" />
+                Bloom
+              </label>
+              <LabeledSelect
+                label="Faces"
+                title="Expressions, blinking and lip-sync. 'Readable size' animates only faces big enough on screen to read (close-ups, larger windows)"
+                value={faces}
+                options={[{ value: "all", label: "Everyone" }, { value: "near", label: "Readable size" }, { value: "off", label: "Off" }]}
+                onChange={(v) => update({ faces: v })}
+              />
+              <label className="flex items-center gap-2" title="Skirt, hair and accessory sway recorded in the stream">
+                <input type="checkbox" checked={secondary} onChange={(e) => update({ secondary: e.target.checked })} className="accent-amber-500 touch:h-5 touch:w-5" />
+                Skirt &amp; hair motion
+              </label>
+              <LabeledSelect
+                label="Resolution"
+                title="Render at a fraction of the screen's resolution"
+                value={resolution}
+                options={[{ value: 1, label: "100%" }, { value: 0.75, label: "75%" }, { value: 0.5, label: "50%" }]}
+                onChange={(v) => update({ resolution: v })}
+              />
+              <LabeledSelect
+                label="Frame rate"
+                title="Draw at most this many frames per second (saves battery and keeps the rest of the page responsive)"
+                value={fpsCap}
+                options={[{ value: 0, label: "Max" }, { value: 60, label: "60 fps" }, { value: 30, label: "30 fps" }]}
+                onChange={(v) => update({ fpsCap: v })}
+              />
+            </div>
+          </details>
+          <label className="flex items-center gap-2" title="Spin and walk markers on the timeline, plus a cue and a floor arrow shortly before each of the followed member's moves (W)">
+            <input type="checkbox" checked={moves} onChange={(e) => update({ moves: e.target.checked })} className="accent-amber-500 touch:h-5 touch:w-5" />
+            Spin &amp; walk cues
+          </label>
+          {moves && !movesFile && <div className="text-[11px] text-slate-500">No move data (moves.json) for this live.</div>}
+          {moves && movesFile && cueMember === null && (
+            <div className="text-[11px] text-slate-500">Follow a member to get cues before her spins and walks.</div>
+          )}
+        </section>
+        <section className="border-b border-slate-800 px-3 py-2">
+          <div className="mb-1 font-medium text-slate-300">Setlist</div>
+          {songs.map((s) => (
+            <div key={s.start} className={`flex items-center gap-2 py-0.5 touch:py-1.5 ${currentSong?.start === s.start ? "text-amber-200" : "text-slate-300"}`}>
+              <button onClick={() => seek(s.start)} className="w-12 shrink-0 text-left font-mono text-xs text-slate-500 hover:text-white touch:py-2">
+                {fmt(s.start).replace(/\.\d$/, "")}
+              </button>
+              <button onClick={() => seek(s.start)} className="min-w-0 flex-1 text-left leading-tight hover:text-white touch:py-2" title={s.sub || s.label}>
+                <span className="block truncate">{s.label}</span>
+                {s.sub && <span className="block truncate font-jp text-xs text-slate-500">{s.sub}</span>}
+              </button>
+              <button onClick={() => loopSong(s)} className="text-slate-500 hover:text-emerald-300 touch:p-2.5" title="Loop this song">
+                <Repeat size={13} />
+              </button>
+            </div>
+          ))}
+        </section>
+        <section className="border-b border-slate-800 px-3 py-2 text-xs">
+          <div className="mb-1 text-sm font-medium text-slate-300">Practice loops</div>
+          {segments.length === 0 && (
+            <div className="text-slate-500">Set A and B, then press Save (S) to keep a loop here.</div>
+          )}
+          {segments.map((s) => (
+            <div key={s.id} className="flex items-center gap-1.5 py-0.5">
+              <button onClick={() => playSegment(s)} className="text-slate-400 hover:text-emerald-300 touch:p-2.5" title="Loop this segment">
+                <Repeat size={13} />
+              </button>
+              <input
+                value={s.name}
+                onChange={(e) => renameSegment(s.id, e.target.value)}
+                className="min-w-0 flex-1 rounded bg-transparent px-1 py-0.5 text-slate-200 hover:bg-slate-900 focus:bg-slate-900 focus:outline-none focus:ring-1 focus:ring-slate-700"
+                title={`${fmt(s.a)} – ${fmt(s.b)}`}
+              />
+              <button onClick={() => deleteSegment(s.id)} className="text-slate-600 hover:text-rose-300 touch:p-2.5" title="Delete">
+                <X size={13} />
+              </button>
+            </div>
+          ))}
+          <label className="mt-1.5 flex items-center gap-2 text-slate-400">
+            Pause between repeats
+            <select
+              value={loopGap}
+              onChange={(e) => update({ loopGap: Number(e.target.value) })}
+              className="rounded bg-slate-900 px-1 py-0.5 text-slate-200 ring-1 ring-slate-700 touch:py-2"
+            >
+              {LOOP_GAPS.map((g) => (
+                <option key={g} value={g}>{g === 0 ? "none" : `${g} s`}</option>
+              ))}
+            </select>
+          </label>
+        </section>
+        <section className="px-3 py-2 text-xs leading-5 text-slate-500">
+          <div className="touch:hidden">
+            <div><kbd>Space</kbd> play · <kbd>,</kbd>/<kbd>.</kbd> frame · <kbd>←</kbd>/<kbd>→</kbd> ±1s</div>
+          <div><kbd>[</kbd>/<kbd>]</kbd> speed · <kbd>A</kbd>/<kbd>B</kbd>/<kbd>L</kbd>/<kbd>C</kbd> loop · <kbd>S</kbd> save loop</div>
+          <div><kbd>M</kbd> mirror · <kbd>K</kbd> skeleton · <kbd>P</kbd> plain · <kbd>N</kbd> minimap · <kbd>1</kbd>–<kbd>5</kbd> cameras · <kbd>F</kbd> unfollow · <kbd>V</kbd> fan cam · <kbd>D</kbd> split</div>
+          <div><kbd>W</kbd> spin &amp; walk cues · <kbd>T</kbd> 3D stage · <kbd>R</kbd> record</div>
+          <div>Drag to orbit, right-drag to pan, wheel to zoom.</div>
+            </div>
+            <div className="hidden touch:block">Drag to orbit, pinch to zoom, drag with two fingers to pan.</div>
+          <label className="mt-2 flex items-center gap-2">
+            Audio sync
+            <input
+              type="number"
+              step={10}
+              value={offsetMs}
+              onChange={(e) => update({ offsetMs: Number(e.target.value) || 0 })}
+              className="w-20 rounded bg-slate-900 px-1 py-0.5 text-slate-200 ring-1 ring-slate-700"
+            />
+            ms
+          </label>
+        </section>
+      </aside>
 
       <LiveBrowser open={browserOpen} currentLiveId={liveId} onClose={() => setBrowserOpen(false)} />
 
@@ -1156,7 +1203,7 @@ function LabeledSelect<T extends string | number>({ label, title, value, options
       <select
         value={options.findIndex((o) => o.value === value)}
         onChange={(e) => onChange(options[Number(e.target.value)].value)}
-        className="min-w-0 flex-1 rounded bg-slate-900 px-1 py-0.5 text-slate-200 ring-1 ring-slate-700"
+        className="min-w-0 flex-1 rounded bg-slate-900 px-1 py-0.5 text-slate-200 ring-1 ring-slate-700 touch:py-2"
       >
         {options.map((o, i) => (
           <option key={i} value={i} title={o.title}>{o.label}</option>
