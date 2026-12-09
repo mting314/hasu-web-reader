@@ -55,7 +55,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import alst_decode as A  # noqa: E402
-from alst_export import write_chunk, write_faces, write_items, write_sub_chunk  # noqa: E402
+from alst_export import drop_reset_frames, write_chunk, write_faces, write_items, write_sub_chunk  # noqa: E402
 
 RPC, COMMAND, SPAWN, DESTROY = 11, 12, 13, 14
 RECORD_TYPES = {10, RPC, COMMAND, SPAWN, DESTROY, 18}
@@ -474,6 +474,9 @@ def main() -> None:
     (a.out_dir / "sub").mkdir(parents=True, exist_ok=True)
     chunks, total, frames = [], 0, {}
     for idx, members in sorted(motion.items()):
+        members = drop_reset_frames(members)
+        if not members:
+            continue
         s, e = idx * a.chunk_seconds, (idx + 1) * a.chunk_seconds
         name = f"chunk_{idx:04d}.bin"
         total += write_chunk(a.out_dir / "motion" / name, s, e, members, 0.0)

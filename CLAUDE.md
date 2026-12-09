@@ -614,10 +614,14 @@ Unity's own humanoid look-at, ported in `src/engine/storyLookAt.ts`:
   i.e. the same muscle space our `HumanoidBaker` solves. Sub-bones are written straight to the
   `SubBoneReference.moveSubBones` / `rotateSubBones` transforms.
 - **Tracking-restart frames.** When a performer's tracking restarts between songs, the stream has a few
-  seconds without frames, then two frames with an exactly identity body rotation and a default pose, at
-  (0, 1, 0) and at (root x, 1, 0) (撫子祭 17, 竜胆祭 21). Interpolated they made members glide to the
-  origin and back; the viewer (`motion.ts` `dropResetFrames`), `alst_export.py` `write_chunk` and
-  `live_moves.py` drop them (no real body rotation is exactly identity).
+  seconds without frames, then (usually two) frames with an exactly identity body rotation and a default
+  pose, at (0, 1, 0) and at (root x, 1, 0) (撫子祭: 17 frames over 8 restarts, 竜胆祭 21); the helper-bone
+  data has them too (92% identity rotations). Interpolated they made members glide to the origin and
+  back. The viewer drops them (`motion.ts` `dropResetFrames`, `subbones.ts` `dropResetSubFrames`), as do
+  `alst_export.py` (`drop_reset_frames`, used by both exporters before writing and counting) and
+  `live_moves.py`; and it never blends across a gap over 0.5 s (`MAX_BLEND_GAP`: the earlier frame holds).
+  The game lerps between buffered packets (`MotionReceiver.Update` -> `GetLerpData`); whether it caps the
+  gap wasn't determined, so the hold is the viewer's choice.
 - **Stage placement is in the stream, not the video.** The packet's body position is
   `HumanPose.bodyPosition`: relative to the avatar root and divided by the avatar's
   `humanScale` (not world metres; raw x is about -100/scale). Each `3d_costume_*` spawn carries

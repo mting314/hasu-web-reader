@@ -74,12 +74,12 @@ export function parseChunk(buf: ArrayBuffer): Chunk {
 }
 
 /**
- * The ALST recordings hold a pair of reset frames whenever a performer's tracking restarts between
- * songs (a few seconds without frames, then the body at (0, 1, 0) and at (root x, 1, 0), both with an
- * exactly identity rotation and a default pose): 撫子祭 has 17, 竜胆祭 21. Interpolated, they send the
- * member gliding to the origin and back. No real body rotation is exactly identity, so those frames go;
- * the member holds her last real frame until tracking resumes. (scripts/alst_export.py write_chunk
- * drops them from new exports too.)
+ * Tracking-restart frames of the ALST recordings: when a performer's tracking restarts between songs
+ * the stream has a few seconds without frames, then frames with an exactly identity body rotation and
+ * a default pose, at (0, 1, 0) and at (root x, 1, 0), usually two per restart (撫子祭: 17 frames over 8
+ * restarts, 竜胆祭 21). No real body rotation is exactly identity, so they go; with MAX_BLEND_GAP the
+ * member then holds her last real frame until tracking resumes. (Exporters: alst_export.py
+ * is_reset_frame; helper bones: subbones.ts.)
  */
 function dropResetFrames(tr: MemberTrack): MemberTrack {
   const n = tr.times.length;
@@ -109,6 +109,15 @@ export interface Sample {
 }
 
 /** Interpolated state of one member at time t (seconds), or null outside the track. */
+/**
+ * Longest gap between frames that is blended across. Past it the earlier frame holds until the next
+ * arrives: a gap is lost tracking (a performer's tracking restarting between songs, a segment missing
+ * from an MRS archive), and gliding through it moves members across the stage on their own. The game
+ * lerps between buffered packets (MotionReceiver.Update -> GetLerpData); whether it caps the gap isn't
+ * known, so this is the viewer's choice.
+ */
+export const MAX_BLEND_GAP = 0.5;
+
 /** The frames around t and the blend between them, or null if t is outside the track (±0.2 s). */
 function bracket(times: Float32Array, t: number): [number, number, number] | null {
   const n = times.length;
@@ -122,7 +131,7 @@ function bracket(times: Float32Array, t: number): [number, number, number] | nul
   }
   const t0 = times[lo];
   const t1 = times[hi];
-  return [lo, hi, hi === lo || t1 <= t0 ? 0 : Math.min(1, Math.max(0, (t - t0) / (t1 - t0)))];
+  return [lo, hi, hi === lo || t1 <= t0 || t1 - t0 > MAX_BLEND_GAP ? 0 : Math.min(1, Math.max(0, (t - t0) / (t1 - t0)))];
 }
 
 /** Root position only (no rotation or muscles), into out. */

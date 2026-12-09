@@ -7,7 +7,7 @@
  * u16 members; per member: u16 id, u16 reserved, u32 n, f32 time[n], i16 pos[n][16][3] (0.1 mm),
  * i16 rot[n][26][4] (x32767), padding to 4. Unity local space.
  */
-import { RETRY_MS } from "./motion";
+import { MAX_BLEND_GAP, RETRY_MS } from "./motion";
 
 export const SUB_MOVE = 16;
 export const SUB_ROTATE = 26;
@@ -55,7 +55,7 @@ export class SubBoneStore {
             const rot = new Int16Array(buf.slice(o, o + n * SUB_ROTATE * 4 * 2));
             o += n * SUB_ROTATE * 4 * 2;
             o = (o + 3) & ~3;
-            out.set(cid, { times, pos, rot });
+            out.set(cid, dropResetSubFrames({ times, pos, rot }));
           }
           this.ready.set(i, out);
           this.version++;
@@ -89,7 +89,7 @@ export class SubBoneStore {
       else hi = mid;
     }
     const span = tr.times[hi] - tr.times[lo];
-    const k = span > 0 ? Math.min(1, Math.max(0, (t - tr.times[lo]) / span)) : 0;
+    const k = span > 0 && span <= MAX_BLEND_GAP ? Math.min(1, Math.max(0, (t - tr.times[lo]) / span)) : 0;
     const { pos, rot } = this.out;
     for (let c = 0; c < SUB_MOVE * 3; c++) {
       const a = tr.pos[lo * SUB_MOVE * 3 + c];
@@ -111,4 +111,33 @@ export class SubBoneStore {
     }
     return this.out;
   }
+}
+
+/**
+ * The helper-bone side of the tracking-restart frames (motion.ts dropResetFrames): their rotations are
+ * almost all exactly identity (92% of the 26, against about 15% in a real frame), so a frame where at
+ * least three quarters are goes.
+ */
+function dropResetSubFrames(tr: SubTrack): SubTrack {
+  const n = tr.times.length;
+  const reset = (i: number) => {
+    let ident = 0;
+    for (let b = 0; b < SUB_ROTATE; b++) {
+      const o = (i * SUB_ROTATE + b) * 4;
+      if (Math.abs(tr.rot[o]) <= 2 && Math.abs(tr.rot[o + 1]) <= 2 && Math.abs(tr.rot[o + 2]) <= 2 && Math.abs(tr.rot[o + 3]) >= 32760) ident++;
+    }
+    return ident >= SUB_ROTATE * 0.75;
+  };
+  const keep: number[] = [];
+  for (let i = 0; i < n; i++) if (!reset(i)) keep.push(i);
+  if (keep.length === n) return tr;
+  const times = new Float32Array(keep.length);
+  const pos = new Int16Array(keep.length * SUB_MOVE * 3);
+  const rot = new Int16Array(keep.length * SUB_ROTATE * 4);
+  keep.forEach((i, k) => {
+    times[k] = tr.times[i];
+    pos.set(tr.pos.subarray(i * SUB_MOVE * 3, (i + 1) * SUB_MOVE * 3), k * SUB_MOVE * 3);
+    rot.set(tr.rot.subarray(i * SUB_ROTATE * 4, (i + 1) * SUB_ROTATE * 4), k * SUB_ROTATE * 4);
+  });
+  return { times, pos, rot };
 }
