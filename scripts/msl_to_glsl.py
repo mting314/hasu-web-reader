@@ -92,6 +92,16 @@ PROVIDED = {"_WorldSpaceCameraPos"}
 COMPARE_FUNCS = {"<": "lessThan", "<=": "lessThanEqual", ">": "greaterThan", ">=": "greaterThanEqual",
                  "==": "equal", "!=": "notEqual"}
 
+TEX_UV_MACRO = """\
+// Texture fetches: glTF images are top-down, so v flips back (U2G); the game's own texture data
+// (UNITY_TEXTURE_ROWS: ASTC passed through, rows bottom-up as in Unity) is sampled at the Unity UV.
+#ifdef UNITY_TEXTURE_ROWS
+#define TEX_UV(uv) (uv)
+#else
+#define TEX_UV(uv) U2G(uv)
+#endif
+"""
+
 VERTEX_PRELUDE = """\
 #include <common>
 #include <skinning_pars_vertex>
@@ -101,14 +111,7 @@ uniform mat4 uObjectToWorld;
 uniform mat4 uWorldToObject;
 #define fma_(a, b, c) ((a) * (b) + (c))
 vec2 U2G(vec2 uv) { return vec2(uv.x, 1.0 - uv.y); }
-// Texture fetches: glTF images are top-down, so v flips back (U2G); the game's own texture data
-// (UNITY_TEXTURE_ROWS: ASTC passed through, rows bottom-up as in Unity) is sampled at the Unity UV.
-#ifdef UNITY_TEXTURE_ROWS
-#define TEX_UV(uv) (uv)
-#else
-#define TEX_UV(uv) U2G(uv)
-#endif
-"""
+""" + TEX_UV_MACRO
 
 VERTEX_INPUTS = """\
   #include <skinbase_vertex>
@@ -140,14 +143,7 @@ uniform mat4 uWorldToObject;
 #define _WorldSpaceCameraPos cameraPosition
 const mat4 uIdentity = mat4(1.0);
 vec2 U2G(vec2 uv) { return vec2(uv.x, 1.0 - uv.y); }
-// Texture fetches: glTF images are top-down, so v flips back (U2G); the game's own texture data
-// (UNITY_TEXTURE_ROWS: ASTC passed through, rows bottom-up as in Unity) is sampled at the Unity UV.
-#ifdef UNITY_TEXTURE_ROWS
-#define TEX_UV(uv) (uv)
-#else
-#define TEX_UV(uv) U2G(uv)
-#endif
-"""
+""" + TEX_UV_MACRO
 
 
 def parse_structs(src: str) -> dict[str, list[tuple[str, str, int | None]]]:

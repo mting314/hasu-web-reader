@@ -91,13 +91,17 @@ def convert(cid: str, index, src: Path, out: Path, check: bool) -> dict:
             t = o.read()
             by_name.setdefault(t.m_Name, []).append(t)
 
+    with tempfile.TemporaryDirectory(prefix=f"astc-{cid}-") as tmpdir:
+        return _convert(cid, g, blob, by_name, Path(tmpdir), out, check, glb_path, missing)
+
+
+def _convert(cid, g, blob, by_name, tmp: Path, out: Path, check: bool, glb_path: Path, missing) -> dict:
     jobs, report = [], []
-    tmp = Path(tempfile.mkdtemp(prefix=f"astc-{cid}-"))
     for i, img in enumerate(g.images):
         glb_img = Image.open(io.BytesIO(image_bytes(g, blob, img)))
         cands = [t for t in by_name.get(img.name, []) if (t.m_Width, t.m_Height) == glb_img.size]
         if not cands:
-            raise SystemExit(f"{cid}: no Texture2D {img.name} {glb_img.size} in the bundles")
+            raise RuntimeError(f"no Texture2D {img.name} {glb_img.size} in the bundles")
         # the same texture can sit in several bundles of the closure: pick by content if they differ
         tex = cands[0]
         if len({bytes(t.get_image_data()) for t in cands}) > 1:
@@ -165,9 +169,6 @@ def convert(cid: str, index, src: Path, out: Path, check: bool) -> dict:
     dest = out / cid / f"{cid}_astc.glb"
     dest.parent.mkdir(parents=True, exist_ok=True)
     g.save_binary(str(dest))
-    for p in tmp.iterdir():
-        p.unlink()
-    tmp.rmdir()
     rgba = sum(int(r["size"].split("x")[0]) * int(r["size"].split("x")[1]) * 4 * 4 // 3 for r in report)
     return {"costume": cid, "out": str(dest), "bytes": dest.stat().st_size, "was_bytes": glb_path.stat().st_size,
             "gpu": sum(r["gpu"] for r in report), "rgba": rgba, "textures": report, "missing": sorted(missing)}

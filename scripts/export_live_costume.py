@@ -71,6 +71,7 @@ def _find_main() -> Path:
 
 MAIN = _find_main()
 sys.path.insert(0, str(MAIN / "scripts"))
+sys.path.insert(0, str(HERE))  # this checkout's scripts first (export_costume.py's helpers, when MAIN is another checkout)
 import unity_assets as UA  # noqa: E402
 import UnityPy  # noqa: E402
 from UnityPy.helpers.MeshHelper import MeshHandler  # noqa: E402
