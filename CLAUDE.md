@@ -631,7 +631,15 @@ the formats are in `scripts/mrs_export.py`'s docstring. In short:
   order, plus the `subbone_gate4` rotation helpers) and the hips position rather than muscles.
   `scripts/mrs_smd.py` inverts them through each costume's Avatar, so run the exporter with
   `--avatars <costume dir>` after exporting those costumes; its docstring has the layout and checks.
-  Their lip-sync is a CommandPacket; no expressions were recorded.
+  Their lip-sync and expressions are CommandPackets (object[6] / object[4], first value the
+  communicator's object id << 16 as a u32); the expression one is `ReceiveExpression` without IsSwitchControl.
+- **Expression ids are `expressionData` slot indices** (`ExpressionSettings.GetExpressionKey` indexes
+  the array), and some slots in use until mid-2024 are disabled (`空欄`) in the 5.1.0 costumes, with a
+  placeholder key: Tsuzuri 3 (20–30 min per live, 2023-11 to 2024-07; `wink-r`, blink off), Kaho 6
+  (`panic`, a copy of her slot 5), Sayaka 11 (`normal-close`, blink off), Ginko 11 (`smile`). No older
+  ExpressionSettings survive. The viewer draws Tsuzuri's 3 as `expression_laugh` (the one clip her
+  controller has that no slot uses; it matches her face in the archive video) and the others as the
+  normal face, blinking like the face drawn (`RETIRED_SLOTS` in `src/live/face.ts`).
 - **103期2月度 packs muscles as (value + 1) × 10000** instead of value × 1000 (every other MRS
   recording, even 3月度, uses ALST's packing). `mrs_export.py` spots it by the raw median (≈10000 at
   rest instead of ≈0) and re-packs; decoded the plain way the members fold over with their legs up.
