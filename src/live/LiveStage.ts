@@ -142,6 +142,11 @@ interface LookMesh {
  * RIG_IDLE_MS, checked every RIG_SWEEP_MS.
  */
 const RIG_IDLE_MS = 30_000;
+/** A costume starts loading this long before it's worn (a member coming on stage, a costume change). */
+const RIG_LOOKAHEAD_S = 15;
+
+/** A touch screen (phone or tablet): lighter defaults (LiveViewer) and lowMemory. */
+export const isTouch = () => typeof matchMedia !== "undefined" && matchMedia("(pointer: coarse)").matches;
 const RIG_SWEEP_MS = 5_000;
 
 /** Render-order stride between ghosted members (above every Unity render queue). */
@@ -328,7 +333,7 @@ export class LiveStage {
   /** One placed holder per member and prop id ("cid:item"), its model added once loaded. */
   private itemHolders = new Map<string, THREE.Object3D>();
   /** Load costumes only as needed and free idle ones (phones/tablets; see RIG_IDLE_MS). */
-  readonly lowMemory = typeof matchMedia !== "undefined" && matchMedia("(pointer: coarse)").matches;
+  readonly lowMemory = isTouch();
   private lastRigSweep = 0;
   /** Costumes freed so far (lowMemory), for the debug overlay. */
   freedRigs = 0;
@@ -1146,6 +1151,13 @@ export class LiveStage {
     this.invalidate();
   }
 
+  /** Costumes whose model is still downloading or being set up (Auto quality waits these out). */
+  rigsLoading(): number {
+    let n = 0;
+    for (const m of this.members.values()) for (const r of m.ready.values()) if (r.loading) n++;
+    return n;
+  }
+
   /** Memory and load counters for the debug overlay and the crash detector (diagnostics.ts). */
   diagnostics(): StageDiagnostics {
     let rigs = 0;
@@ -1314,8 +1326,28 @@ export class LiveStage {
       addMaterial(l.plain);
       addMaterial(l.twinSrc);
     }
+    // keep anything still used elsewhere: the stage's gradient, and textures other costumes or the venue
+    // share (gameToonMaterial's 1×1 defaults, …)
     textures.delete(this.gradient);
+    const inUse = (mat: THREE.Material | THREE.Material[] | null | undefined) => {
+      for (const x of Array.isArray(mat) ? mat : mat ? [mat] : []) {
+        for (const v of Object.values(x)) if (v instanceof THREE.Texture) textures.delete(v);
+        const uniforms = (x as THREE.ShaderMaterial).uniforms;
+        if (uniforms) for (const u of Object.values(uniforms)) if (u?.value instanceof THREE.Texture) textures.delete(u.value);
+      }
+    };
     this.scene.remove(model);
+    this.scene.traverse((o) => inUse((o as THREE.Mesh).isMesh ? (o as THREE.Mesh).material : null));
+    for (const other of this.members.values()) {
+      for (const r of other.ready.values()) {
+        if (r === rig) continue;
+        for (const l of r.looks) {
+          inUse(l.costume);
+          inUse(l.plain);
+          inUse(l.twinSrc);
+        }
+      }
+    }
     for (const g of geometries) g.dispose();
     for (const mat of materials) mat.dispose();
     for (const tex of textures) tex.dispose();
@@ -1455,9 +1487,16 @@ export class LiveStage {
       const costume = entry.costume;
       m.onStage = this.visibleAt(m, t);
       // Also start members entering soon, so they don't pop in as skeletons.
-      if (this.nextOnStage(m, t) < t + 15) {
+      if (this.nextOnStage(m, t) < t + RIG_LOOKAHEAD_S) {
         this.loadRig(m, costume);
         this.preloadItems(m);
+      }
+      // and a costume change coming up (with lowMemory nothing loaded it in the background)
+      const next = m.costumes.find((c) => c.from > t && c.from < t + RIG_LOOKAHEAD_S);
+      if (next && this.nextOnStage(m, next.from) < next.from + RIG_LOOKAHEAD_S) {
+        this.loadRig(m, next.costume);
+        const r = m.ready.get(next.costume);
+        if (r) r.lastUsed = performance.now();
       }
       const rig = m.ready.get(costume) ?? null;
       if (rig) rig.lastUsed = performance.now();

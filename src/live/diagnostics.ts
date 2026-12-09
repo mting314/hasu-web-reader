@@ -1,19 +1,23 @@
 /**
  * On-device crash detection for the choreo viewer. iOS kills a tab that runs out of memory and
  * reloads it ("A problem repeatedly occurred"), with no error the page can catch, and Safari has no
- * memory API. So the viewer leaves a marker in localStorage while it's open and visible, refreshed
- * every HEARTBEAT_MS with its latest stats and recent actions, and clears it when the page is hidden
- * or closed normally. A marker still there at the next load means the last visit died while on
- * screen: it becomes a crash report, kept on this device only (the last MAX_REPORTS), which the viewer
- * reacts to (lighter quality) and the debug overlay (`?debug=1`) shows.
+ * memory API. So each open viewer leaves a marker in localStorage (one per page load) while it's on
+ * screen, refreshed every HEARTBEAT_MS with its latest stats and recent actions, and removes it when
+ * the page is hidden or closed normally. At the next load, a marker that no open tab claims belongs to
+ * a visit that died on screen: other tabs answer a BroadcastChannel ping for theirs (without
+ * BroadcastChannel, a marker with no heartbeat for STALE_MS counts). It becomes a crash report kept on
+ * this device only (the last MAX_REPORTS), which the viewer reacts to (lighter quality) and the debug
+ * overlay (`?debug=1`) shows.
  */
 import type { StageDiagnostics } from "./LiveStage";
 
-const SESSION_KEY = "live-viewer:session";
+const MARKER_PREFIX = "live-viewer:session:";
 const REPORTS_KEY = "live-viewer:crash-reports";
 const MAX_REPORTS = 5;
 const MAX_ACTIONS = 12;
-export const HEARTBEAT_MS = 3000;
+const HEARTBEAT_MS = 3000;
+const PING_WAIT_MS = 400;
+const STALE_MS = 15_000;
 
 export interface CrashReport {
   /** When the crashed visit was last heard from (ms since epoch). */
@@ -23,12 +27,13 @@ export interface CrashReport {
   uptime: number;
   quality: string;
   stats: StageDiagnostics | null;
-  /** The last few actions, newest last ("seek 47:32", "play", …), with seconds before the crash. */
+  /** The last few actions, newest last ("seek 47:32 (2 s before)", …). */
   actions: string[];
   userAgent: string;
 }
 
 interface Session {
+  id: string;
   startedAt: number;
   beatAt: number;
   live: string;
@@ -53,35 +58,39 @@ function write(key: string, value: unknown) {
   }
 }
 
-export function crashReports(): CrashReport[] {
-  return read<CrashReport[]>(REPORTS_KEY) ?? [];
-}
-
-export function clearCrashReports() {
+function remove(key: string) {
   try {
-    localStorage.removeItem(REPORTS_KEY);
+    localStorage.removeItem(key);
   } catch {
     // ignore
   }
 }
 
-/**
- * Starts the marker for this visit. Returns the report of the previous visit if it died on screen.
- * Call once per page load; stop() on unmount.
- */
-export class CrashGuard {
-  readonly previousCrash: CrashReport | null;
-  private session: Session;
-  private lastWrite = 0;
-  private visible = typeof document === "undefined" || document.visibilityState === "visible";
+export function crashReports(): CrashReport[] {
+  return read<CrashReport[]>(REPORTS_KEY) ?? [];
+}
 
-  constructor(live: string, quality: string) {
-    const left = read<Session>(SESSION_KEY);
-    this.previousCrash = left ? toReport(left) : null;
-    if (this.previousCrash) write(REPORTS_KEY, [...crashReports(), this.previousCrash].slice(-MAX_REPORTS));
+export function clearCrashReports() {
+  remove(REPORTS_KEY);
+}
+
+/** Keeps this visit's marker; reports (through onCrash) visits that died on screen. stop() on unmount. */
+export class CrashGuard {
+  private session: Session;
+  private key: string;
+  private visible = document.visibilityState === "visible";
+  private timer: ReturnType<typeof setInterval>;
+  private channel = typeof BroadcastChannel !== "undefined" ? new BroadcastChannel("live-viewer:crash-guard") : null;
+
+  constructor(live: string, quality: string, onCrash: (report: CrashReport) => void) {
+    const id = Math.random().toString(36).slice(2, 10);
+    this.key = MARKER_PREFIX + id;
     const now = Date.now();
-    this.session = { startedAt: now, beatAt: now, live, quality, stats: null, actions: [] };
-    if (this.visible) write(SESSION_KEY, this.session);
+    this.session = { id, startedAt: now, beatAt: now, live, quality, stats: null, actions: [] };
+    this.findDeadVisits(onCrash);
+    this.channel?.addEventListener("message", this.onMessage);
+    if (this.visible) write(this.key, this.session);
+    this.timer = setInterval(() => this.writeBeat(), HEARTBEAT_MS);
     document.addEventListener("visibilitychange", this.onVisibility);
     window.addEventListener("pagehide", this.onHide);
   }
@@ -92,41 +101,75 @@ export class CrashGuard {
     if (this.session.actions.length > MAX_ACTIONS) this.session.actions.shift();
   }
 
-  /** Refresh the marker with the latest stats (written at most every HEARTBEAT_MS). */
+  /** The latest stats, written with the next heartbeat. */
   beat(stats: StageDiagnostics, quality: string) {
     this.session.stats = stats;
     this.session.quality = quality;
-    const now = Date.now();
-    if (!this.visible || now - this.lastWrite < HEARTBEAT_MS) return;
-    this.lastWrite = now;
-    this.session.beatAt = now;
-    write(SESSION_KEY, this.session);
   }
 
   stop() {
+    clearInterval(this.timer);
     document.removeEventListener("visibilitychange", this.onVisibility);
     window.removeEventListener("pagehide", this.onHide);
-    this.clear();
+    this.channel?.removeEventListener("message", this.onMessage);
+    this.channel?.close();
+    remove(this.key);
   }
+
+  private writeBeat() {
+    if (!this.visible) return;
+    this.session.beatAt = Date.now();
+    write(this.key, this.session);
+  }
+
+  /** Markers left by other visits: ask the open tabs which are theirs; the rest died on screen. */
+  private findDeadVisits(onCrash: (report: CrashReport) => void) {
+    const others: Session[] = [];
+    try {
+      for (let i = 0; i < localStorage.length; i++) {
+        const k = localStorage.key(i);
+        if (k?.startsWith(MARKER_PREFIX) && k !== this.key) {
+          const s = read<Session>(k);
+          if (s) others.push(s);
+        }
+      }
+    } catch {
+      return;
+    }
+    if (others.length === 0) return;
+    const alive = new Set<string>();
+    const listen = (e: MessageEvent) => {
+      if (e.data?.type === "alive") alive.add(e.data.id);
+    };
+    this.channel?.addEventListener("message", listen);
+    this.channel?.postMessage({ type: "ping" });
+    setTimeout(() => {
+      this.channel?.removeEventListener("message", listen);
+      const now = Date.now();
+      for (const s of others) {
+        const dead = this.channel ? !alive.has(s.id) : now - s.beatAt > STALE_MS;
+        if (!dead) continue;
+        remove(MARKER_PREFIX + s.id);
+        const report = toReport(s);
+        write(REPORTS_KEY, [...crashReports(), report].slice(-MAX_REPORTS));
+        onCrash(report);
+      }
+    }, this.channel ? PING_WAIT_MS : 0);
+  }
+
+  // other tabs checking for dead visits: this one is alive
+  private onMessage = (e: MessageEvent) => {
+    if (e.data?.type === "ping") this.channel?.postMessage({ type: "alive", id: this.session.id });
+  };
 
   // a hidden tab can be discarded by the system without having crashed: only an on-screen death counts
   private onVisibility = () => {
     this.visible = document.visibilityState === "visible";
-    if (this.visible) {
-      this.session.beatAt = Date.now();
-      write(SESSION_KEY, this.session);
-    } else this.clear();
+    if (this.visible) this.writeBeat();
+    else remove(this.key);
   };
 
-  private onHide = () => this.clear();
-
-  private clear() {
-    try {
-      localStorage.removeItem(SESSION_KEY);
-    } catch {
-      // ignore
-    }
-  }
+  private onHide = () => remove(this.key);
 }
 
 function toReport(s: Session): CrashReport {

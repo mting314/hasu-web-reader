@@ -9,7 +9,8 @@
  *   until it pauses), then at most MAX_INFLIGHT at once, the playhead's chunk first;
  * - a chunk that arrives after the playhead moved away is dropped, and ready chunks further than
  *   KEEP away are evicted;
- * - a failed download is retried after RETRY_MS.
+ * - a failed download is retried after RETRY_MS; a missing one (404: a live exported without lip or
+ *   sub-bone data, or past its last chunk) isn't asked for again.
  */
 export const RETRY_MS = 3000;
 const SETTLE_MS = 100;
@@ -77,10 +78,17 @@ export class ChunkCache<T> {
     const ac = new AbortController();
     this.inflight.set(j, ac);
     fetch(url, { signal: ac.signal })
-      .then((r) => (r.ok ? r.arrayBuffer() : Promise.reject(new Error(`HTTP ${r.status}`))))
+      .then((r) => {
+        if (r.status === 404) {
+          this.failedUntil.set(j, Infinity);
+          return null;
+        }
+        return r.ok ? r.arrayBuffer() : Promise.reject(new Error(`HTTP ${r.status}`));
+      })
       .then((buf) => {
         if (this.inflight.get(j) !== ac) return; // aborted meanwhile
         this.inflight.delete(j);
+        if (!buf) return; // missing
         if (Math.abs(j - this.center) > KEEP) return; // the playhead moved on
         this.ready.set(j, { value: this.parse(buf), bytes: buf.byteLength });
         this.version++;

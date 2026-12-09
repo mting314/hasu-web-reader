@@ -51,7 +51,6 @@ interface LipTrack {
   values: Uint8Array;
 }
 
-/** lip/chunk_NNNN.bin loader, same caching scheme as the motion chunks. */
 /** A lip chunk: per member, frame times and 6 mouth weights per frame (views onto the download). */
 function parseLipChunk(buf: ArrayBuffer): Map<number, LipTrack> {
   const dv = new DataView(buf);
@@ -72,6 +71,7 @@ function parseLipChunk(buf: ArrayBuffer): Map<number, LipTrack> {
   return out;
 }
 
+/** lip/chunk_NNNN.bin loader, on the same ChunkCache as the motion chunks. */
 export class LipStore {
   private chunks: ChunkCache<Map<number, LipTrack>>;
 

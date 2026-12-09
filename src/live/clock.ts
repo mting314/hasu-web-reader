@@ -7,9 +7,11 @@
  * and it freezes while the audio stalls (`waiting`). Starting the wall clock at once ran the
  * animation ahead of the still-buffering audio, and the later snap back to it showed as a stutter
  * on every play, pause/play and ±5 s skip. If the audio doesn't start within AUDIO_START_TIMEOUT_MS
- * the clock runs anyway (and catches up with the audio when it arrives).
+ * the clock runs anyway (and catches up with the audio when it arrives). Play and pause from outside
+ * the viewer (lock screen, media keys) are followed too.
  */
-const AUDIO_START_TIMEOUT_MS = 1500;
+// long enough for a phone to seek into an unbuffered stretch of a two-hour m4a over cellular
+const AUDIO_START_TIMEOUT_MS = 4000;
 /** Drift beyond this is a real jump (a stall we missed, a seek): snap to the audio. */
 const SNAP_DRIFT_S = 0.25;
 /** Smaller drift is eased out over a few audio updates instead of jumping. */
@@ -25,6 +27,8 @@ export class PlaybackClock {
   /** Waiting for the audio to start after Play, a seek or a stall: `time` holds at `base`. */
   private holding = false;
   private holdTimer: ReturnType<typeof setTimeout> | null = null;
+  /** Release from the audio's time (after a seek) rather than our own `base` (a resume that didn't seek). */
+  private releaseFromAudio = true;
   /** The audio time at the last sync, to correct drift only on fresh samples (currentTime is coarse). */
   private lastAudioTime = -1;
   private rateValue = 1;
@@ -38,7 +42,7 @@ export class PlaybackClock {
     });
     // the audio is (again) producing sound: start the clock from where it actually is
     const started = () => {
-      if (this.holding && !audio.paused && audio.readyState >= 3) this.release(audio.currentTime);
+      if (this.holding && !audio.paused && audio.readyState >= 3) this.release(this.releaseFromAudio ? audio.currentTime : undefined);
     };
     audio.addEventListener("playing", started);
     audio.addEventListener("seeked", started);
@@ -46,6 +50,19 @@ export class PlaybackClock {
     // a stall while playing: freeze instead of running ahead of the silent audio
     audio.addEventListener("waiting", () => {
       if (this.running && this.audible && !this.holding) this.hold();
+    });
+    // play/pause from outside the viewer (lock screen, Control Center, media keys, unplugged headphones).
+    // Our own play()/pause() change `running` before these events arrive, so they're ignored here; the
+    // end of the audio isn't a pause (the clock runs on silently, and a seek back restarts the audio)
+    audio.addEventListener("pause", () => {
+      if (this.running && !audio.ended) this.pause();
+    });
+    audio.addEventListener("play", () => {
+      if (!this.running) {
+        this.running = true;
+        this.releaseFromAudio = true;
+        this.hold(audio.currentTime);
+      }
     });
   }
 
@@ -63,6 +80,7 @@ export class PlaybackClock {
     this.base = t;
     if (this.running && this.audible) {
       // playing: hold here until the audio has seeked and plays again
+      this.releaseFromAudio = true;
       this.hold(t);
     } else if (this.startedAt !== null) this.startedAt = performance.now();
     if (this.audible) {
@@ -71,16 +89,13 @@ export class PlaybackClock {
       } catch {
         // not seekable yet
       }
+      // the audio had ended (or the system paused it): playing again is what releases the hold
+      if (this.running && this.audio.paused) this.playAudio();
     }
   }
 
   get paused(): boolean {
     return !this.running;
-  }
-
-  /** Playing, but held until the audio catches up (after Play, a seek or a stall). */
-  get waiting(): boolean {
-    return this.running && this.holding;
   }
 
   get rate(): number {
@@ -105,9 +120,15 @@ export class PlaybackClock {
       this.startedAt = performance.now();
       return;
     }
-    // seeking to where the audio already is (give or take its coarse currentTime) only makes it buffer again
-    if (Math.abs(this.audio.currentTime - this.base) > 0.1) this.audio.currentTime = this.base;
+    // seeking to where the audio already is (give or take its coarse currentTime) only makes it buffer
+    // again; without a seek the clock resumes from its own exact time (sync eases the small difference)
+    this.releaseFromAudio = Math.abs(this.audio.currentTime - this.base) > 0.1;
+    if (this.releaseFromAudio) this.audio.currentTime = this.base;
     this.hold(this.base);
+    this.playAudio();
+  }
+
+  private playAudio() {
     this.audio.play().catch((e: unknown) => {
       // AbortError just means pause() or a seek interrupted the pending play: not a failure
       if (e instanceof DOMException && e.name === "AbortError") return;
