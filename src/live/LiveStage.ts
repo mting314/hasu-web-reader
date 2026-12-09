@@ -31,6 +31,7 @@ import { humanBoneName, itemAssetId, itemsAt, prepareItem, type ItemTable, type 
 import { BUILTIN_UNLIT_TEXTURE, TvScreens, imagesAt, placeProp, prepareProp, propAssetId, type PropEntry, type PropsJson } from "./props";
 import { FootShadow, footShadowOn } from "./footShadow";
 import { broadcastPose, type CameraJson } from "./broadcastCamera";
+import { TimedAssets, wallSecondsAt, type TimedJson } from "./timedAssets";
 
 import { MEMBER_COLORS } from "./memberColors";
 import { TextureCapper } from "./textureCap";
@@ -390,6 +391,8 @@ export class LiveStage {
   /** The props each member is given in the recording (items.json), and the props' records. */
   private items: ItemsJson["members"] = {};
   private itemTable: ItemTable["items"] = {};
+  /** The venue's time-driven objects (loadTimed), once loaded. */
+  private timed: TimedAssets | null = null;
   /** Showing the stream's own camera (setOnAir) and its track (camera.json), once loaded. */
   private onAir = false;
   private cameraTrack: CameraJson | null = null;
@@ -520,6 +523,7 @@ export class LiveStage {
     for (const b of this.bloomViews) b.dispose();
     this.capper?.dispose();
     for (const m of this.members.values()) m.shadow?.dispose();
+    this.timed?.dispose();
     this.renderer.dispose();
     this.renderer.domElement.remove();
   }
@@ -979,6 +983,7 @@ export class LiveStage {
           void this.loadStageLighting();
           void this.loadDmx(gltf.scene);
           void this.loadProps(gltf.scene);
+          void this.loadTimed(id);
         })
         .catch((e) => console.warn(`[live] stage ${id}:`, e))
         .finally(() => {
@@ -1008,9 +1013,9 @@ export class LiveStage {
    * game renders in gamma space, so colour factors are read as sRGB like the textures, and three's
    * linear-space product then encodes back to the game's plain product.
    */
-  private async prepareVenue(gltf: GLTF) {
+  private async prepareVenue(gltf: GLTF, timed = false) {
     // false = the scene has no InspixBloomVolume; older exports don't say (the concert stages all have one)
-    this.venueBloom = gltf.scene.userData.bloom !== false;
+    if (!timed) this.venueBloom = gltf.scene.userData.bloom !== false;
     const off = new THREE.MeshBasicMaterial({ visible: false });
     const texture = (i: number) => gltf.parser.getDependency("texture", i) as Promise<THREE.Texture>;
     // Reflection probes (export_live_stage.py): six face images each, reflected by the URP Lit variants
@@ -1087,7 +1092,27 @@ export class LiveStage {
     gltf.scene.traverse((o) => {
       if (o.userData.rendererEnabled === false) o.visible = false;
     });
-    this.venuePaths = venuePaths(gltf);
+    if (!timed) this.venuePaths = venuePaths(gltf); // the timed objects' GLB (loadTimed) borrows only the materials
+  }
+
+  /**
+   * The venue's time-driven objects (timedAssets.ts: 3d_stage_02's fountain clocks and Shinkansen), for
+   * lives whose index has the stream's wall clock (dateTime). They go in with the venue and show with it.
+   */
+  private async loadTimed(stage: string) {
+    if (!this.index.dateTime) return;
+    const json: TimedJson | null = await fetch(`${this.assetBase}/stage/${stage}_timed.json`)
+      .then((r) => (r.ok ? r.json() : null))
+      .catch(() => null);
+    if (!json || this.disposed) return;
+    const glb = json.triggers.length
+      ? await this.loader.loadAsync(`${this.assetBase}/stage/${stage}_timed.glb`).catch(() => null)
+      : null;
+    if (glb) await this.prepareVenue(glb, true);
+    if (this.disposed) return;
+    this.timed = new TimedAssets(json, glb, this.renderer);
+    this.scene.add(this.timed.group);
+    this.invalidate();
   }
 
   /**
@@ -1780,6 +1805,14 @@ export class LiveStage {
     const gap = (now - this.lastFrame) / 1000;
     const dt = gap > 0.25 ? 1 / 60 : Math.min(0.1, gap);
     this.lastFrame = now;
+    if (this.timed && this.index.dateTime) {
+      this.timed.group.visible = !!this.venue?.visible; // part of the venue
+      if (this.timed.group.visible) {
+        this.timed.resize(this.renderer.domElement.height, this.camera.fov); // sparkles are world-sized
+        this.timed.update(wallSecondsAt(this.index.dateTime, t), dt);
+        if (this.timed.animating) this.dirty = true; // the sparkles keep moving
+      }
+    }
     if (this.follow !== null) {
       const m = this.members.get(this.follow);
       if (m?.present) {

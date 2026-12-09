@@ -946,6 +946,20 @@ and costumes they use.
     tracks select (the viewer always draws the `BeamCylinder`), lasers, `BeamRootBoostTrack`,
     `MimicLensFlareByBeamCylinder` lens flares, Densyoku/blinder renderers not attached to fixtures,
     and the audience penlights (`AudiencePenlightTrack`).
+- **Time-driven objects (`Inspix.TimedAsset`).** Only `3d_stage_02` (金沢駅東広場, 104期 TWINKLE STAR
+  FESTIVAL!!, `fes-20240731`) has any, out of every stage and With×MEETS room: two fountain
+  `DigitalClock`s (hour % 12 and minutes, each digit a ParticleSystem emitting from its digit mesh) and
+  two `PlayableDirectorTimedTrigger` Shinkansen timelines (`_toucyaku`, an arrival, at 19:54:30,
+  20:00:30, 22:22:30 and 22:31:30; `_syuppatu`, a departure, at 20:47:30). They run on the time the stream sends
+  (`DateTimeReceiver` → `DateTimeProvider`; `AtelierDateTimeProvider` is editor tooling with
+  `useDummyTime` off). In MRS recordings that's a 1 Hz `ReceiveTime` RPC (byte[4]: day, hour, minute,
+  second, JST), the broadcast's own clock. `scripts/live_datetime.py` fits it to the video as index.json
+  `dateTime` (`epochMsAtVideo0`, `utcOffsetMinutes`). `scripts/export_live_timed.py` writes
+  `live/stage/3d_stage_02_timed.json` (digit sample points, slot matrices, particle values, train curves
+  and trigger times) and `_timed.glb` (the train). `src/live/timedAssets.ts` draws the sparkles as
+  additive soft round point sprites (the particle material's texture isn't exported) and shows each
+  train while the wall clock is inside a trigger window. No other live has `dateTime` yet; ALST
+  recordings send the time as a 16-byte `DateTimeConvert` (ticks + SyncTime), not decoded.
 
 ### Live archive list (`Tecotec.SchoolConnectArchiveList*`, `src/live/LiveBrowser.tsx`)
 

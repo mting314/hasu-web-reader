@@ -48,6 +48,8 @@ export interface LiveIndex {
   cameras?: { name: string; position: Vec3; euler: Vec3; fov: number; index: number }[];
   /** The stream's full-screen stills (CoverImageReceiver): [[t, image name, "" = none]] (alst_export.py). */
   covers?: [number, string][];
+  /** The stream's wall clock (live_datetime.py): ms since the epoch at video time 0, and its UTC offset. */
+  dateTime?: { epochMsAtVideo0: number; utcOffsetMinutes: number };
   /** camera.json is written: the broadcast's switcher and camera tracks (alst_export.py). */
   camera?: boolean;
   /** Number of room props in props.json (alst_export.py; With×MEETS only), absent when there is none. */
