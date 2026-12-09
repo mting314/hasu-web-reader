@@ -127,6 +127,8 @@ export const RETRY_MS = 3000;
 export class ChunkStore {
   private cache = new Map<number, Promise<Chunk>>();
   private ready = new Map<number, Chunk>();
+  /** Counts chunks that finished loading (the viewer redraws when one lands while paused). */
+  version = 0;
 
   constructor(private base: string, readonly index: LiveIndex) {}
 
@@ -146,6 +148,7 @@ export class ChunkStore {
         .then((buf) => {
           const c = parseChunk(buf);
           this.ready.set(i, c);
+          this.version++;
           return c;
         });
       // a failed fetch is forgotten after a few seconds so a later prefetch retries it

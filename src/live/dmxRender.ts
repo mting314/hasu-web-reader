@@ -352,7 +352,13 @@ export class DmxRenderer {
   /** Depth passes drawn so far (they're redrawn only when a view's camera or size changes). */
   depthPasses = 0;
 
-  constructor(private engine: DmxEngine, venue: THREE.Object3D, private textureBase: string) {
+  /** `onLoad` is called as each gobo/texture finishes loading, so a paused viewer redraws with it. */
+  constructor(
+    private engine: DmxEngine,
+    venue: THREE.Object3D,
+    private textureBase: string,
+    private onLoad?: () => void,
+  ) {
     const byPid = new Map<number, THREE.Object3D>();
     venue.traverse((o) => {
       if (typeof o.userData.pid === "number") byPid.set(o.userData.pid, o);
@@ -444,7 +450,7 @@ export class DmxRenderer {
     if (!t) {
       const file = this.engine.data.textures[name];
       if (!file) return null;
-      t = this.loader.load(`${this.textureBase}/${file}`);
+      t = this.loader.load(`${this.textureBase}/${file}`, () => this.onLoad?.());
       t.flipY = false; // sampled with glTF-convention (flipped) v, like the venue GLB's textures
       t.colorSpace = THREE.NoColorSpace; // gamma-space project: sampled as stored
       t.wrapS = t.wrapT = THREE.RepeatWrapping;
