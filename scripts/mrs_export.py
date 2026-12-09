@@ -28,7 +28,7 @@ The members' streams are the same as ALST's, as RPCs on their communicators:
   ReceiveExpression(byte[4])   ExpressionCommunicator: NextId, LastId, Weight 0-100, IsSwitchControl
   UpdateAvatarVisibility(bool) VisibleCommunicator (ReceiveVisible is FootShadowManipulator's)
   ReceiveItemVisible(bool)     CharacterItemManipulator
-The 2023 recordings send motion as SyncMotionData(byte[668]) on the costume (mrs_smd.py) and lip-sync
+The 2023 recordings send motion as SyncMotionData(byte[668], 672 with a Jaw) on the costume (mrs_smd.py) and lip-sync
 and expressions as CommandPackets whose first value is the communicator's object id << 16:
   lip-sync     object[6] {u32 id << 16, byte A, I, U, E, O}
   expression   object[4] {u32 id << 16, i32 NextId, i32 LastId, f32 Weight 0-100}
@@ -60,7 +60,7 @@ from alst_export import drop_reset_frames, write_chunk, write_faces, write_items
 RPC, COMMAND, SPAWN, DESTROY = 11, 12, 13, 14
 RECORD_TYPES = {10, RPC, COMMAND, SPAWN, DESTROY, 18}
 MOTION_BYTES = 542
-SMD_BYTES = 668  # 2023 recordings' SyncMotionData (mrs_smd.py)
+SMD_SIZES = (668, 672)  # 2023 recordings' SyncMotionData, 672 with a Jaw word (mrs_smd.SMD_SIZES)
 LIP_COMMAND = bytes.fromhex("1a000000020000008101c00600000089")  # 2023 lip-sync CommandPacket
 EXPR_COMMAND = bytes.fromhex("1f000000020000008101c00400000089")  # 2023 expression CommandPacket
 GAP_SECONDS = 2.0  # slack when snapping a missing segment's span to the motion frames around it
@@ -328,12 +328,14 @@ def main() -> None:
     pre_expr: dict[int, tuple[float, tuple]] = {}  # last expression before the video starts
     last_t = 0.0
     converters: dict = {}  # costume -> mrs_smd.Converter
+    odd_sizes: set = set()  # (costume, size) of SyncMotionData layouts already warned about
 
     def convert_smd(batch: dict) -> None:
-        """2023 SyncMotionData frames of one segment {(cid, costume): [(t, blob)]} -> motion frames."""
+        """2023 SyncMotionData frames of one segment {(cid, costume, size): [(t, blob)]} -> motion frames."""
         nonlocal last_t
         import mrs_smd  # numpy; only these recordings need it
-        for (cid, costume), rows in batch.items():
+        assert tuple(mrs_smd.SMD_SIZES) == SMD_SIZES
+        for (cid, costume, _size), rows in batch.items():
             if costume not in converters:
                 if a.avatars is None:
                     sys.exit("this recording has SyncMotionData (2023 format): pass --avatars <costume dir>")
@@ -441,11 +443,16 @@ def main() -> None:
                     fr = (t, p["body_position"], p["body_rotation"], v[16:206], v[206:542])
                     motion.setdefault(max(0, int(t // a.chunk_seconds)), {}).setdefault(cid, []).append(fr)
                     last_t = max(last_t, t)
-                elif name == "SyncMotionData" and prefab.startswith("3d_costume_") and len(v) == SMD_BYTES:
+                elif name == "SyncMotionData" and prefab.startswith("3d_costume_"):
+                    if len(v) not in SMD_SIZES:
+                        if (prefab, len(v)) not in odd_sizes:  # an unknown layout: say so, don't drop silently
+                            odd_sizes.add((prefab, len(v)))
+                            print(f"  warning: {prefab} sends SyncMotionData of {len(v)} bytes (known: {SMD_SIZES}); skipped")
+                        continue
                     if key in seen:
                         continue
                     seen.add(key)
-                    smd.setdefault((cid, prefab), []).append((t, v))
+                    smd.setdefault((cid, prefab, len(v)), []).append((t, v))  # one layout per batch
                 elif name == "ReceiveLipSync" and len(v) == 6:
                     faces["lip"].setdefault(cid, {})[t] = [x / 100 for x in v]
                 elif name == "ReceiveExpression" and len(v) == 4:

@@ -674,15 +674,20 @@ the formats are in `scripts/mrs_export.py`'s docstring. In short:
   runs 0.7–0.8 s behind it (drifting) in 蓮華祭. `scripts/mrs_audio_sync.py` measures it by
   cross-correlating the recording's MusicBroadcaster audio with the video's audio every 600 s and
   prints `--sync` for the exporter.
-- **2023 recordings (103期 10月度 to 1月度) use another motion packet**: `SyncMotionData(byte[668])` on
+- **2023 recordings (103期 10月度 to 1月度) use another motion packet**: `SyncMotionData(byte[668])` (672 with a Jaw word, below) on
   each costume object, carrying Transform local rotations (packed quaternions in Unity's humanoid bone
   order, plus the `subbone_gate4` rotation helpers) and the hips position rather than muscles.
   `scripts/mrs_smd.py` inverts them through each costume's Avatar, so run the exporter with
   `--avatars <costume dir>` after exporting those costumes; its docstring has the layout and checks.
-  Some 2023 rigs differ from the final dump's: 第1部's Tsuzuri (`3d_costume_3011102205`) records her
-  shoulders and upper legs (the float-quaternion bones) about 180° from the rest pose, a half-turn about
-  (1, 0, ∓1) (bone X and Z swapped), so she did the splits. `Converter._float_frames` applies the
-  half-turn on the left when a float bone's median offset from rest is over 120°.
+  Two 2023 Tsuzuri costumes were recorded as if their rig differed from the final dump's (no 2023
+  copy survives to confirm; likely older versions of the costumes; every other 2023 costume matches):
+  - 第1部 (`3d_costume_3011102205`): shoulders and upper legs (the float-quaternion bones) about 180°
+    from the rest pose, a half-turn about (1, 0, ∓1) (bone X and Z swapped), so she did the splits.
+    `Converter._float_frames` applies the half-turn on the left when a float bone's median offset from
+    rest is over 120°.
+  - 12月度 after the costume change (`3d_costume_3013102206`): 672-byte packets with a Jaw word (the
+    packed list is HumanBodyBones order over the Avatar's bones; the final Avatar has no jaw). The
+    exporter took only 668-byte packets, so she had no motion after the change; word 18 is now dropped.
   Their lip-sync and expressions are CommandPackets (object[6] / object[4], first value the
   communicator's object id << 16 as a u32); the expression one is `ReceiveExpression` without IsSwitchControl.
 - **Expression ids are `expressionData` slot indices** (`ExpressionSettings.GetExpressionKey` indexes
