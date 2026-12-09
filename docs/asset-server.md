@@ -1,0 +1,353 @@
+# Handoff: the asset server
+
+How hasu-web-reader stores and serves its game assets: where they live, how to get access, how
+to download and upload, and how the app loads them. Checked against the live bucket and signer on
+2026-12-08.
+
+## The pieces
+
+| Piece | What it is |
+| --- | --- |
+| `gs://hasu-web-reader-assets` | The asset store: a private GCS bucket in project `future-name-201021` (location `US`, uniform bucket-level access, **public access prevention enforced**). Same layout as `public/assets/`. |
+| `hasu-asset-signer` | A Cloud Run service (`us-central1`) at `https://hasu-asset-signer-278890546984.us-central1.run.app`. Code in `services/asset-signer/`. Takes `GET /<path>` and 302-redirects the browser to a short-lived signed URL for `gs://hasu-web-reader-assets/<path>`. |
+| GitHub Pages site | `https://mting314.github.io/hasu-web-reader/`, built by `.github/workflows/deploy-pages.yml`. Contains only the app and `public/data/` (scenario JSON); every `/assets/…` URL goes to the signer. |
+| `gs://hasu-web-reader-docs` | A separate **public** bucket for images/videos used in docs (renders of game models). Not involved in the app. |
+
+```
+browser (Pages or localhost)
+   │ GET https://hasu-asset-signer-…run.app/3d/costume/x/x.glb   (Origin: mting314.github.io)
+   ▼
+Cloud Run hasu-asset-signer ── checks origin + prefix, signs with IAM signBlob
+   │ 302 Location: https://storage.googleapis.com/hasu-web-reader-assets/3d/costume/x/x.glb?X-Goog-Signature=…
+   ▼
+GCS serves the bytes directly (CORS GET/HEAD from *, gzip Content-Encoding for GLB/JSON)
+```
+
+Local dev doesn't need the signer at all: with `VITE_ASSET_BASE_URL` unset, Vite serves
+`public/assets/` as `/assets/…`.
+
+## How the bucket is organized
+
+The bucket holds two kinds of things side by side:
+
+- **Served assets**: what the app loads, exported by our scripts. The path in the bucket is
+  exactly the path under `public/assets/` and the URL path after `/assets/`, so
+  `gs://hasu-web-reader-assets/3d/motions/mot_00_00010.glb` = `public/assets/3d/motions/mot_00_00010.glb`
+  = `/assets/3d/motions/mot_00_00010.glb` in the app. Nothing is renamed, hashed or versioned.
+- **Source material and storage**: `dump/`, `archive/`, `tools/`, `docs/`. The app never loads
+  these and the signer refuses them.
+
+Counts and sizes as of 2026-12-08 (about 570 GB in total, almost all of it `archive/hls/`):
+
+| Prefix | Objects | Size | Served? |
+| --- | ---: | ---: | --- |
+| `3d/` (costume, ppadv, motions, emotions, animations, metadata) | 3,668 | 2.9 GB | yes |
+| `story/` (voice, backgrounds, activity_record) | 37,166 | 1.3 GB | yes |
+| `sound/effects/` | 172 | < 0.1 GB | yes |
+| `bgm/` | 58 | 0.2 GB | yes |
+| `assets/charaicon/` | 11 | < 0.1 GB | yes |
+| `live/` | 7,918 | 11.8 GB | yes |
+| `pjsk/` | 27 | < 0.1 GB | dev key only |
+| `archive/hls/` | 2,417 | 503 GB | no |
+| `archive/alst/` | 14,783 | 11.3 GB | no |
+| `dump/` | 16 | 36.3 GB | no |
+| `tools/` | 183 | 0.7 GB | no |
+| `docs/` | 7 | < 0.1 GB | no |
+
+The served prefixes are `ALLOWED_PREFIXES` in `services/asset-signer/env.yaml`; anything else
+returns 403 from the signer even if the object exists. A new top-level folder the app should load
+has to be added there and redeployed.
+
+### Story reader assets
+
+```
+3d/
+  costume/<costumeId>/            483 objects, one folder per costume (475 costumes)
+    <costumeId>.glb                 body + face model (scripts/export_costume.py)
+    <costumeId>_materials.json      toon material values
+    SCSch0NN<Chr>_Eye_highlightmain.png
+  ppadv/<propId>/                 571 story props and sets: <propId>.glb, plus extra GLBs and
+                                  .webp textures for the older hamproductions-derived props
+  motions/mot_00_NNNNN.glb        2,533 body animations (scripts/export_motions.py)
+  emotions/emotion_<name>.json    per-character EmotionData (scripts/export_emotions.py)
+  metadata/motions.json           motion id -> Japanese description
+  animations/<char>_expressions.json   old hand-made expression presets, no longer used
+story/
+  voice/vo_adv_<scriptId>_<seq4>_m<charId>_01[@<name>].webm   36,250 voice clips (Opus)
+  backgrounds/story_bg_image_NNN.webp                         2D backgrounds (000 = none)
+  activity_record/series/<seriesId>.webp, parts/<scriptId>.webp
+                                  catalog artwork (scripts/build_story_index.py)
+sound/effects/se_adv_<name>_NNNN.webm      SEs
+bgm/bgm_adv_<mood>_NNNN.webm (+ older .mp3)  BGM; song BGMs are bgm_adv_<id>@<song>.webm
+assets/charaicon/charamini_icon_face_sd_<charId>_01.webp      speaker icons
+```
+
+Id formats (script ids `TTTEEEPP`, character ids, costume ids `3d_costume_1001<charId><variant>`)
+are in CLAUDE.md under "Layout and naming".
+
+### Live viewer assets (`live/`)
+
+```
+live/
+  fes-<yyyymmdd>[-2]/      20 Fes×LIVE concerts (-2 = second show that day)
+  wm-<yyyymmdd>/           42 With×MEETS streams
+    index.json               members, costumes, timing, setlist cues, stage (alst_export.py)
+    audio.m4a                the stream's audio, the viewer's clock
+    motion/chunk_NNNN.bin    body motion        ┐
+    sub/chunk_NNNN.bin       helper bones       ├ chunked so the viewer streams them
+    lip/chunk_NNNN.bin       lip sync           ┘
+    expressions.json, items.json, moves.json (live_moves.py)
+    Fes×LIVE only, when the venue's timeline bundles exist:
+      renderers.json + renderers/ (lightmaps), dmx.json + dmx/ (per-timeline lighting)
+    With×MEETS only: props.json
+  costume/<costumeId>/     176 live costumes shared by every live:
+    <costumeId>.glb, <costumeId>_avatar.json, <costumeId>_materials.json
+  face/<costumeId>_face.json     face rig data (export_live_face.py)
+  cloth/<costumeId>_cloth.json   MagicaCloth parameters
+  stage/3d_stage_NN.glb (+ _report.json)   venue models (export_live_stage.py)
+  item/<itemId>/<itemId>.glb, item/items.json   hand items
+  icons/icon_charasymbol_<charId>.png           minimap icons
+  thumbnails/<uuid>.webp                        archive thumbnails
+  effect_forms.json
+```
+
+The viewer URL is `live.html?live=<folder>` (e.g. `live=fes-20251031`). Costumes live once in
+`live/costume/` rather than per live, so a new live only needs its own folder plus any costumes
+not already there. Bloom Garden Party (`fes-20260330`) has extra files from older work
+(`lighting/`, `beats.json`, `keyposes.json`); keep them (see CLAUDE.md, Bucket section).
+
+### Project Sekai models (`pjsk/`)
+
+`pjsk/models.json` (the model list) and `pjsk/3d/model/<NN><name>/` (e.g. `01ichika/`), for the
+`pjsk-cast-swap` branch. Protected by the dev key.
+
+### Source material (not served)
+
+```
+dump/                    the community dumps of the game's asset server
+  llll-assets-{ios,android,raw,feslive,news,with_meets,with_station}.7z (+ .sha256)
+  story_main_txt.zip     decoded story scripts
+  README.md              the dump's own description of the layout
+archive/                 the stream archive, in the game server's layout
+  hls/<streamUuid>/<date>T<time>/hls/…   403 streams: byte-range fMP4 HLS video, best video
+                                         and audio rendition only
+  alst/<yyyymmddHHMMSS>-<uuid>/          71 live-motion recordings: <id>.m3u8, <id>.md and
+                                         <id>_segmentNNNNN.ts (the ALST packets alst_export.py decodes)
+tools/
+  backups/               copies of files taken before overwriting them in place
+                         (named <path>-<date>-before-<change>)
+  archive-mover-logs/    logs of the archive copy (copy.log, done.txt)
+  il2cpp-dump-android-5.0.1/   the older client dump
+docs/media/              old copy of docs media; the live copy is gs://hasu-web-reader-docs
+```
+
+`dump/` is where the raw game data comes from: download a `.7z`, extract it under
+`data-inspect/`, and run the exporters on it. `archive/` is the input for the live exports
+(`alst/` → `live/<folder>/` motion via `alst_export.py`, `hls/` audio → `audio.m4a`). Before
+overwriting a served file by hand, copy the old one to `tools/backups/` the same way.
+
+## Access
+
+Everything in the bucket is private. You need a Google account with a role on project
+`future-name-201021`:
+
+- **Project owners/editors** (currently the user's account `tinmsnake@gmail.com`) can read and
+  write every object (legacy bucket/object owner bindings).
+- **Project viewers** can read.
+- `hasu-asset-signer@future-name-201021.iam.gserviceaccount.com`: `roles/storage.objectViewer`
+  on the bucket (read only), `roles/iam.serviceAccountTokenCreator` on itself (to sign), and
+  secret accessor on `hasu-dev-access-key`.
+- `hasu-archive-mover@…`: `roles/storage.objectAdmin`. Left over from the archive copy; the VM
+  that used it is gone, so this binding can be removed.
+
+Setup on a new machine:
+
+```sh
+gcloud auth login                       # account with a role on the project
+gcloud config set project future-name-201021
+gcloud storage ls gs://hasu-web-reader-assets/   # should list 3d/, archive/, …
+```
+
+Plain `https://storage.googleapis.com/hasu-web-reader-assets/…` URLs return **403** (since
+2026-11-25, when the `allUsers` reader binding was removed). Use `gcloud`, or the signer from an
+allowed origin.
+
+## Downloading
+
+**For local dev, per story part** (the usual case):
+
+```sh
+npm run cache-assets -- 10300101 10300102     # scripts/cache_episode_assets.py
+```
+
+It parses the story scripts, works out every costume, prop, motion, background, icon, voice, SE,
+BGM and emotion file they need, and downloads the missing ones into `public/assets/` with
+`gcloud storage cp` (thread pool). Env overrides: `HASU_ASSET_BUCKET` (default
+`gs://hasu-web-reader-assets`), `HASU_ASSET_BASE_URL` (download over HTTP instead of gcloud;
+only useful for a public mirror now).
+
+**Anything else**, mirror the path directly:
+
+```sh
+gcloud storage cp -r gs://hasu-web-reader-assets/live/fes-20251031 public/assets/live/
+gcloud storage cp gs://hasu-web-reader-assets/dump/llll-assets-ios.7z data-inspect/
+```
+
+GLB/JSON objects are stored with `Content-Encoding: gzip`; `gcloud storage cp` decompresses them
+on download, and browsers do too.
+
+## Uploading
+
+The bucket is the source of truth for exported assets. Export into `public/assets/`, then:
+
+```sh
+scripts/upload_assets_gcs.sh 3d/costume/3d_costume_1001103101   # any path under public/assets/
+scripts/upload_assets_gcs.sh live/fes-20251228
+scripts/update_store_manifest.sh     # then commit data_cache/asset_store_manifest.txt
+```
+
+`upload_assets_gcs.sh`:
+- mirrors `public/assets/<rel>` to `gs://hasu-web-reader-assets/<rel>` (`gcloud storage cp
+  --recursive`);
+- gzip-encodes `.glb` and `.json` (`--gzip-local=glb,json`; GLBs shrink to about 60%);
+- sets `Cache-Control: public, max-age=3600` (`HASU_ASSET_CACHE_CONTROL` to override). Keep it
+  short: paths aren't versioned, so a long max-age would pin stale re-exports in browsers;
+- fixes content types gcloud guesses wrong: `.glb` → `model/gltf-binary`, `.webm` → `audio/webm`.
+
+Its header comment still says the bucket is public-read; that's out of date.
+
+`update_store_manifest.sh` lists `story/voice`, `assets/charaicon`, `3d/motions`, `3d/ppadv` and
+`bgm` into `data_cache/asset_store_manifest.txt`. `npm run build-scenarios` checks references
+against that file, not against your local cache, so **re-run it after every upload** or the build
+will report assets as missing.
+
+Docs media goes to the other bucket: `scripts/upload_docs_media.sh [files…]` uploads
+`docs/media/` to `gs://hasu-web-reader-docs/docs/media/` and prints the public URLs to link.
+
+Overwriting an object is immediate, but browsers and the signer may keep the old copy for up to
+an hour (see caching below).
+
+## How the app uses it
+
+All asset URLs in the app and in the compiled scenario JSON are written as `/assets/<path>`.
+`src/remoteAssets.ts` decides where they actually go:
+
+- `VITE_ASSET_BASE_URL` (build-time env): if set, `/assets/<path>` becomes
+  `${VITE_ASSET_BASE_URL}/<path>`. Locally it's in `.env.local` (pointing at the signer); in CI
+  the Pages workflow sets it.
+- `VITE_REMOTE_ASSET_PREFIXES`: comma list limiting which paths go remote (e.g. `3d/` to load
+  models from the bucket but everything else from `public/assets/`). Empty = all.
+- `VITE_BASE_PATH`: the site subpath (`/hasu-web-reader/` on Pages); local `/assets/` and
+  `data/` URLs get it prepended.
+
+`installRemoteAssets()` runs at startup in both entry points (`src/main.tsx`,
+`src/live/main.tsx`) and hooks three places, so call sites don't need to know:
+1. `THREE.DefaultLoadingManager.setURLModifier(assetUrl)` for GLTF/texture loads,
+2. a `window.fetch` wrapper for string URLs,
+3. `rewriteAssetUrls(data)`, called on scenario/catalog JSON after load, which rewrites every
+   `/assets/…` string inside it (audio `src`, `<img>`, prefetch lists).
+
+For a production build with all assets remote (`VITE_ASSET_BASE_URL` set,
+`VITE_REMOTE_ASSET_PREFIXES` empty), `vite.config.ts` disables `publicDir` and copies only
+`public/data/` into `dist/`, so the multi-GB local cache never ships.
+
+To test against the bucket locally, keep `.env.local` as is and run `npm run dev`;
+`localhost` and `127.0.0.1` are allowed origins. To work offline from `public/assets/`, comment
+out `VITE_ASSET_BASE_URL` and restart Vite.
+
+### Protected `pjsk/` assets (dev key)
+
+`pjsk/` paths need a shared secret. The browser stores it once: open the site with
+`#devKey=<secret>` (stripped from the URL and saved in `localStorage["hasu-reader.devKey"]`;
+`#devKey=clear` removes it), or set `VITE_DEV_ACCESS_KEY` for a local build. `assetUrl` then
+requests `${BASE}/_k/<key>/pjsk/…`, and the signer compares the key (constant time) against
+`DEV_ACCESS_KEY`, which Cloud Run reads from Secret Manager secret `hasu-dev-access-key`. Read
+the value with `gcloud secrets versions access latest --secret=hasu-dev-access-key`; don't
+commit it. The `pjsk-cast-swap` branch is built into `/hasu-web-reader/pjsk/` by the same
+workflow.
+
+## The signer in detail (`services/asset-signer/server.mjs`)
+
+Per request:
+1. `OPTIONS` → 204 with CORS headers if the origin is allowed.
+2. Only `GET`/`HEAD`.
+3. **Origin check**: the `Origin` (or else `Referer`) host must be in `ALLOWED_HOSTS`
+   (`mting314.github.io,localhost,127.0.0.1`). No header → 403. So `curl` without
+   `-H "Origin: http://localhost"` gets `Forbidden: origin not allowed`. This only stops casual
+   hotlinking: headers are easy to forge.
+4. Strips an optional `/_k/<key>/` prefix, then validates the path (no `..`, `//`, `\`, NUL,
+   trailing `/`) and the prefix (403 `prefix not allowed`); `pjsk/` needs a valid key.
+5. Signs a GCS V4 URL valid for 60 min (`SIGN_EXPIRES_SEC`) without a key file: it gets a token
+   from the metadata server and calls IAM Credentials `signBlob` as its own service account.
+   Signed URLs are cached in memory for 45 min (`CACHE_TTL_MS`, max 20,000 entries).
+6. 302 with `Cache-Control: private, max-age=900`. It never checks that the object exists: a
+   missing file shows up as a 404 from `storage.googleapis.com` after the redirect.
+
+Signing errors return 502 `Signing unavailable` and are logged as `[asset-signer] failed to sign`
+(Cloud Run logs).
+
+Caching end to end: the browser keeps the redirect 15 min and the object itself up to 1 h
+(`max-age=3600` on the object); an instance may hand out the same signed URL for 45 min. After a
+re-upload, a hard reload (or waiting an hour) gets the new file.
+
+**Deploy / change config**: edit `env.yaml` or `server.mjs`, then
+`services/asset-signer/deploy.sh`. It creates the service account if missing, (re)applies the
+three IAM bindings, and runs `gcloud run deploy --source` (1 CPU, 256 MiB, concurrency 250,
+max 5 instances, unauthenticated invocations allowed). Overrides: `GCP_PROJECT`, `GCP_REGION`,
+`CLOUD_RUN_SERVICE`, `HASU_ASSET_BUCKET`, `DEV_KEY_SECRET`. To serve a new site origin, add its
+host to `ALLOWED_HOSTS`; for a new top-level folder, add it to `ALLOWED_PREFIXES`.
+
+**Tests**: `node services/asset-signer/server.test.mjs` (CI runs it before every Pages build).
+
+Quick check that it's up:
+
+```sh
+curl -sI -H "Origin: http://localhost:5173" \
+  https://hasu-asset-signer-278890546984.us-central1.run.app/3d/metadata/motions.json
+# expect: HTTP/2 302, location: https://storage.googleapis.com/hasu-web-reader-assets/…
+```
+
+Don't use `/healthz` for this: the handler has the route, but on Cloud Run the request is answered
+by Google's front end with its own 404 page and never reaches the container.
+
+## Deploying the site
+
+Push to `main` (or `pjsk-cast-swap`), or run the workflow by hand. The workflow runs `npm ci`,
+the signer tests, and `npm run build` with `VITE_BASE_PATH=/hasu-web-reader/` and
+`VITE_ASSET_BASE_URL=<signer>`, then publishes `dist/` to Pages. New assets don't need a site
+deploy (they're fetched from the bucket at runtime), but new or rebuilt scenario JSON in
+`public/data/` does.
+
+## Gotchas
+
+- The bucket and the signer are in the user's personal Love Live project (shared with
+  ll-bot/ll-predictions); a dedicated project couldn't be created because the account hit
+  Google's project quota. Billing for egress lands there.
+- Never fetch from or point at hamproductions' `llll-card` bucket. Missing assets get exported
+  from the raw game data (`dump/` in this bucket, extracted under `data-inspect/`) and uploaded.
+- Run exporters from an up-to-date `origin/main` before uploading; stale checkouts have
+  overwritten good exports in the bucket before (see CLAUDE.md, Bucket section).
+- `public/assets/` is git-ignored. Never commit assets, and don't put game renders in the public
+  docs bucket beyond what the docs link.
+
+## Keeping this doc current
+
+A project hook (`.claude/hooks/asset-doc-reminder.sh`, registered in `.claude/settings.json`)
+reminds Claude Code agents to check this doc after they upload to or delete from the bucket, run
+`upload_assets_gcs.sh` / `update_store_manifest.sh` / the signer's `deploy.sh`, or edit
+`services/asset-signer/`, `src/remoteAssets.ts`, the upload/cache scripts or the Pages workflow.
+Update this doc when a top-level folder or a folder layout changes, when the signer's env, prefixes,
+hosts or IAM change, or when the counts drift noticeably. Downloads and small uploads into existing
+folders don't need an edit.
+
+Refresh the counts and sizes in the organization table with:
+
+```sh
+B=gs://hasu-web-reader-assets
+for p in 3d story sound bgm assets live pjsk archive/hls archive/alst dump tools docs; do (
+  n=$(gcloud storage ls -r "$B/$p/**" | grep -vc '/$')
+  s=$(gcloud storage du -s "$B/$p" | awk '{printf "%.1f GB", $1/1e9}')
+  echo "$p  $n objects  $s" ) & done; wait
+```
+
+and update the "Checked against …" date at the top.
