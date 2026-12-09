@@ -1009,6 +1009,7 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
       else if (k === "v" && follow !== null) startFanCam(fanCam ? null : follow);
       else if (k === "w") update({ moves: !moves });
       else if (k === "t" && index?.stage) update({ stage: !showStage });
+      else if (k === "i" && index?.covers?.length) update({ covers: !showCovers });
       else if (k === "r" && recSupported) toggleRecording();
       else if (k === "z") {
         if (!e.repeat) startSlow();
@@ -1547,8 +1548,8 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
           )}
           {!!index?.covers?.length && (
             <LabeledCheckbox
-              label="The stream's still images"
-              title="Show the full-screen images the stream put up instead of the 3D view (waiting screens, title cards, slides)"
+              label="The stream's still images (I)"
+              title="Show the full-screen images the stream put up instead of the 3D view (waiting screens, title cards, slides). Off: the 3D room and members during those breaks (I)"
               checked={showCovers}
               onChange={(v) => update({ covers: v })}
             />
@@ -1711,7 +1712,7 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
             <div><kbd>Space</kbd> play · <kbd>,</kbd>/<kbd>.</kbd> frame · <kbd>←</kbd>/<kbd>→</kbd> ±5s (<kbd>Shift</kbd> ±1s)</div>
           <div><kbd>[</kbd>/<kbd>]</kbd> speed · hold <kbd>Z</kbd> 0.5× (<kbd>Shift</kbd> 0.25×) · <kbd>A</kbd>/<kbd>B</kbd>/<kbd>L</kbd>/<kbd>C</kbd> loop · <kbd>S</kbd> save loop</div>
           <div><kbd>M</kbd> mirror · <kbd>K</kbd> skeleton · <kbd>P</kbd> plain · <kbd>N</kbd> minimap · <kbd>1</kbd>–<kbd>5</kbd> cameras{index?.camera ? <> · <kbd>6</kbd> on air</> : null} · <kbd>F</kbd> unfollow · <kbd>V</kbd> fan cam · <kbd>D</kbd> split</div>
-          <div><kbd>W</kbd> spin &amp; walk cues · <kbd>T</kbd> 3D stage · <kbd>R</kbd> record</div>
+          <div><kbd>W</kbd> spin &amp; walk cues · <kbd>T</kbd> 3D stage · <kbd>I</kbd> still images · <kbd>R</kbd> record</div>
           <div>Drag to orbit, right-drag to pan, wheel to zoom.</div>
             </div>
             <div className="hidden touch:block">Drag to orbit, pinch to zoom, drag with two fingers to pan.</div>

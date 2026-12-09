@@ -362,30 +362,63 @@ def main() -> None:
                     print(f"{live}: prop {prop['prop']} {name}: {len(arr)} of {len(stack)} frames, median deviation {spread:.1f} -> tv/{Path(name).stem}.webp")
 
 
+COVER_STREAMS = 6  # streams a shared cover's frames come from
+COVER_FRAMES = 5  # frames per stream
+COVER_KEEP = 12.0  # mean absolute difference (0-255) a frame of the same still stays well under
+
+
 def covers(a) -> None:
+    """Each cover from the frames of every given stream that shows it. One cover name is shared by many
+    streams (the "starting soon" card opens 21), and a stream's video isn't always on the still while
+    its covers row says so (wm-20250619's opening minute is the 3D view in some exports' timing): the
+    median of five frames of a moving member is a ghosted blend, and that blend became every stream's
+    opening cover. So frames are pooled across streams (up to COVER_STREAMS of them, COVER_FRAMES
+    frames each), frames far from the pooled median are dropped (a stream on the 3D view, a transition),
+    and a cover whose remaining frames still disagree isn't written."""
     out = LIVE / "cover"
     out.mkdir(parents=True, exist_ok=True)
+    spans: dict[str, list[tuple[str, float, float | None]]] = {}  # name -> (live, from, to or None = the end)
+    indexes = {}
     for live in a.lives:
-        index = json.loads((LIVE / live / "index.json").read_text())
+        index = indexes[live] = json.loads((LIVE / live / "index.json").read_text())
         rows = index.get("covers") or []
-        todo = {name for _, name in rows if name and (a.force or not (out / f"{Path(name).stem}.webp").exists())}
-        if not todo:
+        for i, (t, name) in enumerate(rows):
+            if name:
+                spans.setdefault(name, []).append((live, t, rows[i + 1][0] if i + 1 < len(rows) else None))
+    todo = sorted(n for n in spans if a.force or not (out / f"{Path(n).stem}.webp").exists())
+    for name in todo:
+        frames: list[tuple[str, np.ndarray]] = []
+        for live in list(dict.fromkeys(l for l, _, _ in spans[name]))[:COVER_STREAMS]:
+            index = indexes[live]
+            hls = index["video"].split("/archive/hls/")[1].rsplit("/", 1)[0]
+            with tempfile.TemporaryDirectory() as tmp:
+                video = Video(hls, Path(tmp))
+                end = video.segs[-1][0] + video.segs[-1][1]
+                times = [t for l, lo, hi in spans[name] if l == live
+                         for t in np.linspace(lo + 1, (end if hi is None else hi) - 1, COVER_FRAMES) if (hi or end) - lo > 2]
+                for t in times[:COVER_FRAMES]:
+                    if (f := video.frame(t)) is not None:
+                        frames.append((live, np.asarray(f.resize((1280, 720)), np.float32)))
+        if len(frames) < 3:
+            print(f"cover {name}: only {len(frames)} frames, skipped")
             continue
-        hls = index["video"].split("/archive/hls/")[1].rsplit("/", 1)[0]
-        with tempfile.TemporaryDirectory() as tmp:
-            video = Video(hls, Path(tmp))
-            end = video.segs[-1][0] + video.segs[-1][1]
-            for name in sorted(todo):
-                spans = [(t + 1, (rows[i + 1][0] if i + 1 < len(rows) else end) - 1) for i, (t, n) in enumerate(rows) if n == name]
-                times = [t for lo, hi in spans if hi > lo for t in np.linspace(lo, hi, 5)]
-                frames = [f for t in times[:9] if (f := video.frame(t)) is not None]
-                if len(frames) < 3:
-                    print(f"{live}: cover {name}: only {len(frames)} frames, skipped")
-                    continue
-                med = np.median(np.stack([np.asarray(f.resize((1280, 720)), np.float32) for f in frames]), axis=0)
-                Image.fromarray(med.clip(0, 255).astype(np.uint8)).save(out / f"{Path(name).stem}.webp", quality=88)
-                print(f"{live}: cover {name}: {len(frames)} frames -> cover/{Path(name).stem}.webp")
-                video.cache.clear()
+        stack = np.stack([f for _, f in frames])
+        med = np.median(stack, axis=0)
+        dist = np.abs(stack - med).mean(axis=(1, 2, 3))  # mean absolute difference, 0-255
+        keep = dist <= max(COVER_KEEP, 2 * float(np.median(dist)))
+        dropped = sorted({frames[i][0] for i in np.flatnonzero(~keep)})
+        if keep.sum() < 3:
+            print(f"cover {name}: frames disagree ({len(frames)} from {len({l for l, _ in frames})} streams), skipped")
+            continue
+        med = np.median(stack[keep], axis=0)
+        spread = float(np.median(np.abs(stack[keep] - med).mean(axis=(1, 2, 3))))
+        if spread > COVER_KEEP:
+            print(f"cover {name}: frames still differ by {spread:.1f}/255 after dropping {int((~keep).sum())}, skipped")
+            continue
+        Image.fromarray(med.clip(0, 255).astype(np.uint8)).save(out / f"{Path(name).stem}.webp", quality=88)
+        note = f"; dropped {int((~keep).sum())} from {', '.join(dropped)}" if dropped else ""
+        print(f"cover {name}: {int(keep.sum())} frames from {len({frames[i][0] for i in np.flatnonzero(keep)})} streams"
+              f" (spread {spread:.1f}/255){note} -> cover/{Path(name).stem}.webp")
 
 
 if __name__ == "__main__":
