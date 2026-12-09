@@ -247,6 +247,8 @@ const TMP_FRUSTUM = new THREE.Frustum();
 const TMP_PROJ = new THREE.Matrix4();
 const TMP_BOX = new THREE.Box3();
 const TMP_V = new THREE.Vector3();
+const TMP_SPHERE = new THREE.Sphere();
+const TMP_MAT = new THREE.Matrix4();
 
 const FACE_BONES = ["Spine_03", "Neck", "Head"];
 
@@ -377,7 +379,7 @@ export class LiveStage {
    * members under OUTLINE_MIN_PX tall in it (LiveViewer's Light and Minimal).
    */
   cullMembers = false;
-  /** Members skipped in the last view drawn: outside it, and drawn without outlines (diagnostics). */
+  /** Members skipped in the last frame drawn, over its views: outside one, and without outlines (diagnostics). */
   culled = { members: 0, outlines: 0 };
   private resolution = 1;
   private muscles = new Float32Array(MUSCLE_COUNT);
@@ -655,6 +657,7 @@ export class LiveStage {
       this.bloomViews[i].render(this.renderer, this.scene, cam, v.w, v.h);
     };
     this.renderer.setScissorTest(this.split);
+    this.culled = { members: 0, outlines: 0 };
     for (const [i, v] of views.entries()) {
       this.renderer.setViewport(v.x, 0, v.w, v.h);
       this.renderer.setScissor(v.x, 0, v.w, v.h);
@@ -702,7 +705,7 @@ export class LiveStage {
       cam.updateMatrixWorld(); // the back camera was just re-aimed
       TMP_FRUSTUM.setFromProjectionMatrix(TMP_PROJ.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse));
     }
-    const culled = { members: 0, outlines: 0 };
+    const culled = this.culled; // summed over the frame's views (render resets it)
     for (const m of this.members.values()) {
       const model = m.active?.model;
       if (!model || m.drawnAlpha <= 0) continue;
@@ -710,12 +713,11 @@ export class LiveStage {
       if (!seen) culled.members++;
       model.visible = seen && !this.occludesFanCam(m, cam.position);
       // her outlines, unless she's too small in this view for them to show
-      const thin = cull && model.visible && m.bounds.radius > 0 && this.screenHeight(m, cam) < OUTLINE_MIN_PX;
+      const thin = cull && model.visible && m.bounds.radius > 0 && this.pxTall(m.height, m.bounds.center, cam) < OUTLINE_MIN_PX;
       if (thin) culled.outlines++;
       for (const l of m.active!.looks) if (l.outline) l.outline.visible = (l.outlineOn ?? true) && !thin;
       if (model.visible && m.drawnAlpha < 0.999) ghosts.push(m);
     }
-    this.culled = culled;
     const d = (m: Member) => m.hips.distanceToSquared(cam.position);
     ghosts.sort((a, b) => d(b) - d(a));
     ghosts.forEach((m, i) => {
@@ -1458,9 +1460,11 @@ export class LiveStage {
     });
   }
 
-  /** Is member m between the camera at `cam` and the fan-cam target (within ~0.45 m of the sight line)? */
-  /** Member m's bounds for cullMembers: the sphere round her solved joints, plus MEMBER_MARGIN. */
-  private memberBounds(m: Member, rig: Rig, pose: Pose) {
+  /**
+   * Member m's bounds for cullMembers: the sphere round her solved joints plus MEMBER_MARGIN, and round
+   * the props she holds this frame (placeItems has placed them; a flag can reach well past her).
+   */
+  private memberBounds(m: Member, rig: Rig, pose: Pose, model: THREE.Object3D) {
     TMP_BOX.makeEmpty();
     rig.solver.globalPositions(pose).forEach((p, i) => {
       // the hips' ancestors (the avatar root) sit at the stage origin, not on her
@@ -1468,15 +1472,22 @@ export class LiveStage {
     });
     TMP_BOX.getBoundingSphere(m.bounds);
     m.bounds.radius += MEMBER_MARGIN;
-    m.height = TMP_BOX.max.y - TMP_BOX.min.y + HEAD_TOP;
+    // her largest extent, so a kneeling or lying member (or one seen from above) isn't taken for a far one
+    TMP_BOX.getSize(TMP_V);
+    m.height = Math.max(TMP_V.x, TMP_V.y, TMP_V.z) + HEAD_TOP;
+    for (const h of m.heldItems) {
+      const local = h.userData.sphere as THREE.Sphere | undefined; // prepared on load (itemHolder)
+      if (h.visible && local) m.bounds.union(TMP_SPHERE.copy(local).applyMatrix4(TMP_MAT.multiplyMatrices(model.matrixWorld, h.matrix)));
+    }
   }
 
-  /** How tall (CSS px) member m looks in a view, at her distance from it. */
-  private screenHeight(m: Member, cam: THREE.PerspectiveCamera): number {
-    const d = Math.max(0.1, cam.position.distanceTo(m.bounds.center));
-    return (m.height / (2 * d * Math.tan(THREE.MathUtils.degToRad(cam.fov / 2)))) * this.renderer.getSize(TMP_SIZE).y;
+  /** How tall (CSS px) something `size` m tall at `pos` looks in a view. */
+  private pxTall(size: number, pos: THREE.Vector3, cam: THREE.PerspectiveCamera): number {
+    const d = Math.max(0.1, cam.position.distanceTo(pos));
+    return (size / (2 * d * Math.tan(THREE.MathUtils.degToRad(cam.fov / 2)))) * this.renderer.getSize(TMP_SIZE).y;
   }
 
+  /** Is member m between the camera at `cam` and the fan-cam target (within ~0.45 m of the sight line)? */
   private occludesFanCam(m: Member, cam: THREE.Vector3): boolean {
     if (!this.fanCamActive || this.follow === null || m.cid === this.follow) return false;
     const target = this.members.get(this.follow);
@@ -1764,6 +1775,9 @@ export class LiveStage {
         .then(prepareItem)
         .then((model) => {
           if (this.disposed) return;
+          // its bounds in the holder's space, for cullMembers (memberBounds)
+          model.updateMatrixWorld(true);
+          h.userData.sphere = new THREE.Box3().setFromObject(model).getBoundingSphere(new THREE.Sphere());
           h.add(model);
           this.invalidate();
         })
@@ -1819,11 +1833,7 @@ export class LiveStage {
   private facesFor(m: Member): boolean {
     if (this.faces === "all") return true;
     if (this.faces === "off") return false;
-    const h = this.renderer.getSize(TMP_SIZE).y;
-    const big = (cam: THREE.PerspectiveCamera) => {
-      const d = Math.max(0.1, cam.position.distanceTo(m.hips));
-      return (FACE_HEAD / (2 * d * Math.tan(THREE.MathUtils.degToRad(cam.fov / 2)))) * h >= FACE_MIN_PX;
-    };
+    const big = (cam: THREE.PerspectiveCamera) => this.pxTall(FACE_HEAD, m.hips, cam) >= FACE_MIN_PX;
     return big(this.camera) || (this.split && big(this.backCamera));
   }
 
@@ -1897,7 +1907,7 @@ export class LiveStage {
       const rootT = this.stageRoot(entry, s.pos, m.scales.get(costume) ?? 1, [0, 0, 0]);
       const rootQ = this.stageRotation(entry, s.rot);
       const pose = rig.solver.solve(s.muscles, rootT, rootQ);
-      if (this.cullMembers && rig.model) this.memberBounds(m, rig, pose);
+      m.bounds.radius = 0; // worked out below if she's drawn and culling is on (no stale spheres)
       const hipsWorld = toGltfT(rootT);
       m.hips.set(hipsWorld[0], hipsWorld[1], hipsWorld[2]);
       const rq = toGltfQ(rootQ);
@@ -1932,6 +1942,7 @@ export class LiveStage {
           }
         }
         this.placeItems(m, rig, t, shown && alpha > 0.999);
+        if (this.cullMembers && shown) this.memberBounds(m, rig, pose, rig.model);
         if (m.shadow && shown && footShadowOn(m.shadowChanges, t)) this.placeShadow(m, rig, entry);
       }
       this.drawSkeleton(m, rig, pose, m.visible && (this.showSkeleton || !rig.model));
