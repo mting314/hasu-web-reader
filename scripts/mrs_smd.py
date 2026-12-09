@@ -3,7 +3,8 @@ conversion to what the viewer plays (HumanPose body position / rotation + muscle
 
 The client code that wrote these packets isn't in any dump we have (4.12.0 already uses ALST's
 MotionPacket), so the layout was read from the data and checked against the costume Avatars:
-SyncMotionData(byte[668]) is an RPC on the costume's own spawned object (3d_costume_<id>), 30 Hz.
+SyncMotionData(byte[668], or 672, see below) is an RPC on the costume's own spawned object
+(3d_costume_<id>), 30 Hz.
 
   @0     16 x float3   position sub-bones (not used: they don't match the rig's local positions;
                        the viewer keeps those bones at rest)
@@ -28,6 +29,11 @@ SyncMotionData(byte[668]) is an RPC on the costume's own spawned object (3d_cost
                        (local): the bones whose rest rotation the packed form can't hold well
   @652   16 bytes      unidentified
 
+The packed list is Unity's HumanBodyBones order without the float bones, over the bones the costume's
+Avatar maps, so a 2023 Avatar with a Jaw has 92 words (the jaw as word 18, between RightEye and the
+fingers; floats @576, 672 bytes): 103期12月度's Tsuzuri after the costume change
+(3d_costume_3013102206) sends those, though the final dump's Avatar has no jaw. Word 18 is dropped.
+
 Checks (103期11月度, Tsuzuri, 6300 frames): inverted through the Avatar's muscle axes, every limb,
 spine, neck and head muscle stays within [-1, 1] at the 99th percentile, knees and elbows top out at
 exactly 1.0, and one- and two-axis bones show 0 deg on the axes they have no muscle for. Right-hand
@@ -44,6 +50,8 @@ import numpy as np
 from unity_assets import qconj, qmul, qnorm, qrot
 
 SMD_BYTES = 668
+SMD_BYTES_JAW = 672  # the same with a Jaw word (see the docstring)
+JAW_WORD = 18
 WORD_BONES = ["LeftLowerLeg", "RightLowerLeg", "LeftFoot", "RightFoot", "Spine", "Chest", "Neck", "Head",
               "LeftUpperArm", "RightUpperArm", "LeftLowerArm", "RightLowerArm", "LeftHand", "RightHand",
               "LeftToes", "RightToes", "LeftEye", "RightEye"]
@@ -151,8 +159,9 @@ class Converter:
         return qnorm(qmul(qmul(np.broadcast_to(pre, zy.shape), zy), np.broadcast_to(qconj(post), zy.shape)))
 
     def _float_frames(self, k: int, node: int, q: np.ndarray) -> np.ndarray:
-        """Float-quaternion bone k's rotations in the current rig's frame. Some 2023 rigs differ from the
-        costume in the final dump: 103期10月度 第1部's Tsuzuri (3d_costume_3011102205) records both
+        """Float-quaternion bone k's rotations in the current rig's frame. A 2023 recording can be as if
+        the rig differed from the final dump's (likely an older version of the costume; no 2023 copy
+        survives to confirm): 103期10月度 第1部's Tsuzuri (3d_costume_3011102205) records both
         shoulders and upper legs about 180 degrees from the rest pose (everyone else: 3 to 40 degrees),
         a half-turn about a diagonal of the X-Z plane ((1, 0, -1) on the left, (1, 0, 1) on the right):
         the old frame had X and Z swapped. When the median of conj(rest) * recorded is over 120 degrees
@@ -184,14 +193,21 @@ class Converter:
         """-> body position [F, 3] (/ humanScale, packet frame), body rotation [F, 4],
         muscles [F, 95] int16 x1000, sub-bone positions [F, 16, 3], sub-bone rotations [F, 26, 4]."""
         F = len(blobs)
-        raw = np.frombuffer(b"".join(blobs), dtype=np.uint8).reshape(F, SMD_BYTES)
+        size = len(blobs[0])
+        if size not in (SMD_BYTES, SMD_BYTES_JAW) or any(len(b) != size for b in blobs):
+            raise ValueError(f"{self.costume}: SyncMotionData of {sorted({len(b) for b in blobs})} bytes")
+        raw = np.frombuffer(b"".join(blobs), dtype=np.uint8).reshape(F, size)
         hips_t = raw[:, 196:208].copy().view("<f4").astype(np.float64)
-        words = raw[:, 208:572].copy().view("<u4").astype(np.int64)
+        n_words = (size - 304) // 4  # 91, or 92 with a Jaw
+        words = raw[:, 208:208 + 4 * n_words].copy().view("<u4").astype(np.int64)
+        if n_words == 92:
+            words = np.delete(words, JAW_WORD, axis=1)  # the jaw isn't driven by a muscle we play
         x = ((words & 0x7FF) - 1023) / 1023
         y = (((words >> 11) & 0x7FF) - 1023) / 1023
         z = ((words >> 22) - 511) / 511
         packed = np.stack([x, y, z, np.sqrt(np.clip(1 - x * x - y * y - z * z, 0, None))], -1)
-        floats = raw[:, 572:652].copy().view("<f4").astype(np.float64).reshape(F, 5, 4)
+        f0 = 208 + 4 * n_words
+        floats = raw[:, f0:f0 + 80].copy().view("<f4").astype(np.float64).reshape(F, 5, 4)
         hips_q = qnorm(floats[:, 0])
 
 

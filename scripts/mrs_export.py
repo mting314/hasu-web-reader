@@ -60,7 +60,7 @@ from alst_export import drop_reset_frames, write_chunk, write_faces, write_items
 RPC, COMMAND, SPAWN, DESTROY = 11, 12, 13, 14
 RECORD_TYPES = {10, RPC, COMMAND, SPAWN, DESTROY, 18}
 MOTION_BYTES = 542
-SMD_BYTES = 668  # 2023 recordings' SyncMotionData (mrs_smd.py)
+SMD_BYTES = (668, 672)  # 2023 recordings' SyncMotionData, 672 with a Jaw word (mrs_smd.py)
 LIP_COMMAND = bytes.fromhex("1a000000020000008101c00600000089")  # 2023 lip-sync CommandPacket
 EXPR_COMMAND = bytes.fromhex("1f000000020000008101c00400000089")  # 2023 expression CommandPacket
 GAP_SECONDS = 2.0  # slack when snapping a missing segment's span to the motion frames around it
@@ -441,7 +441,7 @@ def main() -> None:
                     fr = (t, p["body_position"], p["body_rotation"], v[16:206], v[206:542])
                     motion.setdefault(max(0, int(t // a.chunk_seconds)), {}).setdefault(cid, []).append(fr)
                     last_t = max(last_t, t)
-                elif name == "SyncMotionData" and prefab.startswith("3d_costume_") and len(v) == SMD_BYTES:
+                elif name == "SyncMotionData" and prefab.startswith("3d_costume_") and len(v) in SMD_BYTES:
                     if key in seen:
                         continue
                     seen.add(key)
