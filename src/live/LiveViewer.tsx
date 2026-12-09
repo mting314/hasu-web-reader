@@ -165,14 +165,14 @@ const DEFAULTS: Settings = {
  * live's saved settings, so they take the new default (anything set again afterwards sticks). The
  * version reached is kept device-wide, so a tab still on an older build can't make it run again.
  */
-const SETTINGS_RESETS: Record<number, { keys: (keyof Settings)[]; lives?: string }> = {
-  2: { keys: ["moves", "fanFacing"] }, // the spin & walk cues and the fan cam staying in front start off
-  3: { keys: ["covers"] }, // the stream's still images start off: the 3D room shows through the breaks
+const SETTINGS_RESETS: Record<number, (keyof Settings)[]> = {
+  2: ["moves", "fanFacing"], // the spin & walk cues and the fan cam staying in front start off
+  3: ["covers"], // the stream's still images start off: the 3D room shows through the breaks
 };
 const SETTINGS_VERSION_KEY = "live-viewer:settings-version";
 function migrateSavedSettings() {
   const from = Number(localStorage.getItem(SETTINGS_VERSION_KEY) ?? 1);
-  const drop = Object.entries(SETTINGS_RESETS).filter(([v]) => Number(v) > from).map(([, r]) => r);
+  const drop = Object.entries(SETTINGS_RESETS).flatMap(([v, keys]) => (Number(v) > from ? keys : []));
   if (drop.length === 0) return;
   for (let i = 0; i < localStorage.length; i++) {
     const key = localStorage.key(i);
@@ -180,8 +180,7 @@ function migrateSavedSettings() {
     try {
       const saved = JSON.parse(localStorage.getItem(key) ?? "");
       if (!saved || typeof saved !== "object" || !("rate" in saved)) continue; // not a live's settings
-      const live = key.slice("live-viewer:".length);
-      for (const r of drop) if (!r.lives || live.startsWith(r.lives)) for (const k of r.keys) delete saved[k];
+      for (const k of drop) delete saved[k];
       localStorage.setItem(key, JSON.stringify(saved));
     } catch {
       // not JSON: not ours to fix
@@ -221,6 +220,12 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
   const [camera, setCameraState] = useState<CameraPreset>("front");
   /** Showing the stream's own camera (camera.json), instead of a preset or orbiting. */
   const [onAir, setOnAirState] = useState(false);
+  /**
+   * The choreography tools (formation minimap, spin & walk cues, split view, mirror, skeleton, fan cam in
+   * front, practice loops) are for Fes×LIVE dances. A With×MEETS is mostly talk in a room: they're hidden
+   * there and treated as off, whatever a live's saved settings say.
+   */
+  const choreo = !liveId.startsWith("wm-");
   const [settings, setSettings] = useState<Settings>(() => {
     try {
       migrateSavedSettings();
@@ -230,29 +235,24 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
       // a first visit on a phone or tablet starts on Light rather than everything the game draws
       const first = device === null && isTouch() ? QUALITY.light.detail : {};
       // a With×MEETS opens in its room: the stream is the members in it, not a choreography on a floor
-      const room = liveId.startsWith("wm-") ? { stage: true } : {};
+      const room = choreo ? {} : { stage: true };
       return { ...DEFAULTS, ...room, ...first, ...live, ...device };
     } catch {
-      return liveId.startsWith("wm-") ? { ...DEFAULTS, stage: true } : DEFAULTS;
+      return choreo ? DEFAULTS : { ...DEFAULTS, stage: true };
     }
   });
-  /**
-   * The choreography tools (formation minimap, spin & walk cues, split view, mirror, skeleton, fan cam in
-   * front, practice loops) are for Fes×LIVE dances. A With×MEETS is mostly talk in a room: they're hidden
-   * there and treated as off, whatever a live's saved settings say.
-   */
-  const choreo = !liveId.startsWith("wm-");
   const { rate, offsetMs, hidden, volume, muted, othersOpacity, plain, loopGap, segments } = settings;
   const mirror = choreo && settings.mirror;
   const skeleton = choreo && settings.skeleton;
   const fanFacing = choreo && settings.fanFacing;
   const split = choreo && settings.split;
   const minimap = choreo && settings.minimap;
-  const { stage: showStage } = settings;
   // a stream nobody was on screen in (an ASMR, a radio show) showed its stills the whole time: they're
-  // all there is to see, so they stay on (its room, livelocation 3 in the archive, was never on air)
+  // all there is to see, so they stay on, over black between them; its room (livelocation 3 in the
+  // archive record) was loaded by the game but never on air, so it isn't downloaded or drawn
   const audioOnly = !!index && index.members.length === 0 && !!index.covers?.length;
   const showCovers = settings.covers || audioOnly;
+  const showStage = settings.stage && !audioOnly;
   const { lights, bloom, faces, secondary, resolution, fpsCap } = settings;
   const quality = qualityOf(settings);
   /** Wall-clock time (performance.now) when a paused loop repeat resumes, during a loop gap. */
@@ -401,7 +401,7 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
 
   // spin/walk markers: cues for the followed (or only visible) member
   const moves = choreo && settings.moves;
-  const movesFile = useMoves(base);
+  const movesFile = useMoves(choreo ? base : null);
   const cueMember = moves && movesFile ? cueMemberFor(follow, onStage, hidden) : null;
   const cueEvents = cueMember === null ? undefined : movesFile?.members[String(cueMember)];
   const arrowsRef = useRef(new MoveArrows());
@@ -1025,7 +1025,7 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
       else if (k === "f") setFollowMember(null);
       else if (k === "v" && follow !== null) startFanCam(fanCam ? null : follow);
       else if (k === "w" && choreo) update({ moves: !moves });
-      else if (k === "t" && index?.stage) update({ stage: !showStage });
+      else if (k === "t" && index?.stage && !audioOnly) update({ stage: !settings.stage });
       else if (k === "i" && index?.covers?.length && !audioOnly) update({ covers: !settings.covers });
       else if (k === "r" && recSupported) toggleRecording();
       else if (k === "z") {
@@ -1116,6 +1116,7 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
           }
         >
           <div ref={containerRef} className="absolute inset-0" />
+          {audioOnly && <div className="pointer-events-none absolute inset-0 bg-black" />}
           {showCovers && currentCover && (
             // the stream showed this still instead of the 3D view (CoverImageReceiver; recovered from the
             // archive video by withmeets_tv_images.py --covers)
@@ -1511,7 +1512,9 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
           </div>
           {index && index.members.length === 0 && (
             <div className="text-xs text-slate-500">
-              Nobody was on screen in 3D: this stream showed still images the whole time, so they're shown here with its sound.
+              {audioOnly
+                ? "Nobody was on screen in 3D: this stream showed still images the whole time, so they're shown here with its sound."
+                : "Nobody was on screen in 3D in this stream. The room and its sound are here."}
             </div>
           )}
           {index?.members.map((m) => {
@@ -1571,7 +1574,7 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
           )}
           {!!index?.covers?.length && (
             <LabeledCheckbox
-              label="The stream's still images (I)"
+              label={audioOnly ? "The stream's still images" : "The stream's still images (I)"}
               title={
                 audioOnly
                   ? "Nobody was on screen in 3D in this stream: it showed these images the whole time"
@@ -1612,7 +1615,7 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
               onChange={(v) => update({ minimap: v })}
             />
           )}
-          {index?.stage && (
+          {index?.stage && !audioOnly && (
             <LabeledCheckbox
               label="3D stage (T)"
               title="The venue as exported from the game, lit like each song and MC in the game (house lights, colour washes and moving lights). A ~33 MB download the first time (T)"
@@ -1750,7 +1753,7 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
             <div><kbd>Space</kbd> play · <kbd>,</kbd>/<kbd>.</kbd> frame · <kbd>←</kbd>/<kbd>→</kbd> ±5s (<kbd>Shift</kbd> ±1s)</div>
           <div><kbd>[</kbd>/<kbd>]</kbd> speed · hold <kbd>Z</kbd> 0.5× (<kbd>Shift</kbd> 0.25×) · <kbd>A</kbd>/<kbd>B</kbd>/<kbd>L</kbd>/<kbd>C</kbd> loop{choreo && <> · <kbd>S</kbd> save loop</>}</div>
           <div>{choreo && <><kbd>M</kbd> mirror · <kbd>K</kbd> skeleton · </>}<kbd>P</kbd> plain{choreo && <> · <kbd>N</kbd> minimap</>} · <kbd>1</kbd>–<kbd>5</kbd> cameras{index?.camera ? <> · <kbd>6</kbd> on air</> : null} · <kbd>F</kbd> unfollow · <kbd>V</kbd> fan cam{choreo && <> · <kbd>D</kbd> split</>}</div>
-          <div>{choreo && <><kbd>W</kbd> spin &amp; walk cues · </>}<kbd>T</kbd> 3D stage{index?.covers?.length ? <> · <kbd>I</kbd> still images</> : null} · <kbd>R</kbd> record</div>
+          <div>{choreo && <><kbd>W</kbd> spin &amp; walk cues · </>}{!audioOnly && <><kbd>T</kbd> 3D stage · </>}{index?.covers?.length && !audioOnly ? <><kbd>I</kbd> still images · </> : null}<kbd>R</kbd> record</div>
           <div>Drag to orbit, right-drag to pan, wheel to zoom.</div>
             </div>
             <div className="hidden touch:block">Drag to orbit, pinch to zoom, drag with two fingers to pan.</div>
