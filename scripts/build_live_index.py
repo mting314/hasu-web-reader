@@ -265,6 +265,10 @@ def main() -> None:
             else:
                 print(f"warning: no thumbnail {thumb_name} for {a['name']}", file=sys.stderr)
         loc = details.get("live_location_id") or 0
+        if not loc and a["archives_id"] in viewer_for:
+            # the 2023 to 2024-04 concerts have no location id; their export sets the venue (mrs_export --stage)
+            m = re.fullmatch(r"3d_stage_(\d+)", viewer_for[a["archives_id"]][1].get("stage") or "")
+            loc = int(m.group(1)) if m else 0
         entry = {
             "archiveId": a["archives_id"],
             "name": a["name"],

@@ -211,29 +211,37 @@ def missing_spans(mrs_dir: Path, clock: Clock, motion: dict) -> list[list[float]
     return spans
 
 
-def fix_offset_muscles(motion: dict) -> None:
+def fix_offset_muscles(motion: dict, packing: str = "auto") -> None:
     """103期2月度's ReceiveMotion packs each muscle as (value + 1) * 10000, not value * 1000 (ALST's
-    MotionDataPacking, every other MRS recording, even 3月度). Spot it by the median raw value (about
-    10000 for a resting pose instead of about 0) and re-pack those members' muscles the usual way."""
-    import array
-    raw: dict[int, list[int]] = {}
-    for members in motion.values():
-        for cid, frames in members.items():
-            if len(raw.setdefault(cid, [])) < 200_000:
-                for f in frames[::10]:
-                    if isinstance(f[3], bytes):
-                        raw[cid].extend(array.array("h", f[3]))
-    offset = {cid for cid, v in raw.items() if v and statistics.median(v) > 5000}
-    if not offset:
+    MotionDataPacking, every other MRS recording, even 3月度). No client build we have holds the MRS-era
+    communicators (5.x and 4.12.0 checked), so this was read from the data: the raw median is about 10000
+    for a resting pose instead of about 0, and value = raw / 10000 - 1 gives muscle ranges like every
+    other live. packing: "auto" (decide per member from a stride over the whole recording), "standard"
+    or "offset"."""
+    import numpy as np
+    if packing == "standard":
         return
-    print(f"muscles packed as (value + 1) * 10000 for {sorted(offset)}; re-packing")
-    for members in motion.values():
-        for cid in offset & members.keys():
-            fixed = []
-            for f in members[cid]:
-                a = array.array("h", f[3])
-                fixed.append(f[:3] + (array.array("h", (max(-32767, min(32767, round(x / 10 - 1000))) for x in a)).tobytes(),) + f[4:])
-            members[cid] = fixed
+    per_cid: dict[int, list] = {}
+    for idx in sorted(motion):
+        for cid, frames in motion[idx].items():
+            if frames and isinstance(frames[0][3], bytes):
+                per_cid.setdefault(cid, []).append((idx, frames))
+    for cid, parts in per_cid.items():
+        if packing == "auto":
+            sample = [f[3] for _, frames in parts for f in frames[::25]]
+            if not sample or np.median(np.frombuffer(b"".join(sample), "<i2")) <= 5000:
+                continue
+        print(f"{A.CHARACTERS.get(cid, cid)}: muscles packed as (value + 1) * 10000; re-packing")
+        for idx, frames in parts:
+            raw = np.frombuffer(b"".join(f[3] for f in frames), "<i2").reshape(len(frames), 95).astype(np.float64)
+            fixed = np.clip(np.round(raw / 10 - 1000), -32767, 32767).astype("<i2")
+            motion[idx][cid] = [f[:3] + (fixed[k].tobytes(),) + f[4:] for k, f in enumerate(frames)]
+
+
+def stage_id(value) -> str | None:
+    """3d_stage_NN (zero-padded like the scene bundles) from 'NN', 'N', '3d_stage_N' or an int."""
+    m = re.fullmatch(r"(?:3d_stage_)?(\d+)", str(value or ""))
+    return f"3d_stage_{int(m.group(1)):02d}" if m else None
 
 
 TALK_TIMELINES = {31016, 31036, 31049}  # 3d_timeline_00<family><NNN>: openings, MCs, interludes
@@ -257,7 +265,7 @@ def label_setlist(index: dict, details: dict) -> None:
                           if i == 0 or (t["label"], t["kind"]) != (index["timelines"][i - 1]["label"],
                                                                    index["timelines"][i - 1]["kind"])]
     if details.get("live_location_id"):
-        index["stage"] = f"3d_stage_{details['live_location_id']:02d}"  # scenes are 3d_stage_02 .. 3d_stage_41
+        index["stage"] = stage_id(details["live_location_id"])
 
 
 def main() -> None:
@@ -274,6 +282,9 @@ def main() -> None:
                     help="the archive's get_fes_archive_data JSON: setlist labels from its chapters, stage")
     ap.add_argument("--stage", help="venue (3d_stage_NN) when the archive details have no live_location_id "
                     "(the 2023 to 2024-04 lives; matched by eye against the archive video, see CLAUDE.md)")
+    ap.add_argument("--muscle-packing", choices=("auto", "standard", "offset"), default="auto",
+                    help="ReceiveMotion muscle packing: value*1000 (standard) or (value+1)*10000 (offset, "
+                    "103期2月度); auto decides per member")
     ap.add_argument("--avatars", type=Path,
                     help="costume dir (<id>/<id>_avatar.json + .glb) for 2023 SyncMotionData recordings")
     a = ap.parse_args()
@@ -429,7 +440,7 @@ def main() -> None:
         if i % 50 == 0:
             print(f"  segment {i}/{len(segments)} (video t = {last_t:.0f}s)", flush=True)
 
-    fix_offset_muscles(motion)
+    fix_offset_muscles(motion, a.muscle_packing)
     for cid, (_, vis) in pre_video.items():
         visibility.setdefault(cid, set()).add((0.0, vis))
     for cid, (_, e) in pre_expr.items():
@@ -504,14 +515,16 @@ def main() -> None:
     if a.details:
         label_setlist(index, json.loads(a.details.read_text()))
     if a.stage:
-        index["stage"] = a.stage
+        if index.get("stage") and index["stage"] != stage_id(a.stage):
+            print(f"warning: --stage {a.stage} overrides the archive's {index['stage']}")
+        index["stage"] = stage_id(a.stage) or sys.exit(f"--stage {a.stage!r}: expected 3d_stage_NN or NN")
     # keep what later steps added (stage, setlist labels), like alst_export.py
     prev_path = a.out_dir / "index.json"
     if prev_path.exists():
         prev = json.loads(prev_path.read_text())
         for k, v in prev.items():
             if k not in index:
-                index[k] = v
+                index[k] = stage_id(v) or v if k == "stage" else v  # older indexes wrote 3d_stage_2
         notes = {(t["timeline"], round(t["start"], 1)): t for t in prev.get("timelines", [])}
         for t in index["timelines"]:
             old_t = notes.get((t["timeline"], round(t["start"], 1)), {})
