@@ -51,7 +51,8 @@ export class TextureCapper {
     const img = tex.image as { width?: number; height?: number } | null;
     const w = img?.width ?? 0;
     const h = img?.height ?? 0;
-    if (!max || !w || !h || Math.max(w, h) <= max) return tex;
+    // compressed (KTX2) textures stay compressed: drawing them out would make them RGBA again
+    if (!max || !w || !h || Math.max(w, h) <= max || (tex as THREE.CompressedTexture).isCompressedTexture) return tex;
     const s = max / Math.max(w, h);
     const tw = Math.max(1, Math.round(w * s));
     const th = Math.max(1, Math.round(h * s));

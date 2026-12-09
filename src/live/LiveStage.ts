@@ -10,6 +10,7 @@
 import type { ChunkCacheStats } from "./chunkCache";
 import * as THREE from "three";
 import { GLTFLoader, type GLTF } from "three/examples/jsm/loaders/GLTFLoader.js";
+import { KTX2Loader } from "three/examples/jsm/loaders/KTX2Loader.js";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { HumanoidSolver, qmul, qrot, toGltfQ, toGltfT, type AvatarJson, type Pose, type Quat, type Vec3 } from "./humanoid";
 import { ChunkStore, MUSCLE_COUNT, type LiveIndex } from "./motion";
@@ -191,6 +192,12 @@ function textureBytes(model: THREE.Object3D, looks: LookMesh[]): number {
   }
   let bytes = 0;
   for (const tex of textures) {
+    // KTX2: the transcoded GPU format's own bytes, every mip level
+    const mips = (tex as THREE.CompressedTexture).isCompressedTexture ? (tex as THREE.CompressedTexture).mipmaps : null;
+    if (mips) {
+      for (const m of mips) bytes += (m as { data: ArrayBufferView }).data.byteLength;
+      continue;
+    }
     const img = tex.image as { width?: number; height?: number } | null;
     const mip = tex.generateMipmaps && tex.minFilter !== THREE.NearestFilter && tex.minFilter !== THREE.LinearFilter;
     bytes += (img?.width ?? 0) * (img?.height ?? 0) * 4 * (mip ? 4 / 3 : 1);
@@ -388,6 +395,8 @@ export class LiveStage {
   freedRigs = 0;
   /** Largest costume texture side (0 = as exported). */
   readonly textureCap = this.lowMemory ? TEXTURE_CAP_PX : 0;
+  /** Test: load costume GLBs from here first (`?costumeBase=/ktx2-test`), falling back to the store. */
+  costumeBase: string | null = null;
   private capper: TextureCapper | null = null;
 
   constructor(
@@ -426,6 +435,7 @@ export class LiveStage {
     useLiveLighting();
     this.renderer.setPixelRatio(this.pixelRatio());
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
+    this.loader.setKTX2Loader(new KTX2Loader().setTranscoderPath(`${import.meta.env.BASE_URL}basis/`).detectSupport(this.renderer));
     this.bloomSupported = InspixBloom.supported(this.renderer);
     this.mirrorCamera.matrixAutoUpdate = false;
     this.mirrorCamera.matrixWorldAutoUpdate = false;
@@ -745,7 +755,10 @@ export class LiveStage {
         this.invalidate(); // the skeleton can be drawn now
 
         const [gltf, fj] = await Promise.all([
-          this.loader.loadAsync(`${dir}/${costume}.glb`).catch(() => null),
+          (this.costumeBase
+            ? this.loader.loadAsync(`${this.costumeBase}/${costume}/${costume}.glb`).catch(() => this.loader.loadAsync(`${dir}/${costume}.glb`))
+            : this.loader.loadAsync(`${dir}/${costume}.glb`)
+          ).catch(() => null),
           fetch(`${this.assetBase}/face/${costume}_face.json`)
             .then((r) => (r.ok ? (r.json() as Promise<FaceJson>) : null))
             .catch(() => null),

@@ -413,6 +413,7 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
     const store = new ChunkStore(base, index);
     storeRef.current = store;
     const stage = new LiveStage(containerRef.current, store, index, ASSET_BASE, base);
+    stage.costumeBase = params.get("costumeBase");
     stageRef.current = stage;
     (window as unknown as { __liveStage?: LiveStage }).__liveStage = stage; // for debugging in devtools
     stage.onPosed = (t) =>
