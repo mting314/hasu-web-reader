@@ -240,7 +240,7 @@ export function setGhostAlpha(m: THREE.Material, alpha: number) {
 // --- the timelines' avatar renderer tracks -----------------------------------------------------
 
 /** Which of a costume's material slots a track addresses (AvatarRendererTrack.ResolveControlMaterialIndex). */
-export function trackSlots(track: RendererTrack, slots: MemberMaterialSlot[]): MemberMaterialSlot[] {
+function trackSlots(track: RendererTrack, slots: MemberMaterialSlot[]): MemberMaterialSlot[] {
   if (track.meshes) {
     // materialRefDataArray: the named renderers' listed slots
     return slots.filter((s) => track.meshes!.some((m) => m.name === s.node && m.materialIndexes.includes(s.index)));
@@ -261,12 +261,12 @@ export interface AvatarBinding {
 }
 
 /**
- * The uniforms a track writes on these material slots (trackSlots), worked out once per track and rig
- * instead of looking each property up by name every frame.
+ * The uniforms a track writes on a rig: the material slots it addresses (trackSlots) out of all the
+ * rig's, worked out once per track and rig instead of looking each property up by name every frame.
  */
-export function bindAvatarTrack(track: RendererTrack, slots: MemberMaterialSlot[]): AvatarBinding[] {
+export function bindAvatarTrack(track: RendererTrack, rigSlots: MemberMaterialSlot[]): AvatarBinding[] {
   const out: AvatarBinding[] = [];
-  for (const slot of slots) {
+  for (const slot of trackSlots(track, rigSlots)) {
     for (const m of slot.materials) {
       const un = m.uniforms;
       track.colors.forEach((name, i) => un[name] && out.push({ u: un[name], kind: AvatarKind.Color, i }));
@@ -299,7 +299,8 @@ export class AvatarTrackWriter {
       return;
     }
     let c = this.copies.get(u);
-    if (c) (c as THREE.Vector4).copy(v as THREE.Vector4);
+    // the same kind of vector as the value (a replaced value object gets a fresh copy)
+    if (c && c.constructor === v.constructor) (c as THREE.Vector4).copy(v as THREE.Vector4);
     else this.copies.set(u, (c = v.clone()));
     this.saved.set(u, c);
   }

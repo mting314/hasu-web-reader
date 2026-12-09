@@ -23,7 +23,7 @@ import {
   type RenderersJson, type AvatarValues,
 } from "./stageLighting";
 import {
-  AvatarTrackWriter, bindAvatarTrack, hasUnityMaterials, isOpaquePass, prepareLiveCostume, setGhostAlpha, trackSlots, useLiveLighting,
+  AvatarTrackWriter, bindAvatarTrack, hasUnityMaterials, isOpaquePass, prepareLiveCostume, setGhostAlpha, useLiveLighting,
   type AvatarBinding,
   type GameCostume, type MemberMaterialSlot,
 } from "./memberToon";
@@ -135,7 +135,7 @@ interface Rig {
   lookKey: string;
   /** The game materials' Unity slots (costumes exported with extras.unity), for the avatar tracks. */
   slots: MemberMaterialSlot[];
-  /** The uniforms each avatar track writes on this rig (trackSlots, bindAvatarTrack), worked out once. */
+  /** The uniforms each avatar track writes on this rig (bindAvatarTrack), worked out once. */
   trackBindings: Map<RendererTrack, AvatarBinding[]>;
   /** performance.now() when last drawn or needed (lowMemory frees rigs unused for a while). */
   lastUsed: number;
@@ -1316,7 +1316,7 @@ export class LiveStage {
       const rig = this.members.get(cid)?.active;
       if (!rig?.slots.length) continue;
       let bindings = rig.trackBindings.get(track);
-      if (!bindings) rig.trackBindings.set(track, (bindings = bindAvatarTrack(track, trackSlots(track, rig.slots))));
+      if (!bindings) rig.trackBindings.set(track, (bindings = bindAvatarTrack(track, rig.slots)));
       this.avatarWriter.apply(values, bindings);
     }
   }
