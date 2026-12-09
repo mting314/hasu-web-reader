@@ -27,6 +27,7 @@ import {
   type GameCostume, type MemberMaterialSlot,
 } from "./memberToon";
 import { toonGlobals } from "../engine/gameToonMaterial";
+import { createFaceBonesCopier, type FaceBonePairs } from "../engine/faceBonesCopier";
 import { DmxEngine, type DmxJson, type DmxTimelineJson } from "./dmx";
 import { DMX_LAYER, DmxRenderer } from "./dmxRender";
 import { batchVenue } from "./venueBatch";
@@ -115,11 +116,11 @@ interface Rig {
   loading: boolean;
   nodes: (THREE.Object3D | null)[];
   /**
-   * The face model has its own spine/neck/head bones under the body's upper chest; in the game
-   * RotationConstraints make them copy the body's bones. Pairs of (face bone, body bone, rest
-   * offset = inverse(body rest world) * face rest world), parents first.
+   * The game's FaceBonesCopier (createFaceBonesCopier, liveFaceBonePairs): the face rig's spine takes the
+   * body's UpperChest world pose, its neck, head and eyes the body's local rotations. null without a
+   * face rig to copy onto: the face then just follows the body head it's exported under.
    */
-  faceFollow: { face: THREE.Object3D; body: THREE.Object3D; offset: THREE.Quaternion }[];
+  copyFaceBones: (() => void) | null;
   /** Expression/lip/blink driver, when the costume has a face rig export. */
   face: FaceRig | null;
   /** The face is at rest (FaceRig.rest) because the `faces` option stopped animating it. */
@@ -257,42 +258,37 @@ const TMP_PROJ = new THREE.Matrix4();
 const TMP_BOX = new THREE.Box3();
 const TMP_V = new THREE.Vector3();
 const TMP_SPHERE = new THREE.Sphere();
-const TMP_QW = new THREE.Quaternion();
-const TMP_QP = new THREE.Quaternion();
 const TMP_MAT = new THREE.Matrix4();
 
-const FACE_BONES = ["Spine_03", "Neck", "Head"];
-
 /**
- * In the prefab the face model's root (`3d_face_*`) hangs under the body's upper chest. Some exported
- * GLBs put it under a mesh node instead, which leaves the face at the stage origin; re-attach it to
- * `<prefix>Spine_03`, keeping its rest-pose world transform. Call before posing.
+ * FaceBonesCopier's pairs for a choreo-viewer costume (createFaceBonesCopier): the face rig's
+ * `<Chr>_Spine_03/Neck/Head/LEye/REye` on the body Avatar's UpperChest, Neck, Head and eyes. The story
+ * costumes record these from the prefab (export_costume.py; e.g. Kah_LEye on KahDeA_LEye); the live
+ * exports don't, and name the face rig the same way.
  */
-function reattachFace(model: THREE.Object3D, bodyHipsName: string) {
-  const chest = model.getObjectByName(`${bodyHipsName.replace(/Hips$/, "")}Spine_03`);
-  if (!chest) return;
-  model.updateMatrixWorld(true);
-  const faces: THREE.Object3D[] = [];
-  model.traverse((o) => {
-    if (o.name.startsWith("3d_face") && o.parent !== chest) faces.push(o);
-  });
-  for (const f of faces) chest.attach(f);
-}
-
-function faceFollowPairs(model: THREE.Object3D, bodyHipsName: string): Rig["faceFollow"] {
-  const bodyPrefix = bodyHipsName.replace(/Hips$/, ""); // e.g. "SayLzA_"
-  const chr = bodyPrefix.slice(0, 3); // e.g. "Say"
-  model.updateMatrixWorld(true);
-  const out: Rig["faceFollow"] = [];
-  for (const bone of FACE_BONES) {
-    const face = model.getObjectByName(`${chr}_${bone}`);
-    const body = model.getObjectByName(`${bodyPrefix}${bone}`);
-    if (!face || !body || face === body) continue;
-    const bq = body.getWorldQuaternion(new THREE.Quaternion());
-    const fq = face.getWorldQuaternion(new THREE.Quaternion());
-    out.push({ face, body, offset: bq.invert().multiply(fq) });
+function liveFaceBonePairs(av: AvatarJson): FaceBonePairs {
+  const name = THREE.PropertyBinding.sanitizeNodeName; // the names GLTFLoader gives the nodes
+  const chr = av.nodes[av.hips].name.slice(0, 3); // e.g. "Koz" of KozLzA_Hips
+  const out: FaceBonePairs = {};
+  const fields = [["spine03", "UpperChest", "Spine_03"], ["neck", "Neck", "Neck"], ["head", "Head", "Head"],
+    ["leftEye", "LeftEye", "LEye"], ["rightEye", "RightEye", "REye"]] as const;
+  for (const [field, human, face] of fields) {
+    // the spine falls back to Chest like export_live_costume.attach_face
+    const body = av.bones[human] ?? (human === "UpperChest" ? av.bones.Chest : undefined);
+    if (body !== undefined) out[field] = [name(`${chr}_${face}`), name(av.nodes[body].name)];
   }
   return out;
+}
+
+/**
+ * The face copier for a live costume, or null. Only with its spine pair: the face is exported under the
+ * body head, so copying the neck and head without placing the spine would turn the face twice.
+ */
+function liveFaceCopier(model: THREE.Object3D, av: AvatarJson): (() => void) | null {
+  const pairs = liveFaceBonePairs(av);
+  const spine = pairs.spine03;
+  if (!spine || !model.getObjectByName(spine[0]) || !model.getObjectByName(spine[1])) return null;
+  return createFaceBonesCopier(model, pairs);
 }
 
 interface Member {
@@ -907,7 +903,7 @@ export class LiveStage {
           model: null,
           loading: true,
           nodes: av.nodes.map(() => null),
-          faceFollow: [],
+          copyFaceBones: null,
           face: null,
           sub: { move: [], rotate: [] },
           subRest: { move: [], rotate: [] },
@@ -962,14 +958,12 @@ export class LiveStage {
           const color = MEMBER_COLORS[m.cid] ?? "#ffffff";
           const looks = game ? this.gameLooks(game, color, rig.astc) : this.toonify(model, color);
           rig.slots = game?.slots ?? [];
-          reattachFace(model, av.nodes[av.hips].name);
-          const faceFollow = faceFollowPairs(model, av.nodes[av.hips].name);
           model.visible = false;
           this.scene.add(model);
           const byName = (n: string) => model.getObjectByName(THREE.PropertyBinding.sanitizeNodeName(n)) ?? null;
           const sub = { move: (av.subBones?.move ?? []).map(byName), rotate: (av.subBones?.rotate ?? []).map(byName) };
           rig.nodes = av.nodes.map((n) => byName(n.name));
-          rig.faceFollow = faceFollow;
+          rig.copyFaceBones = liveFaceCopier(model, av);
           rig.face = fj ? new FaceRig(fj, model) : null;
           rig.sub = sub;
           rig.subRest = {
@@ -1403,7 +1397,7 @@ export class LiveStage {
     } else twin = new THREE.Mesh(src.geometry, mat);
     twin.morphTargetInfluences = src.morphTargetInfluences; // the same array, so expressions carry over
     twin.morphTargetDictionary = undefined; // keeps FaceRig from driving it a second time
-    twin.name = `depth:${src.name}`; // not "3d_face…", which reattachFace would move
+    twin.name = `depth:${src.name}`;
     twin.frustumCulled = false;
     twin.visible = false;
     src.add(twin); // identity transform: same world matrix as the mesh
@@ -1618,8 +1612,8 @@ export class LiveStage {
   }
 
   /**
-   * Write a solved pose into the rig's bones (local transforms) and copy the body's spine/neck/head onto
-   * the face rig. It leaves the model's world matrices for render() to work out (once per frame), so
+   * Write a solved pose into the rig's bones (local transforms) and copy the body's spine, neck, head and
+   * eyes onto the face rig (FaceBonesCopier). It leaves the model's world matrices for render() to work out (once per frame), so
    * code that reads a bone's matrixWorld before then updates that bone's chain itself (placeItems,
    * placeShadow, memberBounds).
    */
@@ -1644,15 +1638,8 @@ export class LiveStage {
       const t = toGltfT(pose.hipsT);
       hn.position.set(t[0], t[1], t[2]);
     }
-    // getWorldQuaternion works out just that node's chain of ancestors, afresh from the local transforms
-    // set above (and from the face bone copied before, parents first). The rest of the model's world
-    // matrices are worked out once per frame in render(): forcing the whole model (~250 nodes) here,
-    // and each face bone's subtree, cost most of a member's posing.
-    for (const { face, body, offset } of rig.faceFollow) {
-      body.getWorldQuaternion(TMP_QW).multiply(offset);
-      face.parent!.getWorldQuaternion(TMP_QP);
-      face.quaternion.copy(TMP_QP.invert().multiply(TMP_QW));
-    }
+    // the game's FaceBonesCopier: the face rig takes the body's spine, neck, head and eyes
+    rig.copyFaceBones?.();
   }
 
   /**

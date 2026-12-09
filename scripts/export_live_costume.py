@@ -18,8 +18,10 @@ meshes) is a sibling of the body, and the game's FaceBonesCopier copies the body
 eye transforms onto it every frame. glTF can't express that, so `3d_face_<id>` is re-parented under
 the body's humanoid Head bone with a compensating transform that puts its Spine_03 on the body's
 UpperChest (FaceBonesCopier's placement; a face prefab's own rest offset is ignored), and the face
-follows the head rigidly. Don't animate the face rig's own Spine_03/Neck/Head nodes (that would apply
-the head motion twice); animate the body bones. The body Avatar's humanoid bone -> node name map is
+follows the head rigidly. Animate the body bones. The choreo viewer then runs FaceBonesCopier itself
+(src/engine/faceBonesCopier.ts via LiveStage): it sets the face rig's Spine_03 in world space (which
+undoes the head it hangs under) and its Neck/Head/eyes from the body's local rotations; writing the
+face's Neck/Head without placing its Spine_03 that way would apply the head motion twice. The body Avatar's humanoid bone -> node name map is
 stored in scenes[0].extras.humanoidBones.
 
 Materials: baseColorTexture = main texture (_MainTex / _MainTexture), occlusionTexture = the toon

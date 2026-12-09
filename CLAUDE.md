@@ -212,7 +212,10 @@ Body skeleton bones are `<Chr>DeA_*` (e.g. `KahDeA_Hips`). The face is a separat
 child: `Inspix.FaceBonesCopier.LateUpdate` (RVA 0x4F4A440) copies the body's UpperChest world
 position/rotation onto `<Chr>_Spine_03` and the local rotations of Neck, Head and the eyes onto
 the face bones every frame (`src/engine/faceBonesCopier.ts`; the exporter records the pairs as
-node extras `faceBonesCopier`). Face/Brow/EyeShadow are skinned to `<Chr>_Head`; the Eye mesh is
+node extras `faceBonesCopier`). The choreo viewer runs the same copier; live costume exports don't
+record the pairs, so `LiveStage` builds them from the body Avatar's bones and the face rig's
+`<Chr>_Spine_03/Neck/Head/LEye/REye` names (the eyes follow the stream's eye muscles). Live exports hang
+the face root under the body's Head; the copier's world-space Spine_03 undoes that. Face/Brow/EyeShadow are skinned to `<Chr>_Head`; the Eye mesh is
 one-bone-per-vertex (a blend-index channel and no weights: each iris follows its eye bone).
 The GLB keeps the complete Unity material in `material.extras.unity` (shader, keywords, floats,
 colours, texture slots), each renderer's root bone (`extras.rootBone`) and the prefab's inactive
