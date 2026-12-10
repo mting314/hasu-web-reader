@@ -1,0 +1,1704 @@
+{
+ "01": {
+  "arena": {
+   "position": [
+    0.0,
+    0.856,
+    6.223
+   ],
+   "euler": [
+    2.0,
+    180.0,
+    0.0
+   ],
+   "fov": 41.781,
+   "fovRange": [
+    31.781,
+    60.781
+   ],
+   "moveRadiusLimit": 2.0,
+   "rotateAngleLimit": 45.0,
+   "panSensitivity": 0.01,
+   "trackSensitivity": 0.001,
+   "zoomSensitivity": 100.0
+  },
+  "stand": {
+   "position": [
+    0.0,
+    1.695,
+    15.823
+   ],
+   "euler": [
+    2.0,
+    180.0,
+    0.0
+   ],
+   "fov": 41.781,
+   "fovRange": [
+    28.781,
+    46.781
+   ],
+   "moveRadiusLimit": 2.0,
+   "rotateAngleLimit": 45.0,
+   "panSensitivity": 0.01,
+   "trackSensitivity": 0.001,
+   "zoomSensitivity": 100.0
+  }
+ },
+ "02": {
+  "arena": {
+   "position": [
+    0.0,
+    0.856,
+    8.223
+   ],
+   "euler": [
+    2.0,
+    180.0,
+    0.0
+   ],
+   "fov": 41.781,
+   "fovRange": [
+    31.781,
+    60.781
+   ],
+   "moveRadiusLimit": 2.0,
+   "rotateAngleLimit": 45.0,
+   "panSensitivity": 0.01,
+   "trackSensitivity": 0.001,
+   "zoomSensitivity": 100.0
+  },
+  "stand": {
+   "position": [
+    0.0,
+    1.695,
+    17.0
+   ],
+   "euler": [
+    2.0,
+    180.0,
+    0.0
+   ],
+   "fov": 41.781,
+   "fovRange": [
+    28.781,
+    46.781
+   ],
+   "moveRadiusLimit": 2.0,
+   "rotateAngleLimit": 45.0,
+   "panSensitivity": 0.01,
+   "trackSensitivity": 0.001,
+   "zoomSensitivity": 100.0
+  }
+ },
+ "03": {
+  "arena": {
+   "position": [
+    0.0,
+    0.856,
+    6.223
+   ],
+   "euler": [
+    2.0,
+    180.0,
+    0.0
+   ],
+   "fov": 41.781,
+   "fovRange": [
+    31.781,
+    60.781
+   ],
+   "moveRadiusLimit": 2.0,
+   "rotateAngleLimit": 45.0,
+   "panSensitivity": 0.01,
+   "trackSensitivity": 0.001,
+   "zoomSensitivity": 100.0
+  },
+  "stand": {
+   "position": [
+    0.0,
+    1.695,
+    15.823
+   ],
+   "euler": [
+    2.0,
+    180.0,
+    0.0
+   ],
+   "fov": 41.781,
+   "fovRange": [
+    28.781,
+    46.781
+   ],
+   "moveRadiusLimit": 2.0,
+   "rotateAngleLimit": 45.0,
+   "panSensitivity": 0.01,
+   "trackSensitivity": 0.001,
+   "zoomSensitivity": 100.0
+  }
+ },
+ "04": {
+  "arena": {
+   "position": [
+    0.0,
+    0.856,
+    8.223
+   ],
+   "euler": [
+    2.0,
+    180.0,
+    0.0
+   ],
+   "fov": 41.781,
+   "fovRange": [
+    31.781,
+    60.781
+   ],
+   "moveRadiusLimit": 2.0,
+   "rotateAngleLimit": 45.0,
+   "panSensitivity": 0.01,
+   "trackSensitivity": 0.001,
+   "zoomSensitivity": 100.0
+  },
+  "stand": {
+   "position": [
+    0.0,
+    1.695,
+    17.0
+   ],
+   "euler": [
+    2.0,
+    180.0,
+    0.0
+   ],
+   "fov": 41.781,
+   "fovRange": [
+    28.781,
+    46.781
+   ],
+   "moveRadiusLimit": 2.0,
+   "rotateAngleLimit": 45.0,
+   "panSensitivity": 0.01,
+   "trackSensitivity": 0.001,
+   "zoomSensitivity": 100.0
+  }
+ },
+ "06": {
+  "arena": {
+   "position": [
+    0.0,
+    0.856,
+    6.223
+   ],
+   "euler": [
+    2.0,
+    180.0,
+    0.0
+   ],
+   "fov": 41.781,
+   "fovRange": [
+    31.781,
+    60.781
+   ],
+   "moveRadiusLimit": 2.0,
+   "rotateAngleLimit": 45.0,
+   "panSensitivity": 0.01,
+   "trackSensitivity": 0.001,
+   "zoomSensitivity": 100.0
+  },
+  "stand": {
+   "position": [
+    0.0,
+    1.695,
+    15.823
+   ],
+   "euler": [
+    2.0,
+    180.0,
+    0.0
+   ],
+   "fov": 41.781,
+   "fovRange": [
+    28.781,
+    46.781
+   ],
+   "moveRadiusLimit": 2.0,
+   "rotateAngleLimit": 45.0,
+   "panSensitivity": 0.01,
+   "trackSensitivity": 0.001,
+   "zoomSensitivity": 100.0
+  }
+ },
+ "07": {
+  "arena": {
+   "position": [
+    0.0,
+    0.856,
+    6.223
+   ],
+   "euler": [
+    2.0,
+    180.0,
+    0.0
+   ],
+   "fov": 41.781,
+   "fovRange": [
+    31.781,
+    60.781
+   ],
+   "moveRadiusLimit": 2.0,
+   "rotateAngleLimit": 45.0,
+   "panSensitivity": 0.01,
+   "trackSensitivity": 0.001,
+   "zoomSensitivity": 100.0
+  },
+  "stand": {
+   "position": [
+    0.0,
+    1.695,
+    15.823
+   ],
+   "euler": [
+    2.0,
+    180.0,
+    0.0
+   ],
+   "fov": 41.781,
+   "fovRange": [
+    28.781,
+    46.781
+   ],
+   "moveRadiusLimit": 2.0,
+   "rotateAngleLimit": 45.0,
+   "panSensitivity": 0.01,
+   "trackSensitivity": 0.001,
+   "zoomSensitivity": 100.0
+  }
+ },
+ "09": {
+  "arena": {
+   "position": [
+    0.0,
+    0.856,
+    6.223
+   ],
+   "euler": [
+    2.0,
+    180.0,
+    0.0
+   ],
+   "fov": 41.781,
+   "fovRange": [
+    31.781,
+    60.781
+   ],
+   "moveRadiusLimit": 2.0,
+   "rotateAngleLimit": 45.0,
+   "panSensitivity": 0.01,
+   "trackSensitivity": 0.001,
+   "zoomSensitivity": 100.0
+  },
+  "stand": {
+   "position": [
+    0.0,
+    1.695,
+    15.823
+   ],
+   "euler": [
+    2.0,
+    180.0,
+    0.0
+   ],
+   "fov": 41.781,
+   "fovRange": [
+    28.781,
+    46.781
+   ],
+   "moveRadiusLimit": 2.0,
+   "rotateAngleLimit": 45.0,
+   "panSensitivity": 0.01,
+   "trackSensitivity": 0.001,
+   "zoomSensitivity": 100.0
+  }
+ },
+ "10": {
+  "arena": {
+   "position": [
+    0.0,
+    0.856,
+    6.223
+   ],
+   "euler": [
+    2.0,
+    180.0,
+    0.0
+   ],
+   "fov": 41.781,
+   "fovRange": [
+    31.781,
+    60.781
+   ],
+   "moveRadiusLimit": 2.0,
+   "rotateAngleLimit": 45.0,
+   "panSensitivity": 0.01,
+   "trackSensitivity": 0.001,
+   "zoomSensitivity": 100.0
+  },
+  "stand": {
+   "position": [
+    0.0,
+    1.695,
+    15.823
+   ],
+   "euler": [
+    2.0,
+    180.0,
+    0.0
+   ],
+   "fov": 41.781,
+   "fovRange": [
+    28.781,
+    46.781
+   ],
+   "moveRadiusLimit": 2.0,
+   "rotateAngleLimit": 45.0,
+   "panSensitivity": 0.01,
+   "trackSensitivity": 0.001,
+   "zoomSensitivity": 100.0
+  }
+ },
+ "11": {
+  "arena": {
+   "position": [
+    0.0,
+    0.856,
+    6.223
+   ],
+   "euler": [
+    2.0,
+    180.0,
+    0.0
+   ],
+   "fov": 41.781,
+   "fovRange": [
+    31.781,
+    60.781
+   ],
+   "moveRadiusLimit": 2.0,
+   "rotateAngleLimit": 45.0,
+   "panSensitivity": 0.01,
+   "trackSensitivity": 0.001,
+   "zoomSensitivity": 100.0
+  },
+  "stand": {
+   "position": [
+    0.0,
+    1.695,
+    15.823
+   ],
+   "euler": [
+    2.0,
+    180.0,
+    0.0
+   ],
+   "fov": 41.781,
+   "fovRange": [
+    28.781,
+    46.781
+   ],
+   "moveRadiusLimit": 2.0,
+   "rotateAngleLimit": 45.0,
+   "panSensitivity": 0.01,
+   "trackSensitivity": 0.001,
+   "zoomSensitivity": 100.0
+  }
+ },
+ "12": {
+  "arena": {
+   "position": [
+    0.0,
+    0.856,
+    6.223
+   ],
+   "euler": [
+    2.0,
+    180.0,
+    0.0
+   ],
+   "fov": 41.781,
+   "fovRange": [
+    31.781,
+    60.781
+   ],
+   "moveRadiusLimit": 2.0,
+   "rotateAngleLimit": 45.0,
+   "panSensitivity": 0.01,
+   "trackSensitivity": 0.001,
+   "zoomSensitivity": 100.0
+  },
+  "stand": {
+   "position": [
+    0.0,
+    1.695,
+    15.823
+   ],
+   "euler": [
+    2.0,
+    180.0,
+    0.0
+   ],
+   "fov": 41.781,
+   "fovRange": [
+    28.781,
+    46.781
+   ],
+   "moveRadiusLimit": 2.0,
+   "rotateAngleLimit": 45.0,
+   "panSensitivity": 0.01,
+   "trackSensitivity": 0.001,
+   "zoomSensitivity": 100.0
+  }
+ },
+ "13": {
+  "arena": {
+   "position": [
+    0.0,
+    0.856,
+    6.223
+   ],
+   "euler": [
+    2.0,
+    180.0,
+    0.0
+   ],
+   "fov": 41.781,
+   "fovRange": [
+    31.781,
+    60.781
+   ],
+   "moveRadiusLimit": 2.0,
+   "rotateAngleLimit": 45.0,
+   "panSensitivity": 0.01,
+   "trackSensitivity": 0.001,
+   "zoomSensitivity": 100.0
+  },
+  "stand": {
+   "position": [
+    0.0,
+    1.695,
+    15.823
+   ],
+   "euler": [
+    2.0,
+    180.0,
+    0.0
+   ],
+   "fov": 41.781,
+   "fovRange": [
+    28.781,
+    46.781
+   ],
+   "moveRadiusLimit": 2.0,
+   "rotateAngleLimit": 45.0,
+   "panSensitivity": 0.01,
+   "trackSensitivity": 0.001,
+   "zoomSensitivity": 100.0
+  }
+ },
+ "14": {
+  "arena": {
+   "position": [
+    0.0,
+    0.856,
+    6.223
+   ],
+   "euler": [
+    2.0,
+    180.0,
+    0.0
+   ],
+   "fov": 41.781,
+   "fovRange": [
+    31.781,
+    60.781
+   ],
+   "moveRadiusLimit": 2.0,
+   "rotateAngleLimit": 45.0,
+   "panSensitivity": 0.01,
+   "trackSensitivity": 0.001,
+   "zoomSensitivity": 100.0
+  },
+  "stand": {
+   "position": [
+    0.0,
+    1.695,
+    15.823
+   ],
+   "euler": [
+    2.0,
+    180.0,
+    0.0
+   ],
+   "fov": 41.781,
+   "fovRange": [
+    28.781,
+    46.781
+   ],
+   "moveRadiusLimit": 2.0,
+   "rotateAngleLimit": 45.0,
+   "panSensitivity": 0.01,
+   "trackSensitivity": 0.001,
+   "zoomSensitivity": 100.0
+  }
+ },
+ "15": {
+  "arena": {
+   "position": [
+    0.0,
+    0.856,
+    6.223
+   ],
+   "euler": [
+    2.0,
+    180.0,
+    0.0
+   ],
+   "fov": 41.781,
+   "fovRange": [
+    31.781,
+    60.781
+   ],
+   "moveRadiusLimit": 2.0,
+   "rotateAngleLimit": 45.0,
+   "panSensitivity": 0.01,
+   "trackSensitivity": 0.001,
+   "zoomSensitivity": 100.0
+  },
+  "stand": {
+   "position": [
+    0.0,
+    1.695,
+    15.823
+   ],
+   "euler": [
+    2.0,
+    180.0,
+    0.0
+   ],
+   "fov": 41.781,
+   "fovRange": [
+    28.781,
+    46.781
+   ],
+   "moveRadiusLimit": 2.0,
+   "rotateAngleLimit": 45.0,
+   "panSensitivity": 0.01,
+   "trackSensitivity": 0.001,
+   "zoomSensitivity": 100.0
+  }
+ },
+ "16": {
+  "arena": {
+   "position": [
+    0.0,
+    0.856,
+    6.223
+   ],
+   "euler": [
+    2.0,
+    180.0,
+    0.0
+   ],
+   "fov": 41.781,
+   "fovRange": [
+    31.781,
+    60.781
+   ],
+   "moveRadiusLimit": 2.0,
+   "rotateAngleLimit": 45.0,
+   "panSensitivity": 0.01,
+   "trackSensitivity": 0.001,
+   "zoomSensitivity": 100.0
+  },
+  "stand": {
+   "position": [
+    0.0,
+    0.856,
+    6.223
+   ],
+   "euler": [
+    2.0,
+    180.0,
+    0.0
+   ],
+   "fov": 41.781,
+   "fovRange": [
+    31.781,
+    60.781
+   ],
+   "moveRadiusLimit": 2.0,
+   "rotateAngleLimit": 45.0,
+   "panSensitivity": 0.01,
+   "trackSensitivity": 0.001,
+   "zoomSensitivity": 100.0
+  }
+ },
+ "18": {
+  "arena": {
+   "position": [
+    0.0,
+    0.856,
+    6.223
+   ],
+   "euler": [
+    2.0,
+    180.0,
+    0.0
+   ],
+   "fov": 41.781,
+   "fovRange": [
+    31.781,
+    60.781
+   ],
+   "moveRadiusLimit": 2.0,
+   "rotateAngleLimit": 45.0,
+   "panSensitivity": 0.01,
+   "trackSensitivity": 0.001,
+   "zoomSensitivity": 100.0
+  },
+  "stand": {
+   "position": [
+    0.0,
+    1.695,
+    15.823
+   ],
+   "euler": [
+    2.0,
+    180.0,
+    0.0
+   ],
+   "fov": 41.781,
+   "fovRange": [
+    28.781,
+    46.781
+   ],
+   "moveRadiusLimit": 2.0,
+   "rotateAngleLimit": 45.0,
+   "panSensitivity": 0.01,
+   "trackSensitivity": 0.001,
+   "zoomSensitivity": 100.0
+  }
+ },
+ "19": {
+  "arena": {
+   "position": [
+    0.0,
+    0.856,
+    6.223
+   ],
+   "euler": [
+    2.0,
+    180.0,
+    0.0
+   ],
+   "fov": 41.781,
+   "fovRange": [
+    31.781,
+    60.781
+   ],
+   "moveRadiusLimit": 2.0,
+   "rotateAngleLimit": 45.0,
+   "panSensitivity": 0.01,
+   "trackSensitivity": 0.001,
+   "zoomSensitivity": 100.0
+  },
+  "stand": {
+   "position": [
+    0.0,
+    1.695,
+    15.823
+   ],
+   "euler": [
+    2.0,
+    180.0,
+    0.0
+   ],
+   "fov": 41.781,
+   "fovRange": [
+    28.781,
+    46.781
+   ],
+   "moveRadiusLimit": 2.0,
+   "rotateAngleLimit": 45.0,
+   "panSensitivity": 0.01,
+   "trackSensitivity": 0.001,
+   "zoomSensitivity": 100.0
+  }
+ },
+ "21": {
+  "arena": {
+   "position": [
+    0.0,
+    0.856,
+    6.223
+   ],
+   "euler": [
+    2.0,
+    180.0,
+    0.0
+   ],
+   "fov": 41.781,
+   "fovRange": [
+    31.781,
+    60.781
+   ],
+   "moveRadiusLimit": 2.0,
+   "rotateAngleLimit": 45.0,
+   "panSensitivity": 0.01,
+   "trackSensitivity": 0.001,
+   "zoomSensitivity": 100.0
+  },
+  "stand": {
+   "position": [
+    0.0,
+    1.695,
+    15.823
+   ],
+   "euler": [
+    2.0,
+    180.0,
+    0.0
+   ],
+   "fov": 41.781,
+   "fovRange": [
+    28.781,
+    46.781
+   ],
+   "moveRadiusLimit": 2.0,
+   "rotateAngleLimit": 45.0,
+   "panSensitivity": 0.01,
+   "trackSensitivity": 0.001,
+   "zoomSensitivity": 100.0
+  }
+ },
+ "22": {
+  "arena": {
+   "position": [
+    0.0,
+    0.856,
+    6.223
+   ],
+   "euler": [
+    2.0,
+    180.0,
+    0.0
+   ],
+   "fov": 41.781,
+   "fovRange": [
+    31.781,
+    60.781
+   ],
+   "moveRadiusLimit": 2.0,
+   "rotateAngleLimit": 45.0,
+   "panSensitivity": 0.01,
+   "trackSensitivity": 0.001,
+   "zoomSensitivity": 100.0
+  },
+  "stand": {
+   "position": [
+    0.0,
+    1.695,
+    15.823
+   ],
+   "euler": [
+    2.0,
+    180.0,
+    0.0
+   ],
+   "fov": 41.781,
+   "fovRange": [
+    28.781,
+    46.781
+   ],
+   "moveRadiusLimit": 2.0,
+   "rotateAngleLimit": 45.0,
+   "panSensitivity": 0.01,
+   "trackSensitivity": 0.001,
+   "zoomSensitivity": 100.0
+  }
+ },
+ "23": {
+  "arena": {
+   "position": [
+    0.0,
+    0.856,
+    6.223
+   ],
+   "euler": [
+    2.0,
+    180.0,
+    0.0
+   ],
+   "fov": 41.781,
+   "fovRange": [
+    31.781,
+    60.781
+   ],
+   "moveRadiusLimit": 2.0,
+   "rotateAngleLimit": 45.0,
+   "panSensitivity": 0.01,
+   "trackSensitivity": 0.001,
+   "zoomSensitivity": 100.0
+  },
+  "stand": {
+   "position": [
+    0.0,
+    1.54,
+    11.23
+   ],
+   "euler": [
+    2.0,
+    180.0,
+    0.0
+   ],
+   "fov": 41.781,
+   "fovRange": [
+    28.781,
+    46.781
+   ],
+   "moveRadiusLimit": 1.0,
+   "rotateAngleLimit": 45.0,
+   "panSensitivity": 0.01,
+   "trackSensitivity": 0.001,
+   "zoomSensitivity": 100.0
+  }
+ },
+ "24": {
+  "arena": {
+   "position": [
+    0.0,
+    0.856,
+    6.223
+   ],
+   "euler": [
+    2.0,
+    180.0,
+    0.0
+   ],
+   "fov": 41.781,
+   "fovRange": [
+    31.781,
+    60.781
+   ],
+   "moveRadiusLimit": 2.0,
+   "rotateAngleLimit": 45.0,
+   "panSensitivity": 0.01,
+   "trackSensitivity": 0.001,
+   "zoomSensitivity": 100.0
+  },
+  "stand": {
+   "position": [
+    0.0,
+    1.695,
+    15.823
+   ],
+   "euler": [
+    2.0,
+    180.0,
+    0.0
+   ],
+   "fov": 41.781,
+   "fovRange": [
+    28.781,
+    46.781
+   ],
+   "moveRadiusLimit": 2.0,
+   "rotateAngleLimit": 45.0,
+   "panSensitivity": 0.01,
+   "trackSensitivity": 0.001,
+   "zoomSensitivity": 100.0
+  }
+ },
+ "25": {
+  "arena": {
+   "position": [
+    0.0,
+    0.856,
+    6.223
+   ],
+   "euler": [
+    2.0,
+    180.0,
+    0.0
+   ],
+   "fov": 41.781,
+   "fovRange": [
+    31.781,
+    60.781
+   ],
+   "moveRadiusLimit": 2.0,
+   "rotateAngleLimit": 45.0,
+   "panSensitivity": 0.01,
+   "trackSensitivity": 0.001,
+   "zoomSensitivity": 100.0
+  },
+  "stand": {
+   "position": [
+    0.0,
+    1.695,
+    15.823
+   ],
+   "euler": [
+    2.0,
+    180.0,
+    0.0
+   ],
+   "fov": 41.781,
+   "fovRange": [
+    28.781,
+    46.781
+   ],
+   "moveRadiusLimit": 2.0,
+   "rotateAngleLimit": 45.0,
+   "panSensitivity": 0.01,
+   "trackSensitivity": 0.001,
+   "zoomSensitivity": 100.0
+  }
+ },
+ "26": {
+  "arena": {
+   "position": [
+    0.0,
+    0.856,
+    6.223
+   ],
+   "euler": [
+    2.0,
+    180.0,
+    0.0
+   ],
+   "fov": 41.781,
+   "fovRange": [
+    31.781,
+    60.781
+   ],
+   "moveRadiusLimit": 2.0,
+   "rotateAngleLimit": 45.0,
+   "panSensitivity": 0.01,
+   "trackSensitivity": 0.001,
+   "zoomSensitivity": 100.0
+  },
+  "stand": {
+   "position": [
+    0.0,
+    1.695,
+    15.823
+   ],
+   "euler": [
+    2.0,
+    180.0,
+    0.0
+   ],
+   "fov": 41.781,
+   "fovRange": [
+    28.781,
+    46.781
+   ],
+   "moveRadiusLimit": 2.0,
+   "rotateAngleLimit": 45.0,
+   "panSensitivity": 0.01,
+   "trackSensitivity": 0.001,
+   "zoomSensitivity": 100.0
+  }
+ },
+ "27": {
+  "arena": {
+   "position": [
+    0.0,
+    0.856,
+    6.223
+   ],
+   "euler": [
+    2.0,
+    180.0,
+    0.0
+   ],
+   "fov": 41.781,
+   "fovRange": [
+    31.781,
+    60.781
+   ],
+   "moveRadiusLimit": 2.0,
+   "rotateAngleLimit": 45.0,
+   "panSensitivity": 0.01,
+   "trackSensitivity": 0.001,
+   "zoomSensitivity": 100.0
+  },
+  "stand": {
+   "position": [
+    0.0,
+    0.856,
+    6.223
+   ],
+   "euler": [
+    2.0,
+    180.0,
+    0.0
+   ],
+   "fov": 41.781,
+   "fovRange": [
+    31.781,
+    60.781
+   ],
+   "moveRadiusLimit": 2.0,
+   "rotateAngleLimit": 45.0,
+   "panSensitivity": 0.01,
+   "trackSensitivity": 0.001,
+   "zoomSensitivity": 100.0
+  }
+ },
+ "28": {
+  "arena": {
+   "position": [
+    0.0,
+    0.856,
+    6.223
+   ],
+   "euler": [
+    2.0,
+    180.0,
+    0.0
+   ],
+   "fov": 41.781,
+   "fovRange": [
+    31.781,
+    60.781
+   ],
+   "moveRadiusLimit": 2.0,
+   "rotateAngleLimit": 45.0,
+   "panSensitivity": 0.01,
+   "trackSensitivity": 0.001,
+   "zoomSensitivity": 100.0
+  },
+  "stand": {
+   "position": [
+    0.0,
+    0.856,
+    6.223
+   ],
+   "euler": [
+    2.0,
+    180.0,
+    0.0
+   ],
+   "fov": 41.781,
+   "fovRange": [
+    31.781,
+    60.781
+   ],
+   "moveRadiusLimit": 2.0,
+   "rotateAngleLimit": 45.0,
+   "panSensitivity": 0.01,
+   "trackSensitivity": 0.001,
+   "zoomSensitivity": 100.0
+  }
+ },
+ "29": {
+  "arena": {
+   "position": [
+    0.0,
+    0.856,
+    6.223
+   ],
+   "euler": [
+    2.0,
+    180.0,
+    0.0
+   ],
+   "fov": 41.781,
+   "fovRange": [
+    31.781,
+    60.781
+   ],
+   "moveRadiusLimit": 2.0,
+   "rotateAngleLimit": 45.0,
+   "panSensitivity": 0.01,
+   "trackSensitivity": 0.001,
+   "zoomSensitivity": 100.0
+  },
+  "stand": {
+   "position": [
+    0.0,
+    0.856,
+    6.223
+   ],
+   "euler": [
+    2.0,
+    180.0,
+    0.0
+   ],
+   "fov": 41.781,
+   "fovRange": [
+    31.781,
+    60.781
+   ],
+   "moveRadiusLimit": 2.0,
+   "rotateAngleLimit": 45.0,
+   "panSensitivity": 0.01,
+   "trackSensitivity": 0.001,
+   "zoomSensitivity": 100.0
+  }
+ },
+ "30": {
+  "arena": {
+   "position": [
+    0.0,
+    0.856,
+    6.223
+   ],
+   "euler": [
+    2.0,
+    180.0,
+    0.0
+   ],
+   "fov": 41.781,
+   "fovRange": [
+    31.781,
+    60.781
+   ],
+   "moveRadiusLimit": 2.0,
+   "rotateAngleLimit": 45.0,
+   "panSensitivity": 0.01,
+   "trackSensitivity": 0.001,
+   "zoomSensitivity": 100.0
+  },
+  "stand": {
+   "position": [
+    0.0,
+    1.695,
+    42.823
+   ],
+   "euler": [
+    2.0,
+    180.0,
+    0.0
+   ],
+   "fov": 41.781,
+   "fovRange": [
+    28.781,
+    46.781
+   ],
+   "moveRadiusLimit": 2.0,
+   "rotateAngleLimit": 45.0,
+   "panSensitivity": 0.01,
+   "trackSensitivity": 0.001,
+   "zoomSensitivity": 100.0
+  }
+ },
+ "31": {
+  "arena": {
+   "position": [
+    0.0,
+    0.856,
+    6.223
+   ],
+   "euler": [
+    2.0,
+    180.0,
+    0.0
+   ],
+   "fov": 41.781,
+   "fovRange": [
+    31.781,
+    60.781
+   ],
+   "moveRadiusLimit": 2.0,
+   "rotateAngleLimit": 45.0,
+   "panSensitivity": 0.01,
+   "trackSensitivity": 0.001,
+   "zoomSensitivity": 100.0
+  },
+  "stand": {
+   "position": [
+    0.0,
+    1.695,
+    15.823
+   ],
+   "euler": [
+    2.0,
+    180.0,
+    0.0
+   ],
+   "fov": 41.781,
+   "fovRange": [
+    28.781,
+    46.781
+   ],
+   "moveRadiusLimit": 2.0,
+   "rotateAngleLimit": 45.0,
+   "panSensitivity": 0.01,
+   "trackSensitivity": 0.001,
+   "zoomSensitivity": 100.0
+  }
+ },
+ "32": {
+  "arena": {
+   "position": [
+    0.0,
+    0.856,
+    6.223
+   ],
+   "euler": [
+    2.0,
+    180.0,
+    0.0
+   ],
+   "fov": 41.781,
+   "fovRange": [
+    31.781,
+    60.781
+   ],
+   "moveRadiusLimit": 2.0,
+   "rotateAngleLimit": 45.0,
+   "panSensitivity": 0.01,
+   "trackSensitivity": 0.001,
+   "zoomSensitivity": 100.0
+  },
+  "stand": {
+   "position": [
+    0.0,
+    0.856,
+    6.223
+   ],
+   "euler": [
+    2.0,
+    180.0,
+    0.0
+   ],
+   "fov": 41.781,
+   "fovRange": [
+    31.781,
+    60.781
+   ],
+   "moveRadiusLimit": 2.0,
+   "rotateAngleLimit": 45.0,
+   "panSensitivity": 0.01,
+   "trackSensitivity": 0.001,
+   "zoomSensitivity": 100.0
+  }
+ },
+ "33": {
+  "arena": {
+   "position": [
+    0.0,
+    0.856,
+    6.223
+   ],
+   "euler": [
+    2.0,
+    180.0,
+    0.0
+   ],
+   "fov": 41.781,
+   "fovRange": [
+    31.781,
+    60.781
+   ],
+   "moveRadiusLimit": 2.0,
+   "rotateAngleLimit": 45.0,
+   "panSensitivity": 0.01,
+   "trackSensitivity": 0.001,
+   "zoomSensitivity": 100.0
+  },
+  "stand": {
+   "position": [
+    0.0,
+    1.695,
+    15.823
+   ],
+   "euler": [
+    2.0,
+    180.0,
+    0.0
+   ],
+   "fov": 41.781,
+   "fovRange": [
+    28.781,
+    46.781
+   ],
+   "moveRadiusLimit": 2.0,
+   "rotateAngleLimit": 45.0,
+   "panSensitivity": 0.01,
+   "trackSensitivity": 0.001,
+   "zoomSensitivity": 100.0
+  }
+ },
+ "34": {
+  "arena": {
+   "position": [
+    0.0,
+    0.856,
+    6.223
+   ],
+   "euler": [
+    2.0,
+    180.0,
+    0.0
+   ],
+   "fov": 41.781,
+   "fovRange": [
+    31.781,
+    60.781
+   ],
+   "moveRadiusLimit": 2.0,
+   "rotateAngleLimit": 45.0,
+   "panSensitivity": 0.01,
+   "trackSensitivity": 0.001,
+   "zoomSensitivity": 100.0
+  },
+  "stand": {
+   "position": [
+    0.0,
+    0.856,
+    6.223
+   ],
+   "euler": [
+    2.0,
+    180.0,
+    0.0
+   ],
+   "fov": 41.781,
+   "fovRange": [
+    31.781,
+    60.781
+   ],
+   "moveRadiusLimit": 2.0,
+   "rotateAngleLimit": 45.0,
+   "panSensitivity": 0.01,
+   "trackSensitivity": 0.001,
+   "zoomSensitivity": 100.0
+  }
+ },
+ "35": {
+  "arena": {
+   "position": [
+    0.0,
+    0.856,
+    6.223
+   ],
+   "euler": [
+    2.0,
+    180.0,
+    0.0
+   ],
+   "fov": 41.781,
+   "fovRange": [
+    31.781,
+    60.781
+   ],
+   "moveRadiusLimit": 2.0,
+   "rotateAngleLimit": 45.0,
+   "panSensitivity": 0.01,
+   "trackSensitivity": 0.001,
+   "zoomSensitivity": 100.0
+  },
+  "stand": {
+   "position": [
+    0.0,
+    1.695,
+    15.823
+   ],
+   "euler": [
+    2.0,
+    180.0,
+    0.0
+   ],
+   "fov": 41.781,
+   "fovRange": [
+    28.781,
+    46.781
+   ],
+   "moveRadiusLimit": 2.0,
+   "rotateAngleLimit": 45.0,
+   "panSensitivity": 0.01,
+   "trackSensitivity": 0.001,
+   "zoomSensitivity": 100.0
+  }
+ },
+ "36": {
+  "arena": {
+   "position": [
+    0.0,
+    0.856,
+    6.223
+   ],
+   "euler": [
+    2.0,
+    180.0,
+    0.0
+   ],
+   "fov": 41.781,
+   "fovRange": [
+    31.781,
+    60.781
+   ],
+   "moveRadiusLimit": 2.0,
+   "rotateAngleLimit": 45.0,
+   "panSensitivity": 0.01,
+   "trackSensitivity": 0.001,
+   "zoomSensitivity": 100.0
+  },
+  "stand": {
+   "position": [
+    0.0,
+    1.695,
+    15.823
+   ],
+   "euler": [
+    2.0,
+    180.0,
+    0.0
+   ],
+   "fov": 41.781,
+   "fovRange": [
+    28.781,
+    46.781
+   ],
+   "moveRadiusLimit": 2.0,
+   "rotateAngleLimit": 45.0,
+   "panSensitivity": 0.01,
+   "trackSensitivity": 0.001,
+   "zoomSensitivity": 100.0
+  }
+ },
+ "37": {
+  "arena": {
+   "position": [
+    0.0,
+    0.856,
+    6.223
+   ],
+   "euler": [
+    2.0,
+    180.0,
+    0.0
+   ],
+   "fov": 41.781,
+   "fovRange": [
+    31.781,
+    60.781
+   ],
+   "moveRadiusLimit": 2.0,
+   "rotateAngleLimit": 45.0,
+   "panSensitivity": 0.01,
+   "trackSensitivity": 0.001,
+   "zoomSensitivity": 100.0
+  },
+  "stand": {
+   "position": [
+    0.0,
+    1.695,
+    15.823
+   ],
+   "euler": [
+    2.0,
+    180.0,
+    0.0
+   ],
+   "fov": 41.781,
+   "fovRange": [
+    28.781,
+    46.781
+   ],
+   "moveRadiusLimit": 2.0,
+   "rotateAngleLimit": 45.0,
+   "panSensitivity": 0.01,
+   "trackSensitivity": 0.001,
+   "zoomSensitivity": 100.0
+  }
+ },
+ "38": {
+  "arena": {
+   "position": [
+    0.0,
+    0.856,
+    6.223
+   ],
+   "euler": [
+    2.0,
+    180.0,
+    0.0
+   ],
+   "fov": 41.781,
+   "fovRange": [
+    31.781,
+    60.781
+   ],
+   "moveRadiusLimit": 2.0,
+   "rotateAngleLimit": 45.0,
+   "panSensitivity": 0.01,
+   "trackSensitivity": 0.001,
+   "zoomSensitivity": 100.0
+  },
+  "stand": {
+   "position": [
+    0.0,
+    1.695,
+    13.5
+   ],
+   "euler": [
+    -1.5,
+    180.0,
+    0.0
+   ],
+   "fov": 65.0,
+   "fovRange": [
+    50.0,
+    70.0
+   ],
+   "moveRadiusLimit": 1.0,
+   "rotateAngleLimit": 45.0,
+   "panSensitivity": 0.01,
+   "trackSensitivity": 0.001,
+   "zoomSensitivity": 100.0
+  }
+ },
+ "39": {
+  "arena": {
+   "position": [
+    0.0,
+    0.856,
+    6.223
+   ],
+   "euler": [
+    2.0,
+    180.0,
+    0.0
+   ],
+   "fov": 41.781,
+   "fovRange": [
+    31.781,
+    60.781
+   ],
+   "moveRadiusLimit": 2.0,
+   "rotateAngleLimit": 45.0,
+   "panSensitivity": 0.01,
+   "trackSensitivity": 0.001,
+   "zoomSensitivity": 100.0
+  },
+  "stand": {
+   "position": [
+    0.0,
+    1.695,
+    15.823
+   ],
+   "euler": [
+    2.0,
+    180.0,
+    0.0
+   ],
+   "fov": 41.781,
+   "fovRange": [
+    28.781,
+    46.781
+   ],
+   "moveRadiusLimit": 2.0,
+   "rotateAngleLimit": 45.0,
+   "panSensitivity": 0.01,
+   "trackSensitivity": 0.001,
+   "zoomSensitivity": 100.0
+  }
+ },
+ "40": {
+  "arena": {
+   "position": [
+    0.0,
+    0.856,
+    6.223
+   ],
+   "euler": [
+    2.0,
+    180.0,
+    0.0
+   ],
+   "fov": 41.781,
+   "fovRange": [
+    31.781,
+    60.781
+   ],
+   "moveRadiusLimit": 2.0,
+   "rotateAngleLimit": 45.0,
+   "panSensitivity": 0.01,
+   "trackSensitivity": 0.001,
+   "zoomSensitivity": 100.0
+  },
+  "stand": {
+   "position": [
+    0.0,
+    1.695,
+    15.823
+   ],
+   "euler": [
+    2.0,
+    180.0,
+    0.0
+   ],
+   "fov": 41.781,
+   "fovRange": [
+    28.781,
+    46.781
+   ],
+   "moveRadiusLimit": 2.0,
+   "rotateAngleLimit": 45.0,
+   "panSensitivity": 0.01,
+   "trackSensitivity": 0.001,
+   "zoomSensitivity": 100.0
+  }
+ },
+ "41": {
+  "arena": {
+   "position": [
+    0.0,
+    0.856,
+    6.223
+   ],
+   "euler": [
+    2.0,
+    180.0,
+    0.0
+   ],
+   "fov": 41.781,
+   "fovRange": [
+    31.781,
+    60.781
+   ],
+   "moveRadiusLimit": 2.0,
+   "rotateAngleLimit": 45.0,
+   "panSensitivity": 0.01,
+   "trackSensitivity": 0.001,
+   "zoomSensitivity": 100.0
+  },
+  "stand": {
+   "position": [
+    0.0,
+    1.695,
+    15.823
+   ],
+   "euler": [
+    2.0,
+    180.0,
+    0.0
+   ],
+   "fov": 41.781,
+   "fovRange": [
+    28.781,
+    46.781
+   ],
+   "moveRadiusLimit": 2.0,
+   "rotateAngleLimit": 45.0,
+   "panSensitivity": 0.01,
+   "trackSensitivity": 0.001,
+   "zoomSensitivity": 100.0
+  }
+ }
+}

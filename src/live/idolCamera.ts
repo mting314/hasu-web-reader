@@ -269,6 +269,13 @@ export class BroadcastTargetCamera {
   }
 }
 
+/** A camera the gestures drive: the idol camera, or the Arena / Stand view (fixedCamera.ts). */
+export interface GestureCamera {
+  pan(dx: number, dy: number): void;
+  track(dx: number, dy: number): void;
+  zoom(pinchDelta: number): void;
+}
+
 /**
  * The game's idol-camera gestures on the viewer's canvas: drag = pan (one finger), right-drag or a
  * two-finger drag = track, wheel or pinch = zoom. Screen y is flipped to Unity's (up positive).
@@ -278,7 +285,7 @@ export class IdolCameraInput {
   private pinch = 0;
   enabled = false;
 
-  constructor(private el: HTMLElement, private cam: () => IdolCamera | null, private changed: () => void) {
+  constructor(private el: HTMLElement, private cam: () => GestureCamera | null, private changed: () => void) {
     el.addEventListener("pointerdown", this.down);
     el.addEventListener("pointermove", this.move);
     el.addEventListener("pointerup", this.up);
