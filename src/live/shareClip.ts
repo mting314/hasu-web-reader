@@ -40,9 +40,15 @@ export async function botCheckToken(): Promise<string | undefined> {
     recaptcha = null; // let a later share try again
     throw e;
   });
-  const g = await recaptcha;
-  return g.enterprise.execute(RECAPTCHA_SITE_KEY, { action: "share" });
+  // reCAPTCHA's own timeout is 30 s, with a token the signer then refuses: give up sooner, and say why
+  const timeout = new Promise<never>((_, reject) =>
+    setTimeout(() => reject(new Error("couldn't reach reCAPTCHA (the bot check): check your connection or blockers, then try again")), BOT_CHECK_TIMEOUT_MS),
+  );
+  const g = await Promise.race([recaptcha, timeout]);
+  return Promise.race([g.enterprise.execute(RECAPTCHA_SITE_KEY, { action: "share" }), timeout]);
 }
+
+const BOT_CHECK_TIMEOUT_MS = 15_000;
 
 export const botCheckEnabled = (): boolean => RECAPTCHA_SITE_KEY !== "";
 
@@ -150,6 +156,7 @@ export async function uploadShare(req: ShareRequest, clip: PreviewClip, onStage?
   const mime = clip.mime.split(";")[0].trim();
   type Target = { url: string; headers: Record<string, string> };
   // tokens expire after two minutes, so it's fetched right before the create, not ahead of the render
+  if (botCheckEnabled()) onStage?.("Checking you're not a bot…");
   const captcha = await botCheckToken();
   const created = await postJson<{ id: string; url: string; clip: Target; thumb: Target }>("/api/share", {
     ...req,

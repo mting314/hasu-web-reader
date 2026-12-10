@@ -48,9 +48,12 @@ export default function ShareButton({
   const [open, setOpen] = useState(false);
   const [previewSeconds, setPreviewSeconds] = useState<number>(8);
   /** The preview link once made (for the time it was made at), the stage while it's being made, or why it failed. */
-  const [preview, setPreview] = useState<{ at: number; url: string } | null>(null);
+  const [preview, setPreview] = useState<{ at: number; url: string; which: "replay" | "preview" } | null>(null);
   const [previewStage, setPreviewStage] = useState<string | null>(null);
   const [previewError, setPreviewError] = useState<string | null>(null);
+  /** Which preview button is working (it shows the progress), and which just finished: "Link copied!". */
+  const [busy, setBusy] = useState<"replay" | "preview" | null>(null);
+  const [done, setDone] = useState<{ which: "replay" | "preview"; copied: boolean } | null>(null);
   /** The replay buffer's state, refreshed while the popover is open (it grows while the live plays). */
   const [replay, setReplay] = useState<{ seconds: number; unavailable?: string }>({ seconds: 0 });
   const [at, setAt] = useState(0);
@@ -94,25 +97,44 @@ export default function ShareButton({
     setOpen((o) => !o);
   };
 
-  const makePreview = async () => {
-    if (!makePreviewLink || previewStage) return;
-    const from = at;
+  // "Link copied!" stays on the button for a few seconds, then it's back to its usual label
+  useEffect(() => {
+    if (!done) return;
+    const id = setTimeout(() => setDone(null), 4000);
+    return () => clearTimeout(id);
+  }, [done]);
+
+  /** Run one of the preview buttons: progress on that button, then the link, copied where allowed. */
+  const runPreview = async (which: "replay" | "preview", at: number, make: (onStage: (stage: string) => void) => Promise<string>) => {
+    // busy, or just done (a second click on "Link copied!" would make another clip)
+    if (previewStage || done?.which === which) return;
     setPreviewError(null);
     setCopied(false);
-    setPreviewStage("Getting ready…");
+    setDone(null);
+    setBusy(which);
+    setPreviewStage(which === "replay" ? "Preparing…" : "Getting ready…");
     try {
-      const link = await makePreviewLink(from, previewSeconds, setPreviewStage);
-      setPreview({ at: from, url: link });
+      const link = await make(setPreviewStage);
+      setPreview({ at, url: link, which });
       setWithTime(true);
-      setOpen(true); // closed while it recorded: show the link
+      setOpen(true); // closed while it worked: show the link
       // copied straight away where the browser still allows it this long after the click; else Copy does
-      navigator.clipboard?.writeText(link).then(() => setCopied(true), () => {});
+      const copiedNow = await (navigator.clipboard?.writeText(link).then(() => true, () => false) ?? false);
+      setCopied(copiedNow);
+      setDone({ which, copied: copiedNow });
     } catch (e) {
       setPreviewError(e instanceof Error ? e.message : String(e));
       setOpen(true);
     } finally {
       setPreviewStage(null);
+      setBusy(null);
     }
+  };
+
+  const makePreview = () => {
+    if (!makePreviewLink) return;
+    const from = at;
+    return runPreview("preview", from, (onStage) => makePreviewLink(from, previewSeconds, onStage));
   };
 
   useEffect(() => {
@@ -125,24 +147,27 @@ export default function ShareButton({
   const replaySecondsToShare = Math.min(previewSeconds, Math.floor(replay.seconds));
   const canReplay = !!makeReplayLink && !replay.unavailable && replaySecondsToShare >= 3;
   const showReplay = !!makeReplayLink && !!replayStatus;
-  const makeReplay = async () => {
-    if (!makeReplayLink || previewStage) return;
-    setPreviewError(null);
-    setCopied(false);
-    setPreviewStage("Preparing…");
-    try {
-      const link = await makeReplayLink(replaySecondsToShare, setPreviewStage);
-      setPreview({ at, url: link });
-      setWithTime(true);
-      setOpen(true);
-      navigator.clipboard?.writeText(link).then(() => setCopied(true), () => {});
-    } catch (e) {
-      setPreviewError(e instanceof Error ? e.message : String(e));
-      setOpen(true);
-    } finally {
-      setPreviewStage(null);
-    }
+  const makeReplay = () => {
+    if (!makeReplayLink || !canReplay) return;
+    const seconds = replaySecondsToShare;
+    return runPreview("replay", at, (onStage) => makeReplayLink(seconds, onStage));
   };
+
+  /** A preview button's icon and label: its progress while working, "Link copied!" just after. */
+  const buttonFace = (which: "replay" | "preview", icon: JSX.Element, label: string) =>
+    busy === which ? (
+      <>
+        <Loader2 size={12} className="animate-spin" /> {previewStage}
+      </>
+    ) : done?.which === which ? (
+      <>
+        <Check size={12} /> {done.copied ? "Link copied!" : "Link ready: press Copy"}
+      </>
+    ) : (
+      <>
+        {icon} {label}
+      </>
+    );
 
   const copy = async () => {
     let ok = true;
@@ -237,14 +262,17 @@ export default function ShareButton({
                   <button
                     type="button"
                     onClick={() => void makeReplay()}
-                    disabled={!canReplay || previewStage !== null}
+                    disabled={(!canReplay && done?.which !== "replay") || previewStage !== null}
                     className="flex w-full items-center justify-center gap-1.5 rounded bg-amber-500/90 py-1.5 font-semibold text-black hover:bg-amber-400 disabled:cursor-not-allowed disabled:bg-slate-700 disabled:text-slate-400"
                     title="Link with a video preview of what you just watched: the last seconds played, ready at once (instant replay)"
                   >
-                    <History size={12} />
-                    {canReplay ? `Link with the last ${replaySecondsToShare} s you watched` : `Link with the last ${previewSeconds} s you watched`}
+                    {buttonFace(
+                      "replay",
+                      <History size={12} />,
+                      `Link with the last ${canReplay ? replaySecondsToShare : previewSeconds} s you watched`,
+                    )}
                   </button>
-                  {!canReplay && (
+                  {!canReplay && busy !== "replay" && done?.which !== "replay" && (
                     <div className="mt-1 text-[11px] leading-snug text-slate-400">
                       {replay.unavailable ??
                         "Play the live for a few seconds, and what you just watched can be linked here at once."}
@@ -262,8 +290,11 @@ export default function ShareButton({
                   className="flex flex-1 items-center justify-center gap-1.5 rounded border border-slate-600 py-1.5 text-slate-200 hover:bg-slate-800 disabled:opacity-60"
                   title="Record a few seconds from this time and make a link whose Discord (and other chat) embed plays it"
                 >
-                  {previewStage ? <Loader2 size={12} className="animate-spin" /> : <Film size={12} />}
-                  {previewStage ?? (preview && preview.at === at ? "Make the preview again" : `Link with a preview from ${fmtSec(at)}`)}
+                  {buttonFace(
+                    "preview",
+                    <Film size={12} />,
+                    preview?.which === "preview" && preview.at === at ? "Make the preview again" : `Link with a preview from ${fmtSec(at)}`,
+                  )}
                 </button>
                 <select
                   value={previewSeconds}
