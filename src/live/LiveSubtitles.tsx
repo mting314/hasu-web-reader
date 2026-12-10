@@ -38,7 +38,7 @@ export function LiveSubtitles({ cues, mode, lift = 0, style = "outline" }: {
             </div>
             <div className="live-subs-narrow">
               {cues.map((c) => (
-                <div key={`${c.s}-${c.c}`} className="text-center">
+                <div key={`${c.s}-${c.c}`} className="flex flex-col items-center gap-[0.5cqmin] text-center">
                   {line(c, c.en)}
                   {line(c, c.ja, true, true)}
                 </div>
@@ -62,11 +62,12 @@ function Line({ cue, text, ja, small, style }: { cue: SubCue; text: string; ja?:
   const lang = ja ? "ja" : undefined;
   const font = `whitespace-pre-line font-semibold leading-snug ${ja ? "font-jp" : ""} ${size}`;
   if (style === "box") {
-    // each wrapped line gets its own box, as on YouTube
+    // one continuous box per line of dialogue, its wrapped lines inside it (YouTube's caption block has no
+    // gaps between rows; boxing each row on its own can't be made to touch for every font)
     return (
-      <p lang={lang} className={`${font} !leading-[1.6]`}>
+      <p lang={lang} className={font}>
         <span
-          className="rounded-[0.15em] bg-black/75 px-[0.35em] py-[0.05em] [box-decoration-break:clone] [-webkit-box-decoration-break:clone]"
+          className="inline-block max-w-full rounded-[0.2em] bg-black/80 px-[0.4em] py-[0.1em]"
           style={{ color: color ? atLeast(color, 0.42) : "#fff" }}
         >
           {text}
