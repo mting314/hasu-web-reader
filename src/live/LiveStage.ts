@@ -32,6 +32,7 @@ import { clone as cloneSkinned } from "three/examples/jsm/utils/SkeletonUtils.js
 import { createFaceBonesCopier, type FaceBonePairs } from "../engine/faceBonesCopier";
 import { DmxEngine, type DmxJson, type DmxTimelineJson } from "./dmx";
 import { DMX_LAYER, DmxRenderer } from "./dmxRender";
+import type { LookAtEnv } from "./lightLookAt";
 import { batchVenue } from "./venueBatch";
 import { humanBoneName, itemAssetId, itemsAt, prepareItem, type ItemTable, type ItemsJson } from "./items";
 import { BUILTIN_UNLIT_TEXTURE, TvScreens, imagesAt, placeProp, prepareProp, propAssetId, type PropEntry, type PropsJson } from "./props";
@@ -518,8 +519,14 @@ export class LiveStage {
   private cameraTrack: CameraJson | null = null;
   /** The song timelines' cameras (index.json timelineCameras), shown on air while the switcher is on Timeline. */
   private timelineCams: TimelineCameraPlayer | null = null;
-  /** Members' bone positions (Unity world) for this frame, worked out on demand for the timeline camera. */
+  /** Members' bone positions (Unity world) for this frame, worked out on demand for the aimed lights and timeline camera. */
   private boneCache = new Map<number, Vec3[] | null>();
+  /** What the aimed lights read from the stage (DmxEngine.aim), and boneWorldAt's muscle buffer. */
+  private lookAtEnv: LookAtEnv = {
+    bone: (cid, bone, t) => this.boneWorldAt(cid, bone, t),
+    node: (pid) => this.dmxRender?.nodePose(pid) ?? null,
+  };
+  private aimMuscles = new Float32Array(MUSCLE_COUNT);
   /** The venue's bounds when it is a room (see setCamera), and the last camera preset chosen. */
   private roomBox: THREE.Box3 | null = null;
   private lastPreset: CameraPreset = "front";
@@ -2524,6 +2531,7 @@ export class LiveStage {
       this.drawSkeleton(m, rig, pose, m.visible && (this.showSkeleton || !rig.model));
       m.active = rig;
     }
+    this.boneCache.clear(); // the members are posed: bone positions for this frame's lights and cameras
     // The timelines' material lighting, venue and members (after the loop: avatar tracks write to
     // each member's active rig). Without the venue the members keep their own material values.
     this.avatarWriter.reset();
@@ -2537,7 +2545,7 @@ export class LiveStage {
       if (this.movingLights === "off") this.dmxRender?.hide();
       else {
         this.dmx?.update(t);
-        this.dmxRender?.update(t);
+        this.dmxRender?.update(t, this.dmx?.aim(this.lookAtEnv));
         // after a seek the engine catches up in budgeted slices: keep drawing until it's there
         if (this.dmx && !this.dmx.ready) this.dirty = true;
       }
@@ -2568,7 +2576,6 @@ export class LiveStage {
         if (delta.lengthSq() > 1e-8) this.dirty = true;
       }
     }
-    this.boneCache.clear(); // the members are posed: bone positions for this frame's cameras
     if (this.fanCamActive && this.follow !== null) {
       const target = this.focusTarget(this.follow);
       this.applyCameraPose(this.idolCam.step(target, t, dt));
@@ -2626,6 +2633,26 @@ export class LiveStage {
     const name = humanBoneName(bone);
     const node = name === null ? undefined : rig.solver.av.bones[name];
     return node === undefined ? null : (this.boneCache.get(cid)?.[node] ?? null);
+  }
+
+  /**
+   * boneWorld at any time t: now, this frame's pose; at another time, her motion there solved on her current
+   * rig (null while that chunk isn't loaded). The aimed lights take their point at their clip's start.
+   */
+  private boneWorldAt(cid: number, bone: number, t: number): Vec3 | null {
+    if (Math.abs(t - this.time) < 1e-6) return this.boneWorld(cid, bone);
+    const m = this.members.get(cid);
+    const rig = m?.active;
+    const src = m && this.members.get(m.source);
+    const entry = m && src && rig && this.visibleAt(m, t) && this.visibleAt(src, t) ? this.costumeEntryAt(m, t) : null;
+    if (!entry) return null;
+    const s = this.store.sample(src!.cid, t, this.aimMuscles);
+    const rootT = s && this.stageRoot(m!, entry, t, s.pos, [0, 0, 0]);
+    if (!s || !rootT) return null;
+    const name = humanBoneName(bone);
+    const node = name === null ? undefined : rig!.solver.av.bones[name];
+    if (node === undefined) return null;
+    return rig!.solver.globalPositions(rig!.solver.solve(s.muscles, rootT, this.stageRotation(entry, s.rot)))[node] ?? null;
   }
 
   private applyBroadcastCamera(t: number) {

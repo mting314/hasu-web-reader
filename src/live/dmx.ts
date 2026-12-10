@@ -1,7 +1,7 @@
 /**
  * The venue's moving lights: a port of the game's Inspix.Dmx lighting console (data from
  * scripts/export_live_dmx.py, live/<live>/dmx.json and dmx/<timeline>.json). This module only plays
- * the cues and keeps each fixture's state; dmxRender.ts draws it. It has no imports so the data
+ * the cues and keeps each fixture's state; dmxRender.ts draws it. It doesn't use three, so the data
  * checks can run it under node (`node --experimental-strip-types`).
  *
  * How the game plays a segment (RVAs in the 5.1.0 libil2cpp.so):
@@ -24,8 +24,10 @@
  *   reset to the programmer value, then += (form(t) remapped to low..high - programmer value) × w.
  * - Flushing calls the setter (FixturePropertyLayer.InitPropertySetters, 0x4FBEBE4), whose state is
  *   what is drawn: FixturePropertySetter caches it and applies it in LateUpdate (0x4FC3C30).
+ * - LightLookAtTracks turn some lights onto members over the cues' pan/tilt (lightLookAt.ts, aim()).
  */
-import { resolveSegments } from "./segments";
+import { LightLookAt, type LookAtEnv, type LookAtTrackJson, type PanTilt } from "./lightLookAt.ts";
+import { resolveSegments } from "./segments.ts";
 
 export type Ranged = [number, number, number]; // [normalized value, min, length]
 
@@ -91,6 +93,8 @@ interface CueJson {
 
 export interface DmxTimelineJson {
   tracks: { name: string; start: number; end: number | null; clips: ClipJson[]; cues: CueJson[] }[];
+  /** Lights aimed at members (exports before these have none). */
+  lookAts?: LookAtTrackJson[];
 }
 
 const N_PROPS = 77; // FixtureEnums.CategoryCount (7) × PropertyCountPerCategory (11)
@@ -214,6 +218,8 @@ export class Fixture {
   /** Frame counter of the engine, for once-per-frame setters. */
   frame = 0;
   dt = 0;
+  /** Pan/tilt writes by the cues so far: an aimed light holds its last aim until the next one (lightLookAt.ts). */
+  aimWrites = 0;
 
   constructor(j: DmxFixtureJson) {
     this.j = j;
@@ -294,8 +300,8 @@ export class Fixture {
     const s = this.s;
     switch (p) {
       case 101: s.dim = v; break;
-      case 201: s.pan = v; break;
-      case 202: s.tilt = v; break;
+      case 201: s.pan = v; this.aimWrites++; break;
+      case 202: s.tilt = v; this.aimWrites++; break;
       case 203: s.roll = v; break;
       case 301: s.r = v; break;
       case 302: s.g = v; break;
@@ -818,6 +824,10 @@ export class DmxEngine {
   private endStates = new Map<number, Snapshot>();
   /** A replay of a segment to its end, for the carried-over state (see carriedState). */
   private endJob: { seg: number; player: SegmentPlayer } | null = null;
+  /** Segment time of the last update(), and the current segment's look-at tracks. */
+  private local = 0;
+  private lookAt: LightLookAt | null = null;
+  private aims = new Map<number, PanTilt>();
 
   constructor(data: DmxJson, segments: DmxSegment[], load: (path: string) => Promise<DmxTimelineJson | null>) {
     this.data = data;
@@ -932,6 +942,7 @@ export class DmxEngine {
       }
     }
     const local = t - this.segments[i].start;
+    this.local = local;
     const tl = this.timeline(i);
     if (tl === undefined) return; // loading: keep the current state
     if (!tl) {
@@ -960,5 +971,17 @@ export class DmxEngine {
     } else this.ready = true;
     this.beamIntensity = this.player.beamIntensity;
     this.goboIntensity = this.player.goboIntensity;
+  }
+
+  /**
+   * The lights the current segment turns onto members (lightLookAt.ts) at the last update's time: fixture id
+   * -> [pan, tilt] to draw instead of the cues' values. Call once per drawn frame, after update().
+   */
+  aim(env: LookAtEnv): Map<number, PanTilt> {
+    this.aims.clear();
+    const tl = this.ready && this.player ? this.timeline(this.playerSeg) : null;
+    if (!tl?.lookAts?.length) return this.aims;
+    if (this.lookAt?.tracks !== tl.lookAts) this.lookAt = new LightLookAt(tl.lookAts);
+    return this.lookAt.aim(this.local, this.segments[this.playerSeg].start, this.fixtures, env, this.aims);
   }
 }

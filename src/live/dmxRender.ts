@@ -352,6 +352,9 @@ export class DmxRenderer {
   stats = { beams: 0, pools: 0, colors: 0 };
   /** Depth passes drawn so far (they're redrawn only when a view's camera or size changes). */
   depthPasses = 0;
+  /** The venue's nodes by Transform path id, and the world poses nodePose has read. */
+  private byPid = new Map<number, THREE.Object3D>();
+  private nodePoses = new Map<number, { pos: [number, number, number]; rot: [number, number, number, number] } | null>();
 
   /** `onLoad` is called as each gobo/texture finishes loading, so a paused viewer redraws with it. */
   constructor(
@@ -360,7 +363,7 @@ export class DmxRenderer {
     private textureBase: string,
     private onLoad?: () => void,
   ) {
-    const byPid = new Map<number, THREE.Object3D>();
+    const byPid = this.byPid;
     venue.traverse((o) => {
       if (typeof o.userData.pid === "number") byPid.set(o.userData.pid, o);
     });
@@ -601,8 +604,25 @@ export class DmxRenderer {
     this.stats = { beams: 0, pools: 0, colors: 0 };
   }
 
-  /** Apply the engine's fixture state for video time t. */
-  update(t: number) {
+  /** A venue Transform's world position and rotation in Unity space (for the aimed lights), by path id. */
+  nodePose(pid: number): { pos: [number, number, number]; rot: [number, number, number, number] } | null {
+    let pose = this.nodePoses.get(pid);
+    if (pose === undefined) {
+      const n = this.byPid.get(pid);
+      pose = null;
+      if (n) {
+        // the venue never moves: read once (the scene is mirrored in x from Unity's)
+        const p = n.getWorldPosition(new THREE.Vector3());
+        const q = n.getWorldQuaternion(new THREE.Quaternion());
+        pose = { pos: [-p.x, p.y, p.z], rot: [q.x, -q.y, -q.z, q.w] };
+      }
+      this.nodePoses.set(pid, pose);
+    }
+    return pose;
+  }
+
+  /** Apply the engine's fixture state for video time t; `aim` overrides some lights' pan/tilt (DmxEngine.aim). */
+  update(t: number, aim?: Map<number, [number, number]>) {
     this.freeUnusedDepth();
     this.shared.uTime.value = t;
     this.shared.global_BeamIntensity.value = this.engine.beamIntensity;
@@ -615,13 +635,15 @@ export class DmxRenderer {
     const stats = { beams: 0, pools: 0, colors: 0 };
     for (const b of this.bound) {
       const s = b.fx.s, j = b.fx.j;
-      if (b.pan) setAngleAxis(b.pan.node, s.pan, b.pan.axis);
+      const aimed = aim?.get(j.id);
+      const pan = aimed ? aimed[0] : s.pan, tilt = aimed ? aimed[1] : s.tilt;
+      if (b.pan) setAngleAxis(b.pan.node, pan, b.pan.axis);
       if (b.tilt) {
         if (b.tilt.node === b.pan?.node) {
           // same transform: InternalSetTilt rotates about localRotation × axis, replacing the pan
           TMP_V.copy(b.tilt.axis).applyQuaternion(new THREE.Quaternion(b.tilt.node.quaternion.x, -b.tilt.node.quaternion.y, -b.tilt.node.quaternion.z, b.tilt.node.quaternion.w));
-          setAngleAxis(b.tilt.node, s.tilt, TMP_V.normalize());
-        } else setAngleAxis(b.tilt.node, s.tilt, b.tilt.axis);
+          setAngleAxis(b.tilt.node, tilt, TMP_V.normalize());
+        } else setAngleAxis(b.tilt.node, tilt, b.tilt.axis);
       }
       // LateUpdate: strobe on the dimmer, then colour and renderer state
       let dim = s.dim;
