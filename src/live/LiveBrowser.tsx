@@ -274,7 +274,7 @@ function matches(live: LiveIndexEntry, f: FilterState): boolean {
   if (!haveMatches(f.motion, !!live.recording || !!live.viewer)) return false;
   if (!haveMatches(f.video, live.video)) return false;
   if (f.liveType !== 0 && (live.liveType ?? 1) !== f.liveType) return false;
-  if (f.liveType === 2 && f.after !== 0 && !!live.hasAfter !== (f.after === 1)) return false;
+  if (f.liveType === 2 && !haveMatches(f.after, !!live.hasAfter)) return false;
   for (const [cid, casting] of Object.entries(f.characters)) {
     const appears = live.characters.includes(Number(cid));
     if ((casting === 1 && !appears) || (casting === 2 && appears)) return false;
@@ -496,7 +496,11 @@ function SectionLabel({ children }: { children: ReactNode }) {
   return <div className="mb-1.5 mt-3 inline-block rounded-full bg-[#73a1ff] px-3 py-0.5 font-jp text-[11px] font-bold text-white first:mt-1">{children}</div>;
 }
 
-/** CommonRadioButton row: label + options, each a ring (#e7e9ea) holding a gradient dot when on. */
+/**
+ * CommonRadioButton row: label + options, each a ring holding a gradient dot when on (the game's ring is
+ * #e7e9ea on white; slate here on the dark theme). Equal columns from sm up; on narrow phones an option
+ * that doesn't fit (With×MEETS) wraps to a second line rather than squeezing its neighbours.
+ */
 function RadioRow<T extends string | number>({
   label,
   value,
@@ -512,10 +516,10 @@ function RadioRow<T extends string | number>({
 }) {
   return (
     <div className="flex items-center gap-2 py-1">
-      <div className="w-20 shrink-0 font-jp text-xs text-slate-300" style={labelStyle}>
+      <div className="w-16 shrink-0 font-jp text-xs text-slate-300 sm:w-20" style={labelStyle}>
         {label}
       </div>
-      <div className="flex flex-1 gap-1" role="radiogroup">
+      <div className="flex flex-1 flex-wrap gap-x-1" role="radiogroup">
         {options.map((o) => {
           const on = value === o.value;
           return (
@@ -527,13 +531,14 @@ function RadioRow<T extends string | number>({
               disabled={o.disabled}
               title={o.title}
               onClick={() => onChange(o.value)}
-              className={`group/radio flex flex-1 items-center gap-1.5 rounded-full px-1 py-1 text-left font-jp text-[11px] transition disabled:cursor-not-allowed disabled:opacity-35 ${
+              className={`group/radio flex flex-1 basis-auto items-center gap-1.5 whitespace-nowrap rounded-full px-1 py-1 text-left font-jp text-[11px] transition sm:basis-0 disabled:cursor-not-allowed disabled:opacity-35 ${
                 on ? "text-white" : "text-slate-300 enabled:hover:text-white"
               }`}
             >
               <span
                 className={`flex h-4 w-4 shrink-0 items-center justify-center rounded-full border-2 transition ${
-                  on ? "border-slate-200" : "border-slate-600 group-enabled/radio:group-hover/radio:border-slate-400"                }`}
+                  on ? "border-slate-200" : "border-slate-600 group-enabled/radio:group-hover/radio:border-slate-400"
+                }`}
               >
                 {on && <span className={`h-2 w-2 rounded-full ${GAME_GRADIENT}`} />}
               </span>
@@ -715,6 +720,12 @@ export default function LiveBrowser({ open, currentLiveId, onClose }: LiveBrowse
     return () => window.removeEventListener("keydown", onKey);
   }, [open]);
 
+  // A new filter is a different list: start it from the top, not at the old scroll offset.
+  const applyFilter = useCallback((f: FilterState) => {
+    setStored((s) => ({ ...s, filter: f }));
+    listRef.current?.scrollTo({ top: 0 });
+  }, []);
+
   const openFilter = useCallback(() => {
     setDraftFilter(filter);
     setPopup("filter");
@@ -770,19 +781,20 @@ export default function LiveBrowser({ open, currentLiveId, onClose }: LiveBrowse
           </div>
         </header>
 
-        <div ref={listRef} className="flex-1 overflow-y-auto overscroll-contain px-3 pb-6 sm:px-4">
+        {/* scroll-pt: focus and scrollIntoView keep cells clear of the pinned type tabs */}
+        <div ref={listRef} className="flex-1 scroll-pt-14 overflow-y-auto overscroll-contain px-3 pb-6 sm:px-4">
           {/* The viewer's own: the game lists both types together and splits them only in the filter
               popup's LIVE種類. These tabs set that same value, styled after its CommonTabButtons. */}
-          <div role="tablist" aria-label={t.liveType} className="sticky top-0 z-10 -mx-3 flex bg-[#0b0e14] px-3 sm:-mx-4 sm:px-4">
+          <div role="radiogroup" aria-label={t.liveType} className="sticky top-0 z-10 -mx-3 flex bg-[#0b0e14] px-3 sm:-mx-4 sm:px-4">
             {LIVE_TYPE_TABS.map((liveType, i) => {
               const active = filter.liveType === liveType;
               return (
                 <button
                   key={liveType}
                   type="button"
-                  role="tab"
-                  aria-selected={active}
-                  onClick={() => setStored((s) => ({ ...s, filter: withLiveType(s.filter, liveType) }))}
+                  role="radio"
+                  aria-checked={active}
+                  onClick={() => applyFilter(withLiveType(filter, liveType))}
                   className={`relative flex flex-1 items-baseline justify-center gap-1.5 border-b px-2 pb-2 pt-2.5 font-jp text-sm transition sm:flex-none sm:px-4 ${
                     active ? "border-transparent font-bold text-white" : "border-slate-800 text-slate-400 hover:text-slate-200"
                   }`}
@@ -851,7 +863,7 @@ export default function LiveBrowser({ open, currentLiveId, onClose }: LiveBrowse
             onCancel={() => setPopup(null)}
             onReset={() => setDraftFilter(EMPTY_FILTER)}
             onOk={() => {
-              setStored((s) => ({ ...s, filter: draftFilter }));
+              applyFilter(draftFilter);
               setPopup(null);
             }}
           >
