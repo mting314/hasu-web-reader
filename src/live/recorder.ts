@@ -52,15 +52,18 @@ export class ClipRecorder {
   private relabelled = false;
   private sizeWatch: MutationObserver | null = null;
 
-  constructor(canvas: HTMLCanvasElement, audio: HTMLAudioElement | null, fps = 60) {
+  /**
+   * videoBitsPerSecond: Chromium's H.264 comes out at about twice the requested rate (measured on a
+   * 1408x1320 stage: 4 -> 8, 12 -> 24 Mbit/s), so the default gives ~12 Mbit/s (~90 MB a minute): clean
+   * for fast choreo. Share previews ask for less, to stay a few MB (shareClip.ts).
+   */
+  constructor(canvas: HTMLCanvasElement, audio: HTMLAudioElement | null, fps = 60, videoBitsPerSecond = 6_000_000) {
     const stream = canvas.captureStream(fps);
     const audioTracks = (audio as CapturableAudio | null)?.captureStream?.().getAudioTracks() ?? [];
     for (const t of audioTracks) stream.addTrack(t);
     this.hasAudio = audioTracks.length > 0;
     const mimeType = MIME_TYPES.find((m) => MediaRecorder.isTypeSupported(m)) ?? "";
-    // Chromium's H.264 comes out at about twice the requested rate (measured on a 1408x1320 stage:
-    // 4 -> 8, 12 -> 24 Mbit/s), so this gives ~12 Mbit/s (~90 MB a minute): clean for fast choreo
-    this.recorder = new MediaRecorder(stream, { mimeType: mimeType || undefined, videoBitsPerSecond: 6_000_000 });
+    this.recorder = new MediaRecorder(stream, { mimeType: mimeType || undefined, videoBitsPerSecond });
     this.mimeType = this.recorder.mimeType || mimeType || "video/webm";
     // watch the size only once the recorder exists (its constructor can throw, and the canvas outlives us)
     const size = `${canvas.width}x${canvas.height}`;

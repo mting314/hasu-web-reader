@@ -107,7 +107,11 @@ URLs carry the build id (`dataUrl`, `?b=`).
 community dump on MEGA with the game server's layout kept (`archive/hls/<stream>/` byte-range
 fMP4 HLS, `archive/alst/<live>/` the live-motion recording). Only the best video and audio
 rendition per stream is kept. Docs media lives in the separate public bucket
-`gs://hasu-web-reader-docs`.
+`gs://hasu-web-reader-docs`. The choreo viewer's shared clips ("Link with a video preview", for
+Discord embeds) live in a third, public bucket `gs://hasu-web-reader-share` (uploaded first to the
+private `gs://hasu-web-reader-share-staging` and copied over once checked; daily cap), written through the
+signer's `/api/share` and served as `<signer>/live.html?live=…&t=…&clip=<id>` (`services/asset-signer/share.mjs`; see
+`docs/asset-server.md`, "Shared clips").
 
 **Fes×LIVE coverage (2026-12-08).** The archive list (`get_archive_list`, live_type 1; gam0454's
 `serverdata.db`, chocoie's `archive.json`) has 29 Fes×LIVEs, 26 of them concerts (the 3 Fes×ReC

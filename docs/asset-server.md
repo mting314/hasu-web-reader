@@ -12,6 +12,9 @@ to download and upload, and how the app loads them. Checked against the live buc
 | `hasu-asset-signer` | A Cloud Run service (`us-central1`) at `https://hasu-asset-signer-278890546984.us-central1.run.app`. Code in `services/asset-signer/`. Takes `GET /<path>` and 302-redirects the browser to a signed URL (up to 7 days for versioned requests, 1 hour otherwise) for `gs://hasu-web-reader-assets/<path>`. |
 | GitHub Pages site | `https://mting314.github.io/hasu-web-reader/`, built by `.github/workflows/deploy-pages.yml`. Contains only the app and `public/data/` (scenario JSON); every `/assets/…` URL goes to the signer. |
 | `gs://hasu-web-reader-docs` | A separate **public** bucket for images/videos used in docs (renders of game models). Not involved in the app. |
+| `gs://hasu-web-reader-share` | A separate **public** bucket for the choreo viewer's shared clips ("Link with a video preview"): short clips recorded in the sharer's browser, their thumbnails and meta, deleted after 365 days. Only clips the signer has checked get here; see "Shared clips" below. |
+| `gs://hasu-web-reader-share-staging` | **Private** (public access prevention enforced): where those clips are uploaded before the check. Everything is deleted after a day. |
+| Firestore `hasu-share` | A small Firestore database (native mode, us-central1) holding only the share daily cap's counter, `shareQuota/<day>-<n>`, which a TTL policy removes. See "Shared clips" below. |
 | `hasu-admin` | The private monitoring site (`services/admin/`, `https://hasu-admin-278890546984.us-central1.run.app`, Google sign-in with an email allowlist): the signer's traffic and share-link logs, which lives get opened, bucket sizes, and the shared-clip gallery with takedowns. Its service account reads logs and metrics only; it has no access to this bucket. See `docs/monitoring.md`. |
 
 ```
@@ -365,14 +368,183 @@ Per request:
 Signing errors return 502 `Signing unavailable` and are logged as `[asset-signer] failed to sign`
 (Cloud Run logs). For how long things are cached, see "Asset versions and caching" above.
 
+`/api/share…` and `/s/…` are answered by the share routes (`share.mjs`) before any of this, when
+`SHARE_BUCKET` is set.
+
+### Shared clips (`services/asset-signer/share.mjs`)
+
+The choreo viewer's Share popover has **Link with a video preview** (5, 8 or 15 s). Chat apps
+(Discord, …) build embeds from the `og:*` tags at the pasted URL without running JS. Pages can't vary
+those per `?live=&t=`, and Discord's media proxy can't pass the signer's origin check, so the clip and
+the tags come from here instead:
+
+1. The viewer makes the clip from the chosen time, from the view on screen, plus a JPEG thumbnail
+   (`src/live/shareClip.ts`):
+   - **Where WebCodecs can encode H.264** (Chrome, Edge, Safari 16.4+), it renders the stretch
+     offline (`src/live/shareRender.ts`). It poses and draws the stage for each 30 fps clip time
+     (`LiveStage.update(t)` depends only on t), copies each frame into a canvas of at most 1280 px,
+     and encodes with Mediabunny (lazy-loaded). The result is video only, ~2.4 MB for 8 s, with
+     `addAudio: true`.
+     - Frames are paced by `requestAnimationFrame`: as many per display frame as fit in 10 ms, and at
+       least one. The viewer's React UI holds still meanwhile.
+     - The render is invisible: `freezeFrame` lays a copy of the share time's frame over the stage
+       canvas while the clip draws underneath. It comes off before the upload.
+     - Measured on an M-series Mac: 8 s of clip in ~3.3 s.
+     - With the CPU throttled 4×: 5 s in ~11 s, where normal playback manages 1.9 fps. So it never
+       loads a device more than playing the live does.
+   - **Elsewhere,** it records the stretch in real time with the practice recorder, sound included.
+   - **Instant replay ("Link with the last N s you watched", `src/live/replayBuffer.ts`; View →
+     "Instant replay for sharing", on by default).** While playing at 1×, the viewer keeps encoding
+     the stage into a rolling buffer of the last 16 s: 960 px, 30 fps, a key frame every second.
+     Sharing then only muxes existing packets, about 2.4 s from click to link.
+     - It follows live time: a pause keeps the buffer, while a seek or another speed starts it over.
+     - It runs only with a **hardware** H.264 encoder. On a desktop it cost about 5% of the frame
+       rate (94.7 → 90.3 fps, 0.1 ms a frame).
+     - On an emulated low-end phone (2 cores, 2 GB, SwiftShader GPU, no hardware encoder), software
+       encoding took playback from 5.0 to 3.8 fps and still dropped 45% of frames. There it now
+       switches itself off (8.7 vs 8.8 fps).
+     - It also switches off if a 3-second window shows more than 4 ms of main-thread work per frame,
+       or more than 30% of frames dropped.
+2. `POST /api/share` (origin-checked like the assets) with `{live, t, seconds, mime, bytes, width,
+   height, title, view}`. It checks `live` (`fes-`/`wm-` id whose `live/<id>/index.json` exists), the
+   type (`video/mp4` / `video/webm`), ≤ 10 MB, ≤ 15 s, then the **abuse limits** (below) in order:
+   per caller, bot check, daily cap. It writes `u/<id>.json` (status `pending`) in the staging
+   bucket and returns two V4 signed **PUT** URLs (10 minutes) for staging `u/<id>.<mp4|webm>` and
+   `u/<id>.jpg`. They sign `content-type` and `x-goog-content-length-range`, so the browser can't
+   upload another type or more bytes.
+3. The browser PUTs both files straight to staging, then `POST /api/share/<id>/done`: both must
+   exist, be within size, and start like an MP4 (`ftyp`) / WebM (EBML) and a JPEG. Then they're
+   copied server-side (the rewrite API) into the public bucket as `s/<id>.<ext>` / `s/<id>.jpg`, with
+   `s/<id>.json` (status `ready`), and the staged files are deleted. For an `addAudio` clip, the signer
+   first muxes the live's audio for `[t, t + seconds)` in with ffmpeg: `-ss t -t seconds -i <signed
+   GET of live/<id>/audio.m4a>`, read by range rather than downloaded, stream copy both ways,
+   `+faststart`, under a second. It then uploads the result instead of copying the upload. The upload
+   is someone else's file, so ffmpeg reads it only as MP4 (`-f mp4`) from local disk
+   (`-protocol_whitelist file`): a playlist or concat list dressed up as `.mp4` fails instead of making
+   ffmpeg fetch URLs such as the metadata server's. Only the audio input may use `https`. The image
+   installs `ffmpeg` and `ca-certificates`, and the service has 512 MiB. A refused upload is deleted at
+   once. One that's never finished goes with the staging bucket's 1-day lifecycle, and it was never
+   downloadable.
+4. `GET /live.html?live=<id>&t=<s>&clip=<id>` (no origin check) is the link people paste: the
+   viewer's own path and query plus `clip`, on the signer's host (Pages is static, so it can't serve
+   per-clip tags itself). It gives the crawler `og:video`, `og:image`, `twitter:player` etc. and an
+   oEmbed link (`GET /oembed?clip=<id>`), whose `author_name` / `author_url` Discord shows as a
+   clickable "▶ Open in the 3D viewer at m:ss" line above the title (embeds can't have real
+   buttons). People get a meta refresh / `location.replace` to the same `live.html?…&clip=` under
+   `SITE_URL`. `/live.html` without `clip` just 302s to the site with its query. The first links,
+   `/s/<id>`, still give the same page. Unknown or pending ids get a plain card that opens the viewer.
+
+**Abuse limits.** A bot calling the API directly can fake the Origin header, so the real bounds are,
+in the order a create checks them:
+1. **10 creates an hour per caller,** in memory per instance. The caller is the **right-most**
+   `X-Forwarded-For` entry (`clientKey`): Cloud Run's front end appends the address it saw after
+   whatever the client sent. The first version read the first entry, and on 2026-12-09, 11 creates with
+   different made-up first entries all passed. IPv6 is grouped by /64 (`ipKey`), since one connection
+   usually gets a whole /64.
+2. **A bot check.** The viewer sends an invisible reCAPTCHA Enterprise token (action `share`; the
+   script loads only when someone makes a preview, and its badge is hidden behind the notice in the
+   Share popover). The signer asks reCAPTCHA for an assessment and needs: a valid token, for `share`,
+   from an `ALLOWED_HOSTS` page, scoring at least `RECAPTCHA_MIN_SCORE` (0.5). Failures get 403 and
+   are logged as a refused `share-create` with the reason and score (see "Logs" below). It runs after the per-caller limit, so a bot can't
+   spend our assessments (free up to 10k a month), and fails closed if reCAPTCHA is unreachable.
+   Site key `6Ldpr0MuAAAAAPn0AEWdDUIkFOSeME8HicQWR7T-` (score type; domains `mting314.github.io`,
+   `localhost`, `127.0.0.1`).
+3. **A daily cap,** `SHARES_PER_DAY` (default 300), shared by every instance. It's a counter in the
+   Firestore database `hasu-share` (native mode, us-central1), split over 8 documents per day,
+   `shareQuota/<yyyy-mm-dd>-<n>`. A create reads all eight (one batchGet), stops at the cap, else
+   increments a random one with an atomic transform. A TTL policy on `expireAt` removes old days. The
+   first version used one GCS object, and GCS's ~1 write a second per object threw 429s in bursts.
+   Concurrent creates can pass the check together, so the cap can be overshot by about as many
+   requests as arrive at once. Once it's hit, creates return 429 until the next UTC day, and it fails
+   closed if Firestore can't be reached. With the signed size limit, a day's uploads are at most about
+   300 × 11 MB ≈ 3.3 GB, and only checked clips are kept.
+4. **`--max-instances=5`.**
+
+Nothing stops someone repeatedly downloading a public clip (GCS egress); Discord caches the clips it
+embeds.
+
+**Cost alert.** The billing budget "future-name-201021: above last month (hasu share links)"
+(`gcloud billing budgets list --billing-account=0186E9-54F383-377581 --billing-project=future-name-201021`)
+covers the whole project, ll-bot and ll-predictions included. Its amount is *last month's spend*
+(`--last-period-amount`), so no number needed picking, and it emails the billing account's admins
+and users at 120%, 150% and 200% of it, and when the month is forecast to pass 100%. It was created
+once (needs the Cloud Billing Budget API and billing access, so it isn't in `deploy.sh`) with
+`gcloud billing budgets create --billing-account=0186E9-54F383-377581 --billing-project=future-name-201021
+--filter-projects=projects/future-name-201021 --last-period-amount --threshold-rule=percent=1.2
+--threshold-rule=percent=1.5 --threshold-rule=percent=2.0 --threshold-rule=percent=1.0,basis=forecasted-spend
+--display-name="…"`. The emergency
+brake is `SHARES_PER_DAY=0`: `gcloud run services update hasu-asset-signer --region=us-central1
+--update-env-vars=SHARES_PER_DAY=0`, and every create then gets 429.
+
+**Takedowns.** `services/asset-signer/delete-share.sh [--reason TEXT] <id or link>...` deletes a
+share's clip and thumbnail and replaces its meta with a tombstone (`status: "removed"`, with
+`removedAt`, the reason and where it pointed). The link then shows a plain "This clip was removed" card
+with no video, and `done` answers 410. `--list [N]` shows the most recent shares with their live, time
+and title. To make takedowns stick quickly, caches are short:
+- instances re-read a share's meta after 10 minutes;
+- the share page and oEmbed are `max-age=600`, and the ready meta `max-age=300`;
+- clips and thumbnails are `max-age=3600` (GCS's default for public objects; muxed uploads set it
+  too).
+
+So within about an hour no cache we control serves a removed clip. A copy Discord already made of an
+embed it showed is out of our hands.
+
+**Logs.** The clip is rendered and encoded in the sharer's browser; the signer only signs uploads,
+checks them and (for offline renders) muxes the audio in with ffmpeg. Every step that can fail writes
+one JSON line to Cloud Logging (`severity`, `message`, the rest in `jsonPayload`, tied to the request's
+trace):
+
+| `jsonPayload.event` | Logged when |
+| --- | --- |
+| `share-create` | every create: `outcome` `ok` (INFO: id, live, t, seconds, mime, declared bytes, reCAPTCHA `score`, ms) or `refused` (WARNING: `status` and `reason`: validation, `per-caller hourly limit`, `bot check: …`, `unknown live`, `daily cap`) |
+| `share-done` | every done: `ok` (INFO: published `bytes`, `uploadedBytes`, `muxMs`, ms) or `refused` (WARNING: `upload missing` with which file, `upload too large`, `not a video` with the file's first 16 bytes in hex, `this clip was removed`, `unknown share`) |
+| `share-mux` | ffmpeg failed (ERROR, with its stderr). The caller gets 502; the staged upload `u/<id>.*` stays until staging's one-day lifecycle, so it can be looked at or muxed by hand. |
+| `share-create` / `share-done` / `share-report` with `outcome: failed` | anything else threw (GCS, Firestore, reCAPTCHA, signing): ERROR with the message and stack, 502 to the caller |
+| `share-client-failure` | a preview that failed **in the browser** (rendering, encoding, the bot-check script, the PUT to staging, the network): WARNING with `which` (preview or replay), the `stage` it was at, the `error`, live, t, seconds and the user agent |
+
+The browser reports its failures to `POST /api/share/report` (`reportShareFailure` in
+`src/live/shareClip.ts`, fire and forget): origin-checked like the other API routes, at most 20 an
+hour per caller per instance, a body of at most 4 KB of which only those short fields are kept
+(`validateFailureReport`). Failures the signer itself refused aren't reported again.
+
+```sh
+# failures and refusals in the last day
+gcloud logging read 'resource.labels.service_name="hasu-asset-signer" AND jsonPayload.event:"share" AND severity>=WARNING' \
+  --project=future-name-201021 --freshness=1d --format='table(timestamp, severity, jsonPayload.event, jsonPayload.status, jsonPayload.message)'
+# browser-side failures only
+gcloud logging read 'resource.labels.service_name="hasu-asset-signer" AND jsonPayload.event="share-client-failure"' \
+  --project=future-name-201021 --freshness=7d --format=json
+```
+
+`s/<id>.json` also keeps `view` (camera preset, position/target/fov, follow, fan cam, mirror,
+split), so old previews could be re-rendered someday. Re-exporting models doesn't touch existing
+clips: they're snapshots, and the link opens the viewer with the current models. Env:
+`SHARE_BUCKET`, `SHARE_STAGING_BUCKET` (default `<SHARE_BUCKET>-staging`), `SITE_URL`,
+`SHARES_PER_DAY`, `PROJECT_ID`, `FIRESTORE_DATABASE` (`hasu-share`), `RECAPTCHA_SITE_KEY` (none = no
+bot check, for local runs) and `RECAPTCHA_MIN_SCORE`. The Pages build needs `VITE_RECAPTCHA_SITE_KEY`
+(in the workflow). The service account is `objectAdmin` on these two buckets only (still
+`objectViewer` on the asset bucket), `datastore.user` limited by an IAM condition to the `hasu-share`
+database, and `recaptchaenterprise.agent`. `deploy.sh` also creates the Firestore database and its
+TTL policy if missing, and enables the APIs. The site key itself is made once by hand (the command is
+in `deploy.sh`). `deploy.sh` creates both buckets if missing and (re)applies:
+- CORS: PUT/GET from any origin, since uploads need a signature anyway.
+- The lifecycles: 365 days for the public bucket, 1 day for staging.
+- `allUsers:objectViewer`, on the public bucket only.
+- The SA bindings. A local run of the routes needs `GCP_ACCESS_TOKEN`
+(`gcloud auth print-access-token`), which is used for the GCS calls and `signBlob`.
+
+```sh
+curl -s "https://hasu-asset-signer-278890546984.us-central1.run.app/live.html?live=<live>&t=<s>&clip=<id>" | grep og:video
+```
+
 **Deploy / change config**: edit `env.yaml` or `server.mjs`, then
 `services/asset-signer/deploy.sh`. Traffic follows the latest revision; if it was ever pinned (`gcloud run
 services update-traffic --to-revisions=…`, e.g. after testing a `--no-traffic --tag` revision), a deploy
 leaves it on the old one until `gcloud run services update-traffic hasu-asset-signer --region=us-central1
 --to-latest`. It creates the service account if missing, (re)applies the
-three IAM bindings, and runs `gcloud run deploy --source` (1 CPU, 256 MiB, concurrency 250,
+three IAM bindings, sets up the share buckets (above), and runs `gcloud run deploy --source` (1 CPU, 512 MiB, concurrency 250,
 max 5 instances, unauthenticated invocations allowed). Overrides: `GCP_PROJECT`, `GCP_REGION`,
-`CLOUD_RUN_SERVICE`, `HASU_ASSET_BUCKET`, `DEV_KEY_SECRET`. To serve a new site origin, add its
+`CLOUD_RUN_SERVICE`, `HASU_ASSET_BUCKET`, `HASU_SHARE_BUCKET`, `HASU_SHARE_STAGING_BUCKET`, `DEV_KEY_SECRET`. To serve a new site origin, add its
 host to `ALLOWED_HOSTS`; for a new top-level folder, add it to `ALLOWED_PREFIXES`.
 
 **Tests**: `node services/asset-signer/server.test.mjs` (CI runs it before every Pages build).

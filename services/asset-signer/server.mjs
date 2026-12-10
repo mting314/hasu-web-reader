@@ -1,5 +1,6 @@
 import { createHash, timingSafeEqual } from "node:crypto";
 import http from "node:http";
+import { createFirestoreCounter, createGcs, createRecaptchaVerifier, createShareHandler } from "./share.mjs";
 
 /**
  * Cloud Run GCS V4 Signed-URL Redirect Service for hasu-web-reader.
@@ -177,19 +178,34 @@ export function checkRequestOrigin(headers, allowedHosts = DEFAULT_HOSTS) {
 
 /**
  * Build the GCS V4 canonical request, string-to-sign, and unsigned query string.
+ * extraHeaders ([name, value], e.g. a share upload's content-type and x-goog-content-length-range) are
+ * signed beside host, so the request has to send exactly those values.
  */
-export function prepareV4SignInput({ bucket, objectKey, method, serviceAccountEmail, now, expiresSec, extraQuery = [] }) {
+export function prepareV4SignInput({
+  bucket,
+  objectKey,
+  method,
+  serviceAccountEmail,
+  now,
+  expiresSec,
+  extraQuery = [],
+  extraHeaders = [],
+}) {
   const { timestamp, datestamp } = formatGoogDate(now);
   const credentialScope = `${datestamp}/auto/storage/goog4_request`;
   const credential = `${serviceAccountEmail}/${credentialScope}`;
   const resourcePath = `/${encodeRfc3986(bucket)}/${encodeGcsPath(objectKey)}`;
+  const headers = [["host", "storage.googleapis.com"], ...extraHeaders]
+    .map(([k, v]) => [k.toLowerCase(), String(v).trim()])
+    .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
+  const signedHeaders = headers.map(([k]) => k).join(";");
 
   const queryEntries = [
     ["X-Goog-Algorithm", "GOOG4-RSA-SHA256"],
     ["X-Goog-Credential", credential],
     ["X-Goog-Date", timestamp],
     ["X-Goog-Expires", String(expiresSec)],
-    ["X-Goog-SignedHeaders", "host"],
+    ["X-Goog-SignedHeaders", signedHeaders],
     ...extraQuery,
   ];
   const canonicalQuery = queryEntries
@@ -202,8 +218,8 @@ export function prepareV4SignInput({ bucket, objectKey, method, serviceAccountEm
     method,
     resourcePath,
     canonicalQuery,
-    "host:storage.googleapis.com\n",
-    "host",
+    headers.map(([k, v]) => `${k}:${v}\n`).join(""),
+    signedHeaders,
     "UNSIGNED-PAYLOAD",
   ].join("\n");
 
@@ -223,11 +239,14 @@ export function prepareV4SignInput({ bucket, objectKey, method, serviceAccountEm
 }
 
 /**
- * Default GCP Cloud Run signer using Metadata Server + IAM Credentials `signBlob`.
+ * The service account's email and an OAuth token from the Cloud Run metadata server (cached). Used by
+ * the signer below and by the share routes' GCS calls (share.mjs). GCP_ACCESS_TOKEN overrides the token
+ * for a local run (`gcloud auth print-access-token`).
  */
-export function createIamBlobSigner({
+export function createMetadataAuth({
   serviceAccountEmail = process.env.SERVICE_ACCOUNT_EMAIL || "",
   fetchImpl = globalThis.fetch,
+  localToken = process.env.GCP_ACCESS_TOKEN || "",
 } = {}) {
   let cachedEmail = serviceAccountEmail;
   let cachedToken = "";
@@ -246,6 +265,7 @@ export function createIamBlobSigner({
   }
 
   async function getAccessToken() {
+    if (localToken) return localToken;
     const now = Date.now();
     if (cachedToken && now < tokenExpiresAt) return cachedToken;
     if (!inflightToken) {
@@ -267,7 +287,28 @@ export function createIamBlobSigner({
     return inflightToken;
   }
 
-  return async function signUrl({ bucket, objectKey, method, now = new Date(), expiresSec = SIGN_EXPIRES_SEC, extraQuery = [] }) {
+  return { getEmail, getAccessToken };
+}
+
+/**
+ * Default GCP Cloud Run signer using Metadata Server + IAM Credentials `signBlob`.
+ */
+export function createIamBlobSigner({
+  serviceAccountEmail = process.env.SERVICE_ACCOUNT_EMAIL || "",
+  fetchImpl = globalThis.fetch,
+  auth = createMetadataAuth({ serviceAccountEmail, fetchImpl }),
+} = {}) {
+  const { getEmail, getAccessToken } = auth;
+
+  return async function signUrl({
+    bucket,
+    objectKey,
+    method,
+    now = new Date(),
+    expiresSec = SIGN_EXPIRES_SEC,
+    extraQuery = [],
+    extraHeaders = [],
+  }) {
     const [email, token] = await Promise.all([getEmail(), getAccessToken()]);
     const { resourcePath, canonicalQuery, stringToSign } = prepareV4SignInput({
       bucket,
@@ -277,6 +318,7 @@ export function createIamBlobSigner({
       now,
       expiresSec,
       extraQuery,
+      extraHeaders,
     });
     const iamUrl = `https://iamcredentials.googleapis.com/v1/projects/-/serviceAccounts/${encodeURIComponent(
       email
@@ -326,6 +368,8 @@ export function createSignerHandler({
   browserMaxAgeSec = BROWSER_MAX_AGE_SEC,
   stableWindowSec = STABLE_WINDOW_SEC,
   clock = () => Date.now(),
+  /** share.mjs's handler for /api/share and /s/ (null: those paths are plain asset paths, i.e. 403/404) */
+  share = null,
 } = {}) {
   const cache = new Map();
   const inflight = new Map();
@@ -386,6 +430,8 @@ export function createSignerHandler({
       res.end('{"ok":true}');
       return;
     }
+
+    if (share && (await share(req, res, rawPathname))) return;
 
     if (req.method === "OPTIONS") {
       if (!checkRequestOrigin(req.headers, allowedHosts)) {
@@ -454,8 +500,41 @@ export function createSignerHandler({
 }
 
 if (import.meta.url === `file://${process.argv[1]}`) {
-  const server = http.createServer(createSignerHandler());
+  const auth = createMetadataAuth();
+  const signUrl = createIamBlobSigner({ auth });
+  const allowedHosts = parseCsv(process.env.ALLOWED_HOSTS, DEFAULT_HOSTS);
+  const shareBucket = process.env.SHARE_BUCKET || "";
+  const project = process.env.PROJECT_ID || "";
+  const siteKey = process.env.RECAPTCHA_SITE_KEY || "";
+  const share = shareBucket
+    ? createShareHandler({
+        assetBucket: BUCKET,
+        shareBucket,
+        stagingBucket: process.env.SHARE_STAGING_BUCKET || `${shareBucket}-staging`,
+        siteUrl: process.env.SITE_URL || "https://mting314.github.io/hasu-web-reader/",
+        signUrl,
+        gcs: createGcs(auth),
+        checkOrigin: (headers) => checkRequestOrigin(headers, allowedHosts),
+        takeDailyShare: createFirestoreCounter({
+          project,
+          database: process.env.FIRESTORE_DATABASE || "hasu-share",
+          getAccessToken: auth.getAccessToken,
+        }),
+        // without a site key (a local run) there's no bot check
+        verifyHuman: siteKey
+          ? createRecaptchaVerifier({
+              project,
+              siteKey,
+              minScore: Number(process.env.RECAPTCHA_MIN_SCORE) || 0.5,
+              hostnames: allowedHosts,
+              getAccessToken: auth.getAccessToken,
+            })
+          : null,
+        project,
+      })
+    : null;
+  const server = http.createServer(createSignerHandler({ signUrl, allowedHosts, share }));
   server.listen(PORT, () => {
-    console.log(`[asset-signer] listening on :${PORT} for gs://${BUCKET}`);
+    console.log(`[asset-signer] listening on :${PORT} for gs://${BUCKET}${shareBucket ? `, shares in gs://${shareBucket}` : ""}`);
   });
 }

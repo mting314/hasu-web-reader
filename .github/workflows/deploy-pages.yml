@@ -51,6 +51,8 @@ jobs:
         env:
           VITE_BASE_PATH: /hasu-web-reader/
           VITE_ASSET_BASE_URL: https://hasu-asset-signer-278890546984.us-central1.run.app
+          # reCAPTCHA Enterprise site key for share previews (public by design; the signer verifies tokens)
+          VITE_RECAPTCHA_SITE_KEY: 6Ldpr0MuAAAAAPn0AEWdDUIkFOSeME8HicQWR7T-
         run: npm run build
 
       - name: Build pjsk-cast-swap (/hasu-web-reader/pjsk/)
