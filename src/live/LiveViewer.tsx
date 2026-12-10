@@ -18,6 +18,7 @@ import { PREVIEW_BITRATE, currentCast, shareSupported, uploadShare, type Preview
 import { freezeFrame, offlineRenderSupported, renderClip } from "./shareRender";
 import { ReplayBuffer } from "./replayBuffer";
 import { StageTaps } from "./stageTaps";
+import { stageCameras, type FixedView } from "./fixedCamera";
 import LiveBrowser from "./LiveBrowser";
 import { CrashGuard, clearCrashReports, crashReports, type CrashReport } from "./diagnostics";
 import type { StageDiagnostics } from "./LiveStage";
@@ -256,6 +257,7 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
   const [index, setIndex] = useState<LiveIndex | null>(null);
   /** The stream's own camera can be shown: its switcher's track (camera.json) or the songs' timeline cameras. */
   const hasOnAir = !!(index?.camera || index?.timelineCameras?.length);
+  const [fixedView, setFixedViewState] = useState<FixedView | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [playing, setPlaying] = useState(false);
   const [time, setTime] = useState(0);
@@ -286,6 +288,9 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
    * there and treated as off, whatever a live's saved settings say.
    */
   const choreo = !liveId.startsWith("wm-");
+  // the game's Arena / Stand views (fixedCamera.ts) for the venue, on concert stages (a With×MEETS room's
+  // walls stand where the Stand camera would be, and the game offered only its own camera there)
+  const fixedViews: FixedView[] = useMemo(() => (choreo && stageCameras(index?.stage) ? ["arena", "stand"] : []), [choreo, index]);
   const [settings, setSettings] = useState<Settings>(() => {
     try {
       migrateSavedSettings();
@@ -461,6 +466,9 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
   /** Phones: the transport's gear panel (speed, loop, mute, mirror, skeleton, record) is open. */
   const [gearOpen, setGearOpen] = useState(false);
   const gearRef = useRef<HTMLDivElement>(null);
+  /** The camera menu (the game's camera-type sidebar: Dynamic / Arena / Stand view, idol camera) is open. */
+  const [camMenuOpen, setCamMenuOpen] = useState(false);
+  const camMenuRef = useRef<HTMLDivElement>(null);
   const chromeTimerRef = useRef(0);
   const pokeChrome = useCallback(() => {
     setChromeShown(true);
@@ -526,24 +534,29 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
     else window.setTimeout(() => !fullscreenElement() && fake(), 150); // old WebKit returns nothing
   };
   // the controls stay up while the gear panel is open
-  const chromeHidden = fs !== null && !chromeShown && playing && !gearOpen;
+  const chromeHidden = fs !== null && !chromeShown && playing && !gearOpen && !camMenuOpen;
   // the gear panel closes on a tap or click anywhere outside it (a tap on the stage closes it through
   // tapRef, without also toggling the controls) and on Escape
   useEffect(() => {
-    if (!gearOpen) return;
+    if (!gearOpen && !camMenuOpen) return;
     const onDown = (e: PointerEvent) => {
       const t = e.target as Node;
-      if (gearRef.current?.contains(t) || t === stageRef.current?.renderer.domElement) return;
-      setGearOpen(false);
+      if (t === stageRef.current?.renderer.domElement) return;
+      if (!gearRef.current?.contains(t)) setGearOpen(false);
+      if (!camMenuRef.current?.contains(t)) setCamMenuOpen(false);
     };
-    const onKey = (e: KeyboardEvent) => e.key === "Escape" && setGearOpen(false);
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "Escape") return;
+      setGearOpen(false);
+      setCamMenuOpen(false);
+    };
     document.addEventListener("pointerdown", onDown);
     window.addEventListener("keydown", onKey);
     return () => {
       document.removeEventListener("pointerdown", onDown);
       window.removeEventListener("keydown", onKey);
     };
-  }, [gearOpen]);
+  }, [gearOpen, camMenuOpen]);
   useEffect(() => {
     localStorage.setItem(storageKey, JSON.stringify(settings));
     localStorage.setItem(DETAIL_STORAGE_KEY, JSON.stringify(pick(settings)));
@@ -912,7 +925,12 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
   // buttons' 5 s (and puts the controls back the way they were before its first tap), each further tap
   // there adding 5 more
   tapRef.current = (x, y, now) => {
-    if (gearOpen) return setGearOpen(false); // a tap outside the open gear panel only closes it
+    // a tap outside the open gear panel or camera menu only closes it
+    if (gearOpen || camMenuOpen) {
+      setGearOpen(false);
+      setCamMenuOpen(false);
+      return;
+    }
     const r = containerRef.current?.getBoundingClientRect();
     if (!r) return;
     const f = (x - r.left) / r.width;
@@ -1001,6 +1019,7 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
   const setCamera = useCallback((p: CameraPreset) => {
     setCameraState(p);
     setOnAirState(false);
+    setFixedViewState(null);
     const stage = stageRef.current;
     if (stage?.fanCamActive) {
       // a preset hands the view back from the fan cam; she stays followed
@@ -1016,7 +1035,8 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
     setOnAirState(on);
     const stage = stageRef.current;
     if (on) {
-      // the stream's camera replaces following a member and the fan cam
+      // the stream's camera replaces following a member, the fan cam and the Arena / Stand view
+      setFixedViewState(null);
       setFollow(null);
       setFanCam(false);
       stage?.fanCam(null);
@@ -1029,6 +1049,7 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
     setFanCam(false);
     const stage = stageRef.current;
     if (cid !== null) {
+      setFixedViewState(null); // stage.setCamera below takes the view back from a fixed view
       setOnAirState(false); // following her is the viewer's camera, not the stream's
       stage?.setOnAir(false);
     }
@@ -1044,10 +1065,22 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
     setFollow(cid);
     setFanCam(cid !== null);
     if (cid !== null) {
+      setFixedViewState(null);
       setOnAirState(false);
       stageRef.current?.setOnAir(false);
     }
     stageRef.current?.fanCam(cid);
+  }, []);
+
+  /** The game's Arena / Stand view (LiveStage.setFixedView, fixedCamera.ts); null hands the view back to the preset. */
+  const selectFixedView = useCallback((v: FixedView | null) => {
+    setFixedViewState(v);
+    if (v) {
+      setOnAirState(false);
+      setFanCam(false);
+      setFollow(null);
+    }
+    stageRef.current?.setFixedView(v);
   }, []);
 
   const toggleHidden = (cid: number) =>
@@ -1412,6 +1445,8 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
       else if (k === "n" && choreo) update({ minimap: !minimap });
       else if (/^[1-5]$/.test(k)) setCamera(CAMERAS[Number(k) - 1]);
       else if (k === "6" && hasOnAir) setOnAir(!onAir);
+      else if (k === "7" && fixedViews.length) selectFixedView(fixedView === "arena" ? null : "arena");
+      else if (k === "8" && fixedViews.length) selectFixedView(fixedView === "stand" ? null : "stand");
       else if (k === "f") setFollowMember(null);
       else if (k === "v" && follow !== null) startFanCam(fanCam ? null : follow);
       else if (k === "w" && choreo) update({ moves: !moves });
@@ -1740,7 +1775,7 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
               <button
                 key={c}
                 onClick={() => setCamera(c)}
-                className={`rounded px-2 py-0.5 capitalize touch:py-2 ${narrow ? "" : "touch:px-3"} ${camera === c && !onAir ? "bg-amber-500 text-black" : "bg-black/60 text-slate-200 hover:bg-black/80"}`}
+                className={`rounded px-2 py-0.5 capitalize touch:py-2 ${narrow ? "" : "touch:px-3"} ${camera === c && !onAir && !fixedView && !fanCam ? "bg-amber-500 text-black" : "bg-black/60 text-slate-200 hover:bg-black/80"}`}
                 title={`Camera: ${c} (${i + 1})`}
               >
                 {c}
@@ -1764,6 +1799,74 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
               {fs ? <Minimize2 size={14} /> : <Maximize2 size={14} />}
             </button>
           </div>
+          {index && (hasOnAir || fixedViews.length > 0 || index.members.length > 0) && (
+            // the game's camera menu (CameraTypeSelectMenu + CameraFocusTargetSelectMenu): a tab on the right
+            // edge slides out the views it offered (LiveCameraType: Dynamic 1, Arena 2, Stand 3, the idol
+            // camera 4 on a chosen member)
+            <div
+              ref={camMenuRef}
+              // the column between the camera row and the transport (full screen) or the stage's bottom; only
+              // the tab and the panel take taps, so the rest of it is still the stage
+              className={`pointer-events-none absolute z-20 flex items-center transition-opacity duration-300 ${fs ? "bottom-32 right-[max(0.75rem,env(safe-area-inset-right))] top-[calc(max(0.75rem,env(safe-area-inset-top))+3rem)]" : "bottom-2 right-2 top-12"} ${chromeHidden ? "opacity-0" : ""}`}
+            >
+              {camMenuOpen ? (
+                <div
+                  role="dialog"
+                  aria-label="Camera"
+                  className={`max-h-full w-52 overflow-y-auto rounded-lg bg-slate-900/95 p-2 text-xs text-slate-200 shadow-2xl ring-1 ring-slate-700 ${chromeHidden ? "" : "pointer-events-auto"}`}
+                >
+                  <div className="mb-1.5 flex items-center justify-between px-1">
+                    <span className="font-medium text-slate-400">Camera</span>
+                    <button onClick={() => setCamMenuOpen(false)} className="rounded p-1 text-slate-400 hover:text-white" aria-label="Close the camera menu">
+                      <ChevronRight size={14} />
+                    </button>
+                  </div>
+                  {hasOnAir && (
+                    <CamMenuItem active={onAir} onClick={() => setOnAir(!onAir)} label="Dynamic view" sub="ダイナミックビュー" title="The stream's own camera (6)" />
+                  )}
+                  {fixedViews.map((v) => (
+                    <CamMenuItem
+                      key={v}
+                      active={fixedView === v}
+                      onClick={() => selectFixedView(fixedView === v ? null : v)}
+                      label={v === "arena" ? "Arena view" : "Stand view"}
+                      sub={v === "arena" ? "アリーナビュー" : "スタンドビュー"}
+                      title={v === "arena" ? "A fixed camera at the stage's edge (7). Drag to turn, right-drag or two fingers to slide, wheel or pinch to zoom" : "A fixed camera in the stands (8). Drag to turn, right-drag or two fingers to slide, wheel or pinch to zoom"}
+                    />
+                  ))}
+                  {index.members.length > 0 && (
+                    <>
+                      <div className="mb-1 mt-2 px-1 text-slate-400">
+                        Idol camera <span className="font-jp text-[10px] text-slate-500">アイドルカメラ</span>
+                      </div>
+                      <div className="grid grid-cols-2 gap-0.5">
+                      {index.members.map((m) => (
+                        <button
+                          key={m.characterId}
+                          onClick={() => startFanCam(fanCam && follow === m.characterId ? null : m.characterId)}
+                          className={`flex min-w-0 items-center gap-1.5 rounded px-1.5 py-1.5 text-left touch:py-2 ${fanCam && follow === m.characterId ? "bg-amber-500/20 text-amber-200 ring-1 ring-amber-500/60" : "hover:bg-slate-800"} ${onStage.has(m.characterId) ? "" : "opacity-50"}`}
+                        >
+                          <span className="h-2.5 w-2.5 shrink-0 rounded-full" style={{ background: MEMBER_COLORS[m.characterId] }} />
+                          <span className="truncate">{m.name}</span>
+                        </button>
+                      ))}
+                      </div>
+                    </>
+                  )}
+                </div>
+              ) : (
+                <button
+                  onClick={() => setCamMenuOpen(true)}
+                  className={`flex items-center gap-1 rounded-l-lg rounded-r bg-black/60 py-3 pl-1.5 pr-1 text-slate-200 hover:bg-black/80 ${chromeHidden ? "" : "pointer-events-auto"} ${onAir || fixedView || fanCam ? "text-amber-300" : ""}`}
+                  aria-label="Camera menu"
+                  title="Camera: the game's Dynamic / Arena / Stand views and the idol camera"
+                >
+                  <ChevronLeft size={14} />
+                  <Video size={16} />
+                </button>
+              )}
+            </div>
+          )}
           {showDiag && (
             // keyed so it re-reads the stored reports when CrashGuard finds one (after the panel opened)
             <DiagnosticsPanel
@@ -2259,7 +2362,7 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
           <div className="touch:hidden">
             <div><kbd>Space</kbd> play · <kbd>,</kbd>/<kbd>.</kbd> frame · <kbd>←</kbd>/<kbd>→</kbd> ±5s (<kbd>Shift</kbd> ±1s)</div>
           <div><kbd>[</kbd>/<kbd>]</kbd> speed · hold <kbd>Z</kbd> 0.5× (<kbd>Shift</kbd> 0.25×) · <kbd>A</kbd>/<kbd>B</kbd>/<kbd>L</kbd>/<kbd>C</kbd> loop{choreo && <> · <kbd>S</kbd> save loop</>}</div>
-          <div>{choreo && <><kbd>M</kbd> mirror · <kbd>K</kbd> skeleton · </>}<kbd>P</kbd> plain{choreo && <> · <kbd>N</kbd> minimap</>} · <kbd>1</kbd>–<kbd>5</kbd> cameras{hasOnAir ? <> · <kbd>6</kbd> on air</> : null} · <kbd>F</kbd> unfollow · <kbd>V</kbd> fan cam{choreo && <> · <kbd>D</kbd> split</>}</div>
+          <div>{choreo && <><kbd>M</kbd> mirror · <kbd>K</kbd> skeleton · </>}<kbd>P</kbd> plain{choreo && <> · <kbd>N</kbd> minimap</>} · <kbd>1</kbd>–<kbd>5</kbd> cameras{hasOnAir ? <> · <kbd>6</kbd> on air</> : null}{fixedViews.length ? <> · <kbd>7</kbd> arena · <kbd>8</kbd> stand</> : null} · <kbd>F</kbd> unfollow · <kbd>V</kbd> fan cam{choreo && <> · <kbd>D</kbd> split</>}</div>
           <div>{choreo && <><kbd>W</kbd> spin &amp; walk cues · </>}{!audioOnly && <><kbd>T</kbd> 3D stage · </>}{index?.covers?.length && !audioOnly ? <><kbd>I</kbd> still images · </> : null}<kbd>R</kbd> record · <kbd>G</kbd> performance</div>
           <div>Drag to orbit, right-drag to pan, wheel to zoom. Fan cam: drag to turn, right-drag to slide, wheel to zoom.</div>
             </div>
@@ -2572,6 +2675,20 @@ function Spark({ label, history, pick, format }: {
 }
 
 /** A checkbox row in the View panel, with its title as touch-screen help. */
+/** An entry of the camera menu: a view's name and the game's Japanese name; highlighted while in use. */
+function CamMenuItem({ active, onClick, label, sub, title }: { active: boolean; onClick: () => void; label: string; sub: string; title: string }) {
+  return (
+    <button
+      onClick={onClick}
+      title={title}
+      className={`mb-0.5 flex w-full items-baseline gap-1.5 rounded px-2 py-1.5 text-left touch:py-2 ${active ? "bg-amber-500/20 text-amber-200 ring-1 ring-amber-500/60" : "hover:bg-slate-800"}`}
+    >
+      <span className="font-medium">{label}</span>
+      <span className="font-jp text-[10px] text-slate-400">{sub}</span>
+    </button>
+  );
+}
+
 /**
  * Phones' speed control (the gear panel), like YouTube's and Netflix's: the speed in large type, a slider
  * that snaps to RATES with a notch and label at each, and − / + a notch at a time. The notches are evenly

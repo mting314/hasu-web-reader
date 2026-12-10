@@ -39,6 +39,7 @@ import { BUILTIN_UNLIT_TEXTURE, TvScreens, imagesAt, placeProp, prepareProp, pro
 import { FootShadow, footShadowOn } from "./footShadow";
 import { broadcastPose, programCamera, type CameraJson, type CameraPose } from "./broadcastCamera";
 import { BroadcastTargetCamera, IdolCamera, IdolCameraInput, type FocusTarget } from "./idolCamera";
+import { FixedCamera, stageCameras, type FixedView } from "./fixedCamera";
 import { TimelineCameraPlayer } from "./timelineCamera";
 import { TimedAssets, wallSecondsAt, type TimedJson } from "./timedAssets";
 
@@ -411,6 +412,9 @@ export class LiveStage {
   fanCamActive = false;
   /** The fan cam (the game's IdolTargetingCamera) and its gestures on the canvas. */
   private readonly idolCam = new IdolCamera();
+  /** The venue's Arena and Stand views (fixedCamera.ts; null without its camera settings), and the one in use. */
+  private readonly fixedCams: Record<FixedView, FixedCamera> | null;
+  fixedView: FixedView | null = null;
   private idolInput: IdolCameraInput;
   /** The broadcast switcher's Target cameras by camera id, started when one comes on air. */
   private targetCams = new Map<number, BroadcastTargetCamera>();
@@ -569,6 +573,8 @@ export class LiveStage {
     private assetBase: string,
     private liveBase: string,
   ) {
+    const fixed = stageCameras(index.stage);
+    this.fixedCams = fixed ? { arena: new FixedCamera(fixed.arena), stand: new FixedCamera(fixed.stand) } : null;
     this.lips = new LipStore(liveBase, index.chunkSeconds);
     this.subs = new SubBoneStore(liveBase, index.chunkSeconds);
     fetch(`${liveBase}/expressions.json`)
@@ -617,7 +623,12 @@ export class LiveStage {
     container.appendChild(this.renderer.domElement);
     this.renderer.domElement.style.display = "block";
     this.controls = new OrbitControls(this.camera, this.renderer.domElement);
-    this.idolInput = new IdolCameraInput(this.renderer.domElement, () => (this.fanCamActive && !this.lent ? this.idolCam : null), () => this.invalidate());
+    // the idol camera's gestures drive it or the Arena / Stand view; neither while the costume picker has the canvas
+    this.idolInput = new IdolCameraInput(
+      this.renderer.domElement,
+      () => (this.lent ? null : this.fanCamActive ? this.idolCam : this.fixedView ? (this.fixedCams?.[this.fixedView] ?? null) : null),
+      () => this.invalidate(),
+    );
     this.controls.enableDamping = true;
     this.controls.target.set(0, 1.0, 0);
     this.controls.addEventListener("change", () => this.invalidate());
@@ -858,11 +869,12 @@ export class LiveStage {
    * instead of orbiting. null turns it off.
    */
   fanCam(cid: number | null) {
+    if (cid !== null && this.fixedView) this.fixedView = null;
     this.follow = cid;
     this.fanCamActive = cid !== null;
     this.idolCam.reset(); // SetTargetIdol / Enable: the default framing
-    this.idolInput.enabled = this.fanCamActive;
-    this.controls.enabled = !this.fanCamActive && !this.onAir;
+    this.idolInput.enabled = this.fanCamActive || this.fixedView !== null;
+    this.controls.enabled = !this.fanCamActive && !this.onAir && !this.fixedView;
     if (!this.fanCamActive) {
       this.camera.fov = DEFAULT_FOV;
       this.camera.up.set(0, 1, 0);
@@ -879,7 +891,48 @@ export class LiveStage {
     return m?.present && head ? { head, hips: [-m.hips.x, m.hips.y, m.hips.z] } : null;
   }
 
+  /** The venue's fixed views the camera menu can offer: Arena and Stand, when its settings were exported. */
+  get fixedViews(): FixedView[] {
+    return this.fixedCams ? ["arena", "stand"] : [];
+  }
+
+  /**
+   * The game's Arena view or Stand view (LiveCameraType 2 / 3, FesLiveFixedCamera): the venue's fixed camera,
+   * reset to its default framing, which the idol camera's gestures turn, slide and zoom within its limits.
+   * null hands the view back to the last preset.
+   */
+  setFixedView(view: FixedView | null) {
+    if (view && !this.fixedCams) return;
+    if (view) {
+      if (this.onAir) this.setOnAir(false);
+      if (this.fanCamActive) {
+        this.fanCamActive = false;
+        this.follow = null;
+      }
+      this.fixedCams![view].reset(); // Enable → ResetToDefaultAngle
+    }
+    this.fixedView = view;
+    this.idolInput.enabled = view !== null || this.fanCamActive;
+    this.controls.enabled = !view && !this.fanCamActive && !this.onAir;
+    if (!view) {
+      this.camera.fov = DEFAULT_FOV;
+      this.camera.up.set(0, 1, 0);
+      this.camera.updateProjectionMatrix();
+      this.setCamera(this.lastPreset);
+    }
+    this.invalidate();
+  }
+
   setCamera(preset: CameraPreset) {
+    if (this.fixedView) {
+      // a preset takes the view back from the Arena / Stand camera
+      this.fixedView = null;
+      this.idolInput.enabled = this.fanCamActive;
+      this.controls.enabled = !this.fanCamActive && !this.onAir;
+      this.camera.fov = DEFAULT_FOV;
+      this.camera.up.set(0, 1, 0);
+      this.camera.updateProjectionMatrix();
+    }
     if (this.onAir) this.setOnAir(false); // a preset takes the view back from the stream's camera
     this.lastPreset = preset;
     this.cameraTouched = false;
@@ -2564,7 +2617,7 @@ export class LiveStage {
         if (this.timed.animating) this.dirty = true; // the sparkles keep moving
       }
     }
-    if (this.follow !== null && !this.fanCamActive) {
+    if (this.follow !== null && !this.fanCamActive && !this.fixedView) {
       const m = this.members.get(this.follow);
       if (m?.present) {
         const goal = new THREE.Vector3(m.hips.x, this.controls.target.y, m.hips.z);
@@ -2582,7 +2635,8 @@ export class LiveStage {
       // split view mirrors the main camera through the orbit target: keep it on her head
       if (target) this.controls.target.set(-target.head[0], target.head[1], target.head[2]);
       if (this.idolCam.settling) this.dirty = true;
-    } else if (this.onAir && (this.cameraTrack || this.timelineCams)) this.applyBroadcastCamera(t);
+    } else if (this.fixedView && this.fixedCams) this.applyCameraPose(this.fixedCams[this.fixedView].pose());
+    else if (this.onAir && (this.cameraTrack || this.timelineCams)) this.applyBroadcastCamera(t);
     else this.controls.update();
     this.render();
   }
@@ -2593,6 +2647,10 @@ export class LiveStage {
    */
   setOnAir(on: boolean) {
     if (on === this.onAir) return;
+    if (on && this.fixedView) {
+      this.fixedView = null;
+      this.idolInput.enabled = this.fanCamActive;
+    }
     this.onAir = on;
     this.controls.enabled = !on;
     if (!on) {
