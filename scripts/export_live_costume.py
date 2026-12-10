@@ -534,12 +534,16 @@ class CostumeExporter:
             self.notes.append(f"SMR {go.m_Name}: no node or mesh, skipped")
             return
         mesh = mesh_r.read()
-        # Material slots, resolved before anything is written. A few bodies keep a template's face meshes
-        # under the head with every slot empty (Tsuzuri's 3005102203); exported, they drew in glTF's default
-        # white over her face. They have nothing to draw with, so they're left out (what the game shows for them
-        # is unchecked: that costume isn't in any recording). Empty slots among filled ones would shift the
-        # primitives off their Unity slot indices, which tracks address, and a slot whose material won't load is
-        # a broken export, not an empty slot: both stop the export.
+        # Bones and material slots, resolved before anything is written. Tsuzuri's 3005102203 keeps a
+        # template's face meshes under her head with every bone null (and no root bone), two of them with every
+        # slot empty too (audit_costumes.py finds no other such renderer): nothing places them, and the empty
+        # ones drew in glTF's default material. What the game shows for them is unchecked (that costume isn't in
+        # any recording), so they're left out. Empty slots among filled ones would shift the primitives off
+        # their Unity slot indices, which tracks address, and a slot whose material won't load is a broken
+        # export, not an empty slot: both stop the export.
+        if r.m_Bones and not any(b.m_PathID for b in r.m_Bones) and not r.m_RootBone.m_PathID:
+            self.notes.append(f"SMR {go.m_Name}: no bones, skipped")
+            return
         slots = []
         for k in range(len(mesh.m_SubMeshes)):
             pptr = r.m_Materials[k] if k < len(r.m_Materials) else None

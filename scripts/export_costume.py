@@ -334,6 +334,27 @@ class CostumeExporter:
             print(f"  [skip] renderer on {go['m_Name']}: no node/mesh")
             return
         mesh = mesh_obj.read()
+        # Bones and material slots, checked before anything is written. Tsuzuri's 3005102203 keeps a
+        # template's face meshes under her head with every bone null (and no root bone), two of them with
+        # every slot empty too: nothing places them, and exported unskinned they floated by her head, the
+        # empty ones in three's default material (audit_costumes.py finds no other such renderer). What
+        # the game shows for them is unchecked, so they're left out. Empty slots among filled ones would
+        # shift the primitives off their Unity slot indices, and a material in no bundle is a broken export.
+        bones_pptr = tt.get("m_Bones", [])
+        root_pptr = tt.get("m_RootBone")
+        if bones_pptr and not any(b["m_PathID"] for b in bones_pptr) and not (root_pptr and root_pptr["m_PathID"]):
+            print(f"  [skip] renderer on {go['m_Name']}: no bones")
+            return
+        slots = tt["m_Materials"]
+        empty = [k for k in range(len(mesh.m_SubMeshes)) if k >= len(slots) or not slots[k]["m_PathID"]]
+        if len(empty) == len(mesh.m_SubMeshes):
+            print(f"  [skip] renderer on {go['m_Name']}: no materials")
+            return
+        if empty:
+            raise ValueError(f"renderer on {go['m_Name']}: material slots {empty} empty among filled ones")
+        for k in range(len(mesh.m_SubMeshes)):
+            if self.resolve(robj.assets_file, slots[k]) is None:
+                raise ValueError(f"renderer on {go['m_Name']}: material slot {k} in no loaded bundle")
         h = MeshHandler(mesh)
         h.process()
         nv = h.m_VertexCount
@@ -411,11 +432,8 @@ class CostumeExporter:
             stride = 2 if h.m_Use16BitIndices else 4
             first = sm.firstByte // stride
             tri = idx[first:first + sm.indexCount].reshape(-1, 3)[:, [0, 2, 1]]  # reverse winding
-            prim = {"attributes": attrs, "indices": self.glb.accessor(tri.reshape(-1), "SCALAR", ctype=5125)}
-            if si < len(tt["m_Materials"]):
-                mi = self.material(robj.assets_file, tt["m_Materials"][si])
-                if mi is not None:
-                    prim["material"] = mi
+            prim = {"attributes": attrs, "indices": self.glb.accessor(tri.reshape(-1), "SCALAR", ctype=5125),
+                    "material": self.material(robj.assets_file, slots[si])}
             if targets:
                 prim["targets"] = targets
             prims.append(prim)
