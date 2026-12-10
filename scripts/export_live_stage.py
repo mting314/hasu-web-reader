@@ -16,6 +16,9 @@ writes <out>/<stage>.glb and <out>/<stage>_report.json:
 - Reflection probes with custom cubemaps: scenes[0].extras.reflectionProbes (position, box,
   intensity, the six cubemap faces as glTF images), reflected by the PBR lightbake variants.
 - Bloom: scenes[0].extras.bloom = the scene volume's InspixBloomVolume values, or false (rooms).
+- Main light: scenes[0].extras.mainLight = the directional light's colour, intensity, direction (towards
+  the light, glTF space) and culling mask; node extras.layer = the GameObject's layer where it isn't 0.
+  Meshes with RS_Ocean carry TANGENT (as export_live_costume.py: x mirrored, w negated).
 - Materials: base colour factor/texture, alpha mode and culling from the Unity material; extras
   unityShader, additive (One/One blending), lightMap (glTF texture index of _Default_LightMap,
   kept for older viewers) and unity = {floats, colors, textures: {slot: glTF texture index}} with
@@ -52,11 +55,16 @@ import unity_assets as UA
 import pygltflib as G
 from UnityPy.helpers.MeshHelper import MeshHandler
 
-BASE_SLOTS = ("_Base_color", "_BaseMap", "_MainTex", "_Base", "_BaseColorMap", "_Texture2D")
-# Texture slots embedded besides the base texture: what the lightbake shaders sample, and the
-# With×MEETS rooms' Ip0013/BG/unlit_lightmap_uv2_cull (its own lightmap on uv2, not Unity's).
-LIGHTBAKE_SLOTS = ("_Default_LightMap", "_A_Lightmap", "_Mask", "_NormalMap", "_MetallicMap", "_LightMap")
+BASE_SLOTS = ("_Base_color", "_BaseMap", "_MainTex", "_Base", "_BaseColorMap", "_Texture2D", "_MainTexture")
+# Texture slots embedded besides the base texture: what the lightbake shaders sample, the
+# With×MEETS rooms' Ip0013/BG/unlit_lightmap_uv2_cull (its own lightmap on uv2, not Unity's),
+# RS_Ocean's two normal maps and environment mask, RS_SkyDomeRepeat_MultiTex's second layer and
+# RS_Glow's emission map.
+LIGHTBAKE_SLOTS = ("_Default_LightMap", "_A_Lightmap", "_Mask", "_NormalMap", "_MetallicMap", "_LightMap",
+                   "_Nornal", "_Sub_Normal", "_EnvironmentTexture", "_SubTex", "_EmitionMap")
 ADDITIVE_SHADERS = ("Inspix/InGame/Light/", "Densyoku", "rs_penlight", "RS_Fixture2504")
+# Shaders whose programs read the mesh tangents (RS_Ocean builds its normal from them)
+TANGENT_SHADERS = ("RS_Ocean",)
 
 
 def forward_pass(form: dict) -> dict | None:
@@ -245,6 +253,14 @@ class StageExporter:
             nrm = np.asarray(h.m_Normals, np.float64).reshape(V, -1)[used, :3] * [-1, 1, 1]
             nrm /= np.linalg.norm(nrm, axis=1, keepdims=True) + 1e-12
             attrs["NORMAL"] = self.out.accessor(nrm, FLOAT, "VEC3", 34962)
+        shaders = [(self.out.g.materials[self.material(m)].extras or {}).get("unityShader", "")
+                   for m in (try_deref(mr) for _, mr in parts) if m is not None]
+        if h.m_Normals and h.m_Tangents and any(t in s for s in shaders for t in TANGENT_SHADERS):
+            # as export_live_costume.py: x mirrored with the positions, w negated with the winding
+            tan = np.asarray(h.m_Tangents, np.float64).reshape(V, 4)[used] * [-1, 1, 1, -1]
+            tan[:, :3] /= np.linalg.norm(tan[:, :3], axis=1, keepdims=True) + 1e-12
+            tan[:, 3] = np.where(tan[:, 3] < 0, -1.0, 1.0)
+            attrs["TANGENT"] = self.out.accessor(tan, FLOAT, "VEC4", 34962)
         for k, uv in enumerate((h.m_UV0, h.m_UV1, h.m_UV2)):
             if uv:
                 uv = np.asarray(uv, np.float64).reshape(V, -1)[used, :2].copy()
@@ -296,6 +312,8 @@ class StageExporter:
                 return
             i = len(nodes)
             node = G.Node(name=go.m_Name, children=[], extras={"pid": o.path_id})
+            if go.m_Layer:  # for the main light's culling mask (scenes[0].extras.mainLight)
+                node.extras["layer"] = int(go.m_Layer)
             lp, lr, ls = t.m_LocalPosition, t.m_LocalRotation, t.m_LocalScale
             tt = UA.unity_to_gltf_t(np.array([lp.x, lp.y, lp.z], float))
             rr = UA.unity_to_gltf_q(np.array([lr.x, lr.y, lr.z, lr.w], float))
@@ -327,8 +345,11 @@ class StageExporter:
             nodes.append(b)
             nodes[0].children.append(len(nodes) - 1)
         g.nodes = nodes
-        g.scenes = [G.Scene(name=self.stage, nodes=[0], extras={"reflectionProbes": self.probes(by_type),
-                                                                "bloom": self.bloom()})]
+        extras = {"reflectionProbes": self.probes(by_type), "bloom": self.bloom()}
+        light = self.main_light(by_type)
+        if light:
+            extras["mainLight"] = light
+        g.scenes = [G.Scene(name=self.stage, nodes=[0], extras=extras)]
         g.scene = 0
         out_dir.mkdir(parents=True, exist_ok=True)
         glb = out_dir / f"{self.stage}.glb"
@@ -354,6 +375,31 @@ class StageExporter:
                 continue
             return {k: t[k]["m_Value"] for k in ("iteration", "threshold", "intensity", "tempTexRes")}
         return False
+
+    def main_light(self, by_type) -> dict | None:
+        """The scene's directional light (ChLight, its only Light): URP's main light. Colour, intensity,
+        the direction towards the light in glTF space, and the culling mask: URP lights a renderer with
+        it only if the mask has the renderer's layer (unity_LightData.z, read by the URP Lit programs:
+        RS_LightBake_Ref, RS_Ocean). The concert halls' ChLight lights layer 21 (the members) alone,
+        most outdoor stages and rooms every layer."""
+        for o in by_type["Light"]:
+            tt = o.read_typetree()
+            go = o.read().m_GameObject.read()
+            if tt.get("m_Type") != 1 or not tt.get("m_Enabled", 1) or not go.m_IsActive:
+                continue
+            m = np.eye(4)
+            t = go.m_Transform.read()
+            while t is not None:
+                lp, lr, ls = t.m_LocalPosition, t.m_LocalRotation, t.m_LocalScale
+                m = trs_mat([lp.x, lp.y, lp.z], [lr.x, lr.y, lr.z, lr.w], [ls.x, ls.y, ls.z]) @ m
+                t = try_deref(t.m_Father).read() if t.m_Father.m_PathID else None
+            forward = m[:3, 2] / (np.linalg.norm(m[:3, 2]) + 1e-12)
+            c = tt["m_Color"]
+            return {"name": go.m_Name, "color": [round(float(c[k]), 6) for k in "rgb"],
+                    "intensity": float(tt.get("m_Intensity", 1.0)),
+                    "direction": [round(float(x), 6) for x in UA.unity_to_gltf_t(-forward)],
+                    "cullingMask": int(tt["m_CullingMask"]["m_Bits"])}
+        return None
 
     def probes(self, by_type) -> list[dict]:
         """Reflection probes with custom cubemaps: position (glTF space), box, intensity and the six faces
@@ -435,6 +481,8 @@ class StageExporter:
                 return
             self.out.g.meshes.append(gm)
             extras = {"renderer": path}
+            if node.extras.get("layer"):
+                extras["layer"] = node.extras["layer"]
             if not r.get("m_Enabled", 1):
                 extras["rendererEnabled"] = False
                 self.stats["disabled renderers"] += 1

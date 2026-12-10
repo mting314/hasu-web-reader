@@ -930,12 +930,44 @@ The viewer's fan cam is the game's idol camera, and On air plays the switcher's 
   _BaseColor_intensity × clamp(vertexColour + _VertexColor) × _Default_LightMap(uv1) + Σ_c
   _A_Lightmap(uv2).c × _A_Lightmap_c_Intensity × _A_Lightmap_c` (c = R, G, B, A light layers).
   That is the output of `RS_LightBake_Add*`. `RS_LightBake_Ref` (stage floor) and `RS_FlowerSeal`
-  use it as the **albedo** of URP Lit instead: ambient is 0 (Skybox ambient, intensity 0) and
-  `ChLight`'s culling mask (layer 21) leaves the floor (layer 0) unlit, so they show only the
-  reflection probe (custom cubemaps, `scenes[0].extras.reflectionProbes`; ported). **The scene has no
-  other Light** (ChLight is its only `Light`, and no code creates one): the light pools on the floor
-  are the fixtures' `BeamDecal` projector meshes drawn over it (see "Moving lights" below), not
-  additional lights, so the PBR branch has no light term to add.
+  use it as the **albedo** of URP Lit instead: the reflection probe (custom cubemaps,
+  `scenes[0].extras.reflectionProbes`) plus `ChLight` where its culling mask has the renderer's layer
+  (URP's `unity_LightData.z`, read by the forward program). **The scene has no other Light** (ChLight
+  is its only `Light`, and no code creates one): the light pools on the floor are the fixtures'
+  `BeamDecal` projector meshes drawn over it (see "Moving lights" below), not additional lights.
+  Every lightbake shader defaults an unassigned `_Default_LightMap` or `_A_Lightmap` to **white**
+  (the hall's stage floor and flower seal have no `_A_Lightmap`; RS_LightMap_Unlit* and
+  `_Add_Both_Simple` have no layers at all), so the viewer routes them by shader name.
+- **Main light per stage** (`scenes[0].extras.mainLight`, node `extras.layer`): ChLight's culling mask
+  is layer 21 (the members) on 02, 04, 19, 21-23, 25, 26, 30, 33, 35, 37-39 (the halls among them), and **every layer**
+  on 01, 03, 06, 07, 09, 15, 18, 27-29, 32, 34, 36, 40, 41 (most rooms, the beach). There it lights
+  the URP Lit floors: the beach floor (A Day in Summer Light, no timelines) drew black without it.
+  ChLight casts no shadows anywhere. Not applied: the ambient term (vertex SH × diffuse): the
+  scenes save `m_AmbientIntensity` 0 or 1 but a probe that doesn't follow it (≈0.17 on most, 0 on
+  02/04/07), and which one the player uses isn't in the data; and `_NormalMap`.
+- **Unported shaders are left out**, not drawn as a flat texture (`LiveStage.prepareVenue`; the
+  diagnostics list them as "venue parts not drawn"). `uv run python -I scripts/audit_live_shaders.py
+  <dir with stage/ prop/ item/> --unported` lists what still needs a port. As of 2026-12-10: URP Lit
+  (s32's floor, the hall's front tables on 01/18, penlight holders; items' glasses lenses and props
+  still draw it flat), `RS_Shadow_Alpha` (38/39 curtain shadows), `RS_Kirakira_Byoubu_2510` (37's
+  folding screens), URP Particles/Unlit, `RS_VertexWind` (02's tanzaku) and `RS_Cutout*` (04).
+- **The beach's sea, its reflection and the moons** (`stageLighting.ts` `createOceanMaterial`,
+  `createUnlitGraphMaterial`): `RS_Ocean` builds its normal from the tangent frame alone (tangent-space z
+  dropped) and `Kaigan_Sea` has no tangents. A mesh without them gets **TANGENT (1, 0, 0, 1)** (and NORMAL
+  (0, 0, 1)), measured on Metal in Unity 2022.3.62f2 (the game's version) and 6000.7 with a probe shader
+  (a quad without tangents drawn into a float target through a CommandBuffer; `GL` + `DrawMeshNow` draws
+  nothing in 2022.3 batch mode). Running 2022.3 here: install it with the Unity CLI (`~/.unity/bin/unity
+  install 2022.3.62f2 -d .inspect-tmp/unity-2022.3.62f2`; `/Applications` needs admin), get Santa approval
+  for its ad-hoc-signed tools (`Tools/netcorerun/netcorerun`, `Tools/UnityShaderCompiler`,
+  `Tools/ilpp/Unity.ILPP.Runner/Unity.ILPP.Runner`, `Tools/ilpp/Unity.ILPP.Trigger/Unity.ILPP.Trigger`;
+  `internalfb.com/intern/appvote/<sha256>?origin=santa&uuid=<IOPlatformUUID>`), and launch it from
+  Terminal.app: launched from the agent session its Package Manager is killed and macOS's Metal compiler
+  can't write its module cache (`com.apple.metalfe`: Operation not permitted), so no shader builds. `RS_VertexWind_Alpha`
+  and `RS_Glow` (Shader Graph unlit) have an alpha-to-mask branch, but URP 14 sets
+  `_AlphaToMaskAvailable` only in the opaque pass (`DrawObjectsPass`: MSAA > 1 and opaque) and both sit in
+  the transparent queue (3000, 2952), so their alpha is the texture's. (The live view does render with
+  MSAA: `AlphaBlendCamera`'s ctor, 5.1.0 RVA 0x4F3CF08, takes its render textures' sample count from the
+  URP asset's `m_MSAA`, field 0x5C.) Unity's `_TimeParameters.x` is the playback time (`venueClock`).
 - **Bloom** (`src/live/bloom.ts`): the venue scene's only volume is a global `Volume` with
   `GlobalVolumeProfile2504` holding one `Inspix.PostProcessing.InspixBloomVolume` (iteration 4,
   threshold 1, intensity 1.5, tempTexRes 0.75; lowResolution not overridden, so the ctor default
