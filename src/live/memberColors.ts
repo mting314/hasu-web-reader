@@ -5,3 +5,9 @@ export const MEMBER_COLORS: Record<number, string> = {
   1041: "#a2d7dd", 1042: "#fad764", 1043: "#9d8de2",
   1051: "#1ebecd", 1052: "#f08a5d",
 };
+
+/** Each member's name in English (the Fes×LIVE browser, the cast editor). */
+export const MEMBER_NAMES_EN: Record<number, string> = {
+  1021: "Kozue", 1022: "Tsuzuri", 1023: "Megumi", 1031: "Kaho", 1032: "Sayaka", 1033: "Rurino",
+  1041: "Ginko", 1042: "Kosuzu", 1043: "Hime", 1051: "Izumi", 1052: "Ceras",
+};

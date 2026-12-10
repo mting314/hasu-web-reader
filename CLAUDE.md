@@ -1066,6 +1066,37 @@ the 369 With×MEETS ones, plus 4 `cover_image`s; the asset server no longer serv
 `live/thumbnails/<uuid>.webp`. Re-run it after exporting a live; archives without an export are listed
 locked.
 
+### Cast editor: any costume or character for a member (`src/live/wardrobe.ts`, `CastEditor.tsx`)
+
+Each Members row has a member menu (draw her slot as another character) and a costume picker (a modal
+of thumbnails, plus whose recorded motion drives the slot). `LiveStage.setCast` applies them; the URL
+carries them in one compact `?cast=` (`wardrobe.ts` has the codec: a token per member in index.json order,
+e.g. `319g1` = series 3019, Ginko, variant 01; `@e` = Sayaka's motion; 11 swaps fit in ~65 characters), so
+Share links keep the cast. A cast costume that can't load falls back to the recorded one. What makes it
+work, and the traps:
+- **Any avatar takes any recording.** Every live costume's avatar has the same humanoid bones and the
+  same 16/26 sub-bone order (checked across characters), so the muscles drive any costume. A cast
+  costume replaces every recorded period (`Member.worn`, keeping each period's spawn root), so every
+  `costumeEntryAt` caller (loading, lowMemory sweep, shadows) follows it.
+- **Placement:** height scales by the worn avatar's humanScale (feet on the floor), ground position by
+  the recorded costume's, so a taller body keeps the recorded formation instead of spreading ~11%.
+  Another character's body keeps its own helper-bone offsets (only the packet's rotations apply).
+- **Expressions don't carry over by index**: each character has her own ExpressionSettings list (Kaho
+  20, Kozue 31, Hime 25 with `-02` keys, Kaho's `laught` typo), so `expressionRemap` maps the source's
+  indices onto the worn face by key, label, key words, then the normal face. A disabled slot maps as the
+  face her own rig draws for it (`face.ts` `RETIRED_SLOTS`); FaceRig looks slots up by `index`.
+- **Slot reassign** (`source`): the source's muscles, rotation, face, lips and props, at the slot's own
+  ground position (its position track).
+- **Catalog:** `scripts/build_live_costume_catalog.py` → `public/data/live_costumes.json` (committed):
+  every costume model in masterdata (`costumemodels.tsv`, 473), which the viewer can load, where each was
+  worn. Labels are the masterdata series names ("Live costume 01"): nothing in the data gives a costume
+  its own title or song, and naming them after the songs a live shows them in is wrong (unit costumes
+  appear in other songs), so don't. Re-run after exporting costumes, lives or thumbnails.
+- **Thumbnails** (`live/costume-thumb/<id>.webp`, their own folder so they don't re-version the
+  costume folders): rendered by the viewer itself, `scripts/costume_thumbs_driver.js` in the page
+  (each costume on one slot at a standing MC moment, fes-20251031 t=900) POSTing to
+  `scripts/costume_thumbs_receiver.py`; upload with `upload_assets_gcs.sh live/costume-thumb`.
+
 ## Bookmarks and reading progress (`src/readerLibrary.ts`)
 
 Line bookmarks (with a note) and the last line read in each part live in the browser only:

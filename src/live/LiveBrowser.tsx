@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { Activity, ArrowDownWideNarrow, ArrowUpNarrowWide, CircleHelp, Clock, Film, Filter, Lock, Play, X } from "lucide-react";
 import { assetUrl, dataUrl } from "../remoteAssets";
-import { MEMBER_COLORS } from "./memberColors";
+import { MEMBER_COLORS, MEMBER_NAMES_EN } from "./memberColors";
 
 /**
  * Fes×LIVE browser modelled on the game's archive list (スクールアイドルコネクト → アーカイブ;
@@ -66,11 +66,6 @@ const STORAGE_KEY = "live-browser:list";
 /** UI language, flipped with the header's EN / 日本語 button (archive names stay as the game wrote them). */
 type Lang = "ja" | "en";
 const LANG_KEY = "live-browser:lang";
-
-const MEMBER_NAMES_EN: Record<number, string> = {
-  1021: "Kozue", 1022: "Tsuzuri", 1023: "Megumi", 1031: "Kaho", 1032: "Sayaka", 1033: "Rurino",
-  1041: "Ginko", 1042: "Kosuzu", 1043: "Hime", 1051: "Izumi", 1052: "Ceras",
-};
 
 const STRINGS = {
   ja: {

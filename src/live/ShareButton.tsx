@@ -5,7 +5,9 @@ import { fmtSec } from "./format";
 /**
  * YouTube-style sharing for the choreo viewer: a link to this live, optionally starting at the time
  * on screen when the popover opened ("Start at m:ss", on by default). The viewer already reads
- * `?live=<id>&t=<seconds>` (LiveViewer's start-time effect), so the link needs nothing else.
+ * `?live=<id>&t=<seconds>` (LiveViewer's start-time effect), so the link needs nothing else. It keeps
+ * the page's other parameters, so the cast (`wear` / `motion`, which wardrobe.writeCast keeps in the
+ * address bar) is shared too.
  */
 
 /** This page's address with `t` (whole seconds, or none) and without a dev key or hash. */

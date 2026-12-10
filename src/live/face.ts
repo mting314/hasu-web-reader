@@ -43,7 +43,7 @@ const REST_MOUTH: Mouth = [0, 0, 0, 0, 0, 1];
  * otherwise lacks), and its open eyes and smiling brows match her face in the archive video. Kaho,
  * Sayaka and Ginko have no single leftover clip to point at, so their slots fall back to the normal face.
  */
-const RETIRED_SLOTS: Record<string, Record<number, string>> = { tsuzuri: { 3: "expression_laugh" } };
+export const RETIRED_SLOTS: Record<string, Record<number, string>> = { tsuzuri: { 3: "expression_laugh" } };
 const NORMAL_SLOT = { key: "expression_normal", blink: true };
 
 interface LipTrack {
