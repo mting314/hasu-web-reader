@@ -60,7 +60,8 @@ export function costumeName(c: CatalogCostume, catalog: CostumeCatalog): { name:
 
 /** Her row's label: "Kaho", or "Kaho (replaced with Ginko)" when her slot is drawn as another character. */
 export function castLabel(slot: number, name: string, o: CastOverride | undefined): string {
-  const who = o?.costume ? characterOf(o.costume) : slot;
+  // whose face shows: a grafted head's, else the outfit's
+  const who = o?.head ? characterOf(o.head) : o?.costume ? characterOf(o.costume) : slot;
   return who === slot ? name : `${name} (replaced with ${nameOf(who)})`;
 }
 
@@ -68,10 +69,16 @@ export function castLabel(slot: number, name: string, o: CastOverride | undefine
 export function castDetail(slot: number, o: CastOverride | undefined, catalog: CostumeCatalog | null): string | null {
   if (!o) return null;
   const parts: string[] = [];
+  const label = (id: string) => {
+    const c = catalog?.costumes.find((x) => x.id === id);
+    return c && catalog ? costumeName(c, catalog).name : id.replace("3d_costume_", "");
+  };
+  const face = o.head ? characterOf(o.head) : o.costume ? characterOf(o.costume) : slot;
   if (o.costume) {
-    const c = catalog?.costumes.find((x) => x.id === o.costume);
-    parts.push(c && catalog ? costumeName(c, catalog).name : o.costume.replace("3d_costume_", ""));
+    const owner = characterOf(o.costume);
+    parts.push(`${owner !== face ? `${nameOf(owner)}'s ` : ""}${label(o.costume)}`);
   }
+  if (o.head) parts.push(`head & hair: ${nameOf(characterOf(o.head))}`);
   if (o.source !== undefined && o.source !== slot) parts.push(`dancing ${nameOf(o.source)}'s part`);
   return parts.join(" · ") || null;
 }
@@ -122,12 +129,13 @@ export function MemberMenu({ slot, override, catalog, liveId, onOpen, onChange }
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
   useDismiss(open, ref, () => setOpen(false));
-  const current = override?.costume ? characterOf(override.costume) : slot;
+  const current = override?.head ? characterOf(override.head) : override?.costume ? characterOf(override.costume) : slot;
   const pick = (cid: number) => {
     setOpen(false);
-    if (cid === slot) return onChange({ ...override, costume: undefined }); // her recorded costumes
+    // a whole member: her recorded costumes, or one of the other's, without a grafted head
+    if (cid === slot) return onChange({ ...override, costume: undefined, head: undefined });
     const costume = catalog && defaultCostume(catalog, cid, liveId);
-    if (costume) onChange({ ...override, costume });
+    if (costume) onChange({ ...override, costume, head: undefined });
   };
   return (
     <div ref={ref} className="relative">
@@ -181,9 +189,13 @@ export function CostumePicker({ slot, name, override, members, recorded, liveId,
   const panelRef = useRef<HTMLDivElement>(null);
   useDismiss(open, panelRef, () => setOpen(false));
   const costume = override?.costume;
-  const shown = costume ? characterOf(costume) : slot;
+  const head = override?.head;
+  /** Which part the grid picks: the outfit, or the costume whose head and hair she wears. */
+  const [tab, setTab] = useState<"outfit" | "head">("outfit");
+  const shown = tab === "head" ? (head ? characterOf(head) : slot) : costume ? characterOf(costume) : slot;
   const [character, setCharacter] = useState(shown);
-  useEffect(() => setCharacter(shown), [shown, open]);
+  useEffect(() => setCharacter(shown), [shown, open, tab]);
+  const picked = tab === "head" ? head : costume;
 
   const list = useMemo(() => {
     const out = (catalog?.costumes ?? []).filter((c) => c.characterId === character);
@@ -191,7 +203,7 @@ export function CostumePicker({ slot, name, override, members, recorded, liveId,
     return out.sort((a, b) => Number(b.exported) - Number(a.exported) || a.seriesId - b.seriesId || a.hair - b.hair);
   }, [catalog, character]);
 
-  const wear = (id: string | undefined) => onChange({ ...override, costume: id });
+  const wear = (id: string | undefined) => onChange(tab === "head" ? { ...override, head: id } : { ...override, costume: id });
   const card = "group relative flex flex-col overflow-hidden rounded-md text-left ring-1 transition";
   return (
     <>
@@ -200,8 +212,8 @@ export function CostumePicker({ slot, name, override, members, recorded, liveId,
           onOpen();
           setOpen(true);
         }}
-        className={`touch:p-2.5 ${costume ? "text-amber-300" : "text-slate-400 hover:text-white"}`}
-        title="Costume (and whose motion she dances)"
+        className={`touch:p-2.5 ${costume || head ? "text-amber-300" : "text-slate-400 hover:text-white"}`}
+        title="Costume, head & hair, and whose motion she dances"
       >
         <Shirt size={14} />
       </button>
@@ -210,7 +222,19 @@ export function CostumePicker({ slot, name, override, members, recorded, liveId,
           <div ref={panelRef} className="flex max-h-full w-full max-w-4xl flex-col rounded-lg border border-slate-700 bg-slate-950 text-slate-200 shadow-2xl">
             <div className="flex items-center gap-2 border-b border-slate-800 px-4 py-2.5">
               <Shirt size={16} className="text-amber-300" />
-              <div className="flex-1 font-medium">{castLabel(slot, name, override)}: costume</div>
+              <div className="flex-1 font-medium">{castLabel(slot, name, override)}: {tab === "head" ? "head & hair" : "costume"}</div>
+              <div className="flex rounded-md text-xs ring-1 ring-slate-700">
+                {(["outfit", "head"] as const).map((k) => (
+                  <button
+                    key={k}
+                    onClick={() => setTab(k)}
+                    className={`px-2.5 py-1 first:rounded-l-md last:rounded-r-md ${tab === k ? "bg-slate-700 text-white" : "text-slate-400 hover:text-white"}`}
+                    title={k === "head" ? "Wear another costume's head and hair on her outfit (a viewer-made combination; the game never mixes them)" : "The outfit she wears"}
+                  >
+                    {k === "head" ? "Head & hair" : "Outfit"}
+                  </button>
+                ))}
+              </div>
               <button onClick={() => setOpen(false)} className="text-slate-400 hover:text-white" title="Close (Esc)">
                 <X size={18} />
               </button>
@@ -230,20 +254,20 @@ export function CostumePicker({ slot, name, override, members, recorded, liveId,
             <div className="min-h-0 flex-1 overflow-y-auto p-4">
               {!catalog && <div className="text-sm text-slate-500">Loading costumes…</div>}
               <div className="grid grid-cols-[repeat(auto-fill,minmax(8.5rem,1fr))] gap-3">
-                {catalog && character === slot && (
+                {catalog && (tab === "head" || character === slot) && (
                   <button
                     onClick={() => wear(undefined)}
-                    className={`${card} items-center justify-center p-3 ${!costume ? "bg-amber-500/10 ring-amber-400" : "bg-slate-900 ring-slate-800 hover:ring-slate-500"}`}
+                    className={`${card} items-center justify-center p-3 ${!picked ? "bg-amber-500/10 ring-amber-400" : "bg-slate-900 ring-slate-800 hover:ring-slate-500"}`}
                   >
-                    <span className="text-sm font-medium">As recorded</span>
+                    <span className="text-sm font-medium">{tab === "head" ? "The outfit's own" : "As recorded"}</span>
                     <span className="mt-1 text-center text-[11px] text-slate-400">
-                      {recorded.length > 1 ? `Her ${recorded.length} costumes, changing when she did` : "What she wore"}
+                      {tab === "head" ? "The head and hair that come with the outfit" : recorded.length > 1 ? `Her ${recorded.length} costumes, changing when she did` : "What she wore"}
                     </span>
                   </button>
                 )}
                 {catalog && list.map((c) => {
                   const { name: label, detail } = costumeName(c, catalog);
-                  const selected = c.id === costume;
+                  const selected = c.id === picked;
                   const here = recorded.includes(c.id) || c.wornIn.includes(liveId);
                   return (
                     <button

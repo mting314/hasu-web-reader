@@ -1107,6 +1107,17 @@ work, and the traps:
   face her own rig draws for it (`face.ts` `RETIRED_SLOTS`); FaceRig looks slots up by `index`.
 - **Slot reassign** (`source`): the source's muscles, rotation, face, lips and props, at the slot's own
   ground position (its position track).
+- **Head & hair** (`head`, the picker's second tab; token `+<code>`, e.g. `309k1+301d1` = Ceras's
+  training wear with Kaho's head): a viewer composite with no game equivalent (the game only swaps whole
+  costumes). The rig key is `outfit+head` (`rigKey` / `outfitOf` / `faceOf`). `LiveStage.graftHead`
+  drops the outfit's `3d_face_*` subtree and hair meshes (material slot category 1 or `Hair*`), then
+  moves the donor's face rig and `Hair_*` meshes in: each donor bone the outfit lacks (the `SP_*Hair*`
+  spring chains) is re-parented under its nearest donor ancestor that maps by prefix, at its rest
+  offset from it, and the hair skins are rebuilt on the outfit's bones with the donor's bind inverses.
+  The FaceBonesCopier pairs are the donor's face bones with the outfit's body bones. Expressions,
+  placement and humanScale follow the outfit body; the face JSON follows the head. Anything baked into
+  the outfit's `Cos` mesh (hats, hair ornaments modelled on the costume) stays, and nothing of the
+  donor's `Cos` comes along.
 - **Catalog:** `scripts/build_live_costume_catalog.py` → `public/data/live_costumes.json` (committed):
   every costume model in masterdata (`costumemodels.tsv`, 473), which the viewer can load, where each was
   worn. Labels are the masterdata series names ("Live costume 01"): nothing in the data gives a costume
