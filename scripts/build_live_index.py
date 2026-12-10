@@ -277,6 +277,9 @@ def main() -> None:
                 with Image.open(io.BytesIO(jpg)) as im:
                     im.convert("RGB").save(dest, "WEBP", quality=85, method=6)
                 thumb = f"{THUMB_REL}/{dest.name}"
+            elif dest.exists() or dest.name in uploaded:
+                # --force with nothing to re-encode: a stand-in (withmeets_frame_thumbnail.py) stays
+                thumb = f"{THUMB_REL}/{dest.name}"
             else:
                 print(f"warning: no thumbnail {thumb_name} for {a['name']}", file=sys.stderr)
         loc = details.get("live_location_id") or 0
