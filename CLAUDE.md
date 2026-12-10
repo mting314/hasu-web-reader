@@ -13,6 +13,10 @@ setup). This file records what we've learned about how the game's assets work.
   Run service, and how the app loads `/assets/` URLs. Keep it current: when you add or reorganize
   bucket folders, change the signer's config or IAM, or change the upload scripts or
   `src/remoteAssets.ts`, update the doc in the same change.
+- **Monitoring is documented in `docs/monitoring.md`:** the private `hasu-admin` site
+  (`services/admin/`, Google sign-in + email allowlist) and the Cloud Monitoring metrics, dashboard
+  and alerts (`services/monitoring/setup.sh`). When you add log events the signer emits, or change
+  what the site reads, update both.
 - `public/assets/`, `data-inspect/`, `.inspect-tmp/`, `data_cache/jmdict/` and `docs/media/` are
   git-ignored (game data / tens of GB, renders of game models). Never commit them. Images and
   videos for the docs go to the public docs bucket: `scripts/upload_docs_media.sh` uploads

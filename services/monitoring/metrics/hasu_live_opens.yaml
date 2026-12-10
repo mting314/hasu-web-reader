@@ -1,0 +1,14 @@
+description: Viewer loads of a live (the signer's requests for live/<id>/index.json) by live and page host
+filter: >-
+  resource.type="cloud_run_revision" AND resource.labels.service_name="hasu-asset-signer"
+  AND logName="projects/future-name-201021/logs/run.googleapis.com%2Frequests"
+  AND httpRequest.requestUrl=~"/live/[^/?]+/index\.json"
+labelExtractors:
+  live: REGEXP_EXTRACT(httpRequest.requestUrl, "/live/([^/?]+)/index\\.json")
+  site: REGEXP_EXTRACT(httpRequest.referer, "^https?://([^/:]+)")
+metricDescriptor:
+  metricKind: DELTA
+  valueType: INT64
+  labels:
+  - key: live
+  - key: site

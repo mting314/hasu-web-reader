@@ -44,6 +44,7 @@ jobs:
         run: |
           npm ci
           node services/asset-signer/server.test.mjs
+          node services/admin/server.test.mjs
 
       - name: Build main (/hasu-web-reader/)
         working-directory: site-main
