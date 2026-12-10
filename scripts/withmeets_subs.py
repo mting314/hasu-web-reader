@@ -46,6 +46,7 @@ Uploading puts subs.json and index.json in the bucket and refreshes src/assetVer
 from __future__ import annotations
 
 import argparse
+import difflib
 import json
 import os
 import re
@@ -53,6 +54,7 @@ import struct
 import subprocess
 import sys
 import threading
+import unicodedata
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
@@ -475,6 +477,50 @@ def attribute(transcript: Path, out: Path, live_dir: Path, cids: list[int], work
 BACKCHANNEL = re.compile(r"(うん|うーん|ううん|ん|はい|ええ|ああ|あ|へえ|へー|ふーん|おお|わあ|あは|は|ね|そう)+")
 
 
+# Official English song titles (llernote) and spellings Gemini writes by sound (data_cache, committed).
+SONG_TITLES = ROOT / "data_cache/hasu_song_titles.json"
+_songs: list[tuple[str, str]] | None = None
+
+
+def _norm(t: str) -> str:
+    return unicodedata.normalize("NFKC", t).lower().replace(" ", "").replace("\u3000", "")
+
+
+def _loose(t: str) -> str:
+    """For finding a title in the Japanese: also ignore ! ? and ・ (ファンファーレ！ is ファンファーレ！！！)."""
+    return re.sub(r"[!?・･.,~〜]", "", _norm(t))
+
+
+def song_keys() -> list[tuple[str, str]]:
+    """(normalised Japanese title or spelling, official English), longest first."""
+    global _songs
+    if _songs is None:
+        d = json.loads(SONG_TITLES.read_text())
+        pairs = {**d["titles"], **d["asr_spellings"]}
+        _songs = sorted(((_loose(k), v) for k, v in pairs.items() if len(_loose(k)) >= 3), key=lambda kv: -len(kv[0]))
+    return _songs
+
+
+def fix_song_title(ja: str, en: str) -> str:
+    """When the Japanese names a song and the English doesn't use its official title, replace the quoted
+    title closest to it ("Aimai Mayday," -> "I My Mayday,"). Lines without a quoted title are left alone."""
+    nja = _loose(ja)
+    official = next((v for k, v in song_keys() if k in nja), None)
+    if official is None or _norm(official) in _norm(en):
+        return en
+    # the text between every two neighbouring quote marks (a line can open with a stray one)
+    marks = [i for i, ch in enumerate(en) if ch == '"']
+    spans = [(a + 1, b) for a, b in zip(marks, marks[1:]) if 2 <= b - a - 1 <= 60]
+    if not spans:
+        return en
+    score = lambda sp: difflib.SequenceMatcher(None, _norm(en[sp[0]:sp[1]]), _norm(official)).ratio()
+    a, b = max(spans, key=score)
+    if len(spans) > 1 and score((a, b)) < 0.35:  # a lone quoted span is the title, however it was spelled
+        return en
+    trail = re.search(r"[,.]*$", en[a:b]).group(0)
+    return en[:a] + official + trail + en[b:]
+
+
 def is_backchannel(ja: str) -> bool:
     return bool(BACKCHANNEL.fullmatch(re.sub(r"[、。！？!?ー〜…\s]", "", ja)))
 
@@ -513,6 +559,7 @@ def write_subs(postprocessed: Path, out: Path, cids: list[int], source: dict, wo
         en = (cue.get("final_text") or cue.get("translated_text") or "").strip()
         if not ja and not en:
             continue
+        en = fix_song_title(ja, en)
         item = {"s": round(cue["start_time"], 2), "e": round(cue["end_time"], 2),
                 "c": cid_of.get(cue.get("speaker")), "ja": ja, "en": en.replace("\\N", "\n")}
         if is_backchannel(ja):
