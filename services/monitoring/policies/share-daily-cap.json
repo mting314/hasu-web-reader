@@ -1,0 +1,11 @@
+{
+  "displayName": "hasu share: daily cap reached",
+  "documentation": { "content": "A share was refused because today's SHARES_PER_DAY cap is used up. Either a lot of real sharing or abuse: check the admin site's Shares tab. Raise it with `gcloud run services update hasu-asset-signer --region=us-central1 --update-env-vars=SHARES_PER_DAY=N`.", "mimeType": "text/markdown" },
+  "combiner": "OR",
+  "conditions": [{
+    "displayName": "daily cap refusal logged",
+    "conditionMatchedLog": { "filter": "resource.type=\"cloud_run_revision\" AND resource.labels.service_name=\"hasu-asset-signer\" AND jsonPayload.event=\"share-create\" AND jsonPayload.reason=\"daily cap\"" }
+  }],
+  "alertStrategy": { "notificationRateLimit": { "period": "21600s" }, "autoClose": "86400s" },
+  "notificationChannels": ["${CHANNEL}"]
+}

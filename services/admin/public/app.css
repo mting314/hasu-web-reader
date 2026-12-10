@@ -1,0 +1,66 @@
+:root {
+  color-scheme: dark;
+  --bg: #121318;
+  --panel: #1b1d24;
+  --line: #2c2f3a;
+  --text: #e6e7ec;
+  --dim: #9a9db0;
+  --ok: #5cc28a;
+  --warn: #e0b04a;
+  --bad: #e06464;
+  --info: #6aa4e8;
+  --pink: #f08cc0;
+  font: 14px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif;
+}
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+body { margin: 0; background: var(--bg); color: var(--text); }
+header { display: flex; align-items: center; gap: 1rem; padding: 0.6rem 1rem; border-bottom: 1px solid var(--line); position: sticky; top: 0; background: var(--bg); z-index: 2; flex-wrap: wrap; }
+h1 { font-size: 1rem; margin: 0; color: var(--pink); }
+h2 { font-size: 0.95rem; margin: 0 0 0.5rem; color: var(--dim); font-weight: 600; }
+nav { display: flex; gap: 0.25rem; }
+button, select, input { font: inherit; color: var(--text); background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 0.3rem 0.7rem; }
+button { cursor: pointer; }
+button:hover { border-color: var(--dim); }
+nav button.on { border-color: var(--pink); color: var(--pink); }
+#who { margin-left: auto; color: var(--dim); display: flex; gap: 0.5rem; align-items: center; }
+main { padding: 1rem; max-width: 1400px; margin: 0 auto; }
+.toolbar { display: flex; gap: 0.5rem; align-items: center; margin-bottom: 1rem; flex-wrap: wrap; color: var(--dim); }
+.grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 1rem; }
+.panel { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 0.8rem 1rem; min-width: 0; }
+.panel.wide { grid-column: 1 / -1; }
+.stats { display: flex; gap: 1.5rem; flex-wrap: wrap; }
+.stat b { display: block; font-size: 1.5rem; font-weight: 600; }
+.stat span { color: var(--dim); font-size: 0.85rem; }
+.meter { height: 8px; background: var(--line); border-radius: 4px; overflow: hidden; margin-top: 0.4rem; }
+.meter > div { height: 100%; background: var(--ok); }
+.legend { display: flex; gap: 0.8rem; flex-wrap: wrap; font-size: 0.8rem; color: var(--dim); margin-top: 0.3rem; }
+.legend i { display: inline-block; width: 0.7rem; height: 0.7rem; border-radius: 2px; margin-right: 0.3rem; vertical-align: -1px; }
+svg { display: block; max-width: 100%; height: auto; }
+svg text { fill: var(--dim); font-size: 10px; }
+table { width: 100%; border-collapse: collapse; font-size: 0.85rem; }
+td, th { text-align: left; padding: 0.3rem 0.4rem; border-bottom: 1px solid var(--line); vertical-align: top; }
+th { color: var(--dim); font-weight: 600; }
+td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
+.bar { height: 6px; background: var(--info); border-radius: 3px; min-width: 2px; }
+.error { color: var(--bad); }
+.dim { color: var(--dim); }
+.sev-ERROR { color: var(--bad); }
+.sev-WARNING { color: var(--warn); }
+.sev-NOTICE, .sev-INFO { color: var(--info); }
+details summary { cursor: pointer; }
+pre { white-space: pre-wrap; word-break: break-all; font-size: 0.75rem; color: var(--dim); margin: 0.3rem 0 0; }
+.cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 1rem; }
+.card { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; overflow: hidden; display: flex; flex-direction: column; }
+.card.removed { opacity: 0.55; }
+.card video, .card .blank { width: 100%; aspect-ratio: 16 / 9; background: #000; display: block; object-fit: contain; }
+.card .blank { display: grid; place-items: center; color: var(--dim); }
+.card .body { padding: 0.6rem 0.8rem; display: flex; flex-direction: column; gap: 0.25rem; flex: 1; }
+.card .title { font-weight: 600; }
+.card .meta { color: var(--dim); font-size: 0.8rem; }
+.card .actions { display: flex; gap: 0.5rem; margin-top: auto; padding-top: 0.4rem; flex-wrap: wrap; }
+.card a { color: var(--info); font-size: 0.85rem; }
+button.danger { border-color: #6b3434; color: var(--bad); }
+.pill { font-size: 0.7rem; padding: 0.05rem 0.4rem; border-radius: 999px; border: 1px solid var(--line); color: var(--dim); }
+.pill.ready { color: var(--ok); border-color: #2f5e44; }
+.pill.removed { color: var(--bad); border-color: #6b3434; }

@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>hasu admin</title>
+<link rel="stylesheet" href="/app.css">
+<script src="https://accounts.google.com/gsi/client" async></script>
+<script type="module" src="/app.js"></script>
+</head>
+<body data-client-id="%CLIENT_ID%" data-dev-login="%DEV_LOGIN%">
+<header>
+  <h1>hasu admin</h1>
+  <nav hidden>
+    <button data-tab="overview" class="on">Overview</button>
+    <button data-tab="shares">Shares</button>
+    <button data-tab="events">Events</button>
+  </nav>
+  <div id="who"></div>
+</header>
+<main>
+  <section id="signin" hidden>
+    <p>Sign in with an allowed Google account.</p>
+    <div id="gsi"></div>
+    <p id="signin-error" class="error"></p>
+  </section>
+  <section id="overview" hidden></section>
+  <section id="shares" hidden></section>
+  <section id="events" hidden></section>
+</main>
+</body>
+</html>

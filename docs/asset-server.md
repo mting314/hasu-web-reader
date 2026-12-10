@@ -12,6 +12,7 @@ to download and upload, and how the app loads them. Checked against the live buc
 | `hasu-asset-signer` | A Cloud Run service (`us-central1`) at `https://hasu-asset-signer-278890546984.us-central1.run.app`. Code in `services/asset-signer/`. Takes `GET /<path>` and 302-redirects the browser to a signed URL (up to 7 days for versioned requests, 1 hour otherwise) for `gs://hasu-web-reader-assets/<path>`. |
 | GitHub Pages site | `https://mting314.github.io/hasu-web-reader/`, built by `.github/workflows/deploy-pages.yml`. Contains only the app and `public/data/` (scenario JSON); every `/assets/…` URL goes to the signer. |
 | `gs://hasu-web-reader-docs` | A separate **public** bucket for images/videos used in docs (renders of game models). Not involved in the app. |
+| `hasu-admin` | The private monitoring site (`services/admin/`, `https://hasu-admin-278890546984.us-central1.run.app`, Google sign-in with an email allowlist): the signer's traffic and share-link logs, which lives get opened, bucket sizes, and the shared-clip gallery with takedowns. Its service account reads logs and metrics only; it has no access to this bucket. See `docs/monitoring.md`. |
 
 ```
 browser (Pages or localhost)
