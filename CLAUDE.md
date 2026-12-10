@@ -851,7 +851,10 @@ puts her name before the line. All 84 ALST streams were done 2026-12-10.
   Gemini. Over the 71 streams with avatars: lip 79%, voice 6%, loose lip 7%, Gemini 8%. Two Gemini habits
   had to be undone first: it nests interjections inside the speaker's long line (one voice can't say two
   things at once, so a decided overlapping speaker is excluded), and returns a line said in unison once per
-  voice (kept once).
+  voice (kept once). Each member's mouth activity is scaled by her own 90th percentile, floored at 0.1:
+  without the floor a member who barely moves her mouth had her noise amplified into speech (wm-20260301,
+  wm-20250626). To fix speakers after translating, redo only the lip stage (`--redo lip --until lip`,
+  then `--redo subs`): `write_subs` takes cue speakers from a lip stage newer than `formatted.json`.
 - **Streams with no 3D member** (13) have no lip sync: solo streams take the one member; the others use a
   voice bank, the lip-settled lines of every other stream (`--voice-bank` rebuilds it; 96% right
   leave-one-stream-out, 98% with 2 members, 92% with 4 or more).
