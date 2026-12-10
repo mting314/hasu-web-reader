@@ -1,8 +1,10 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Check, RotateCcw, Shirt, Users, X } from "lucide-react";
+import { Check, Loader2, RotateCcw, Shirt, Users, X } from "lucide-react";
 import { assetUrl } from "../remoteAssets";
 import { MEMBER_COLORS, MEMBER_NAMES_EN } from "./memberColors";
-import { characterOf, loadCostumeCatalog, type CastOverride, type CatalogCostume, type CostumeCatalog } from "./wardrobe";
+import { CostumePreview } from "./costumePreview";
+import type { LiveStage } from "./LiveStage";
+import { characterOf, loadCostumeCatalog, rigKey, type CastOverride, type CatalogCostume, type CostumeCatalog } from "./wardrobe";
 
 /**
  * The choreo viewer's cast controls, in each member row of the Members panel: a member menu (draw her
@@ -172,8 +174,12 @@ export function MemberMenu({ slot, override, catalog, liveId, onOpen, onChange }
   );
 }
 
-/** The costume button and its modal: a thumbnail grid of the shown character's costumes, and the motion source. */
-export function CostumePicker({ slot, name, override, members, recorded, liveId, catalog, onOpen, onChange }: {
+/**
+ * The costume button and its modal, laid out like a game's dress-up screen: the picked costume posing in a
+ * preview on the left, a thumbnail grid of the shown character's costumes on the right. A click previews,
+ * Wear (or a double-click) puts it on her and closes; the motion source applies at once.
+ */
+export function CostumePicker({ slot, name, override, members, recorded, liveId, catalog, stage, onOpen, onChange }: {
   slot: number;
   name: string;
   override: CastOverride | undefined;
@@ -183,6 +189,8 @@ export function CostumePicker({ slot, name, override, members, recorded, liveId,
   recorded: string[];
   liveId: string;
   catalog: CostumeCatalog | null;
+  /** Builds the preview's models (LiveStage.previewModel); no preview without it. */
+  stage: LiveStage | null;
   /** The picker opened (load the catalog). */
   onOpen: () => void;
   onChange: (o: CastOverride) => void;
@@ -197,12 +205,19 @@ export function CostumePicker({ slot, name, override, members, recorded, liveId,
   useDismiss(open, panelRef, close);
   const costume = override?.costume;
   const head = override?.head;
+  /** What the preview shows: picked in the grid, worn once confirmed (Wear, or a double-click). */
+  const [draft, setDraft] = useState<{ costume?: string; head?: string }>({});
   /** Which part the grid picks: the outfit, or the costume whose head and hair she wears. */
   const [tab, setTab] = useState<"outfit" | "head">("outfit");
-  const shown = tab === "head" ? (head ? characterOf(head) : slot) : costume ? characterOf(costume) : slot;
+  const [recordedNow, setRecordedNow] = useState<string | null>(null);
+  const shown = tab === "head" ? (draft.head ? characterOf(draft.head) : slot) : draft.costume ? characterOf(draft.costume) : slot;
   const [character, setCharacter] = useState(shown);
   useEffect(() => setCharacter(shown), [shown, open, tab]);
-  const picked = tab === "head" ? head : costume;
+  const picked = tab === "head" ? draft.head : draft.costume;
+  const worn = tab === "head" ? head : costume;
+  const outfit = draft.costume ?? recordedNow ?? recorded[0] ?? null;
+  const previewKey = outfit ? rigKey(outfit, draft.head) : null;
+  const changed = (draft.costume ?? null) !== (costume ?? null) || (draft.head ?? null) !== (head ?? null);
 
   const list = useMemo(() => {
     const out = (catalog?.costumes ?? []).filter((c) => c.characterId === character);
@@ -210,11 +225,17 @@ export function CostumePicker({ slot, name, override, members, recorded, liveId,
     return out.sort((a, b) => Number(b.exported) - Number(a.exported) || a.seriesId - b.seriesId || a.hair - b.hair);
   }, [catalog, character]);
 
-  // a pick is the picker's answer: apply it (unless it's already hers) and close
-  const wear = (id: string | undefined) => {
-    if (id !== picked) onChange(tab === "head" ? { ...override, head: id } : { ...override, costume: id });
+  const pick = (id: string | undefined) => setDraft((d) => (tab === "head" ? { ...d, head: id } : { ...d, costume: id }));
+  const wear = (d = draft) => {
+    if ((d.costume ?? null) !== (costume ?? null) || (d.head ?? null) !== (head ?? null)) onChange({ ...override, costume: d.costume, head: d.head });
     close();
   };
+  const draftLabel = (() => {
+    const id = tab === "head" ? draft.head : draft.costume;
+    const c = id ? catalog?.costumes.find((x) => x.id === id) : null;
+    if (c && catalog) return `${characterOf(c.id) !== slot ? `${nameOf(characterOf(c.id))}'s ` : ""}${costumeName(c, catalog).name}`;
+    return tab === "head" ? "The outfit's own" : "As recorded";
+  })();
   const card = "group relative flex flex-col overflow-hidden rounded-md text-left ring-1 transition";
   return (
     <>
@@ -223,6 +244,8 @@ export function CostumePicker({ slot, name, override, members, recorded, liveId,
         onClick={() => {
           onOpen();
           setTab("outfit");
+          setDraft({ costume, head });
+          setRecordedNow(stage?.recordedCostume(slot) ?? null);
           setOpen(true);
         }}
         className={`touch:p-2.5 ${costume || head ? "text-amber-300" : "text-slate-400 hover:text-white"}`}
@@ -232,7 +255,7 @@ export function CostumePicker({ slot, name, override, members, recorded, liveId,
       </button>
       {open && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-3 backdrop-blur-sm">
-          <div ref={panelRef} className="flex max-h-full w-full max-w-4xl flex-col rounded-lg border border-slate-700 bg-slate-950 text-slate-200 shadow-2xl">
+          <div ref={panelRef} className="flex h-[min(52rem,100%)] w-full max-w-6xl flex-col rounded-lg border border-slate-700 bg-slate-950 text-slate-200 shadow-2xl">
             <div className="flex items-center gap-2 border-b border-slate-800 px-4 py-2.5">
               <Shirt size={16} className="text-amber-300" />
               <div className="flex-1 font-medium">{castLabel(slot, name, override)}: {tab === "head" ? "head & hair" : "costume"}</div>
@@ -248,71 +271,87 @@ export function CostumePicker({ slot, name, override, members, recorded, liveId,
                   </button>
                 ))}
               </div>
-              <button onClick={close} className="text-slate-400 hover:text-white" title="Close (Esc)">
+              <button onClick={close} className="text-slate-400 hover:text-white" title="Close without changing (Esc)">
                 <X size={18} />
               </button>
             </div>
-            <div className="flex flex-wrap gap-1 border-b border-slate-800 px-4 py-2 text-xs">
-              {CHARACTERS.map((cid) => (
-                <button
-                  key={cid}
-                  onClick={() => setCharacter(cid)}
-                  className={`flex items-center gap-1.5 rounded-full px-2.5 py-1 ring-1 ${cid === character ? "bg-slate-800 text-white ring-slate-500" : "text-slate-400 ring-slate-800 hover:text-white"}`}
-                >
-                  <MemberIcon cid={cid} />
-                  {nameOf(cid)}
-                </button>
-              ))}
-            </div>
-            <div className="min-h-0 flex-1 overflow-y-auto p-4">
-              {!catalog && <div className="text-sm text-slate-500">Loading costumes…</div>}
-              <div className="grid grid-cols-[repeat(auto-fill,minmax(8.5rem,1fr))] gap-3">
-                {catalog && (tab === "head" || character === slot) && (
-                  <button
-                    onClick={() => wear(undefined)}
-                    className={`${card} items-center justify-center p-3 ${!picked ? "bg-amber-500/10 ring-amber-400" : "bg-slate-900 ring-slate-800 hover:ring-slate-500"}`}
-                  >
-                    <span className="text-sm font-medium">{tab === "head" ? "The outfit's own" : "As recorded"}</span>
-                    <span className="mt-1 text-center text-[11px] text-slate-400">
-                      {tab === "head" ? "The head and hair that come with the outfit" : recorded.length > 1 ? `Her ${recorded.length} costumes, changing when she did` : "What she wore"}
-                    </span>
-                  </button>
-                )}
-                {catalog && list.map((c) => {
-                  const { name: label, detail } = costumeName(c, catalog);
-                  const selected = c.id === picked;
-                  const here = recorded.includes(c.id) || c.wornIn.includes(liveId);
-                  return (
+            <div className="flex min-h-0 flex-1 flex-col md:flex-row">
+              {stage && previewKey && (
+                <CostumePreviewPane stage={stage} worn={previewKey} tint={MEMBER_COLORS[characterOf(draft.head ?? outfit!)]} />
+              )}
+              <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+                <div className="flex flex-wrap gap-1 border-b border-slate-800 px-4 py-2 text-xs">
+                  {CHARACTERS.map((cid) => (
                     <button
-                      key={c.id}
-                      disabled={!c.exported}
-                      onClick={() => wear(c.id)}
-                      title={`${c.nameJa} (${c.id})${c.wornIn.length ? `\nWorn in: ${c.wornIn.map((l) => catalog.lives[l] ?? l).join(", ")}` : ""}`}
-                      className={`${card} ${selected ? "bg-amber-500/10 ring-2 ring-amber-400" : c.exported ? "bg-slate-900 ring-slate-800 hover:ring-slate-500" : "cursor-not-allowed bg-slate-900/40 ring-slate-900"}`}
+                      key={cid}
+                      onClick={() => setCharacter(cid)}
+                      className={`flex items-center gap-1.5 rounded-full px-2.5 py-1 ring-1 ${cid === character ? "bg-slate-800 text-white ring-slate-500" : "text-slate-400 ring-slate-800 hover:text-white"}`}
                     >
-                      <div className="relative aspect-[3/4] w-full bg-[#1c2230]">
-                        {c.thumb ? (
-                          <img src={thumbUrl(c.id)} alt="" loading="lazy" className={`h-full w-full object-cover ${c.exported ? "" : "opacity-30 grayscale"}`} />
-                        ) : (
-                          <div className="flex h-full items-center justify-center text-slate-700"><Shirt size={36} /></div>
-                        )}
-                        {!c.exported && (
-                          <span className="absolute inset-x-0 bottom-1 text-center text-[10px] uppercase tracking-wide text-slate-500">not exported</span>
-                        )}
-                        {c.exported && here && (
-                          <span className="absolute left-1 top-1 rounded bg-slate-950/80 px-1 text-[10px] uppercase tracking-wide text-slate-300">this live</span>
-                        )}
-                      </div>
-                      <div className="px-2 py-1.5">
-                        <div className={`truncate text-xs font-medium ${c.exported ? "" : "text-slate-500"}`}>{label}</div>
-                        {detail && <div className="truncate text-[10px] text-slate-500" title={detail}>{detail}</div>}
-                      </div>
+                      <MemberIcon cid={cid} />
+                      {nameOf(cid)}
                     </button>
-                  );
-                })}
+                  ))}
+                </div>
+                <div className="min-h-0 flex-1 overflow-y-auto p-4">
+                  {!catalog && <div className="text-sm text-slate-500">Loading costumes…</div>}
+                  <div className="grid grid-cols-[repeat(auto-fill,minmax(7.5rem,1fr))] gap-3">
+                    {catalog && (tab === "head" || character === slot) && (
+                      <button
+                        onClick={() => pick(undefined)}
+                        onDoubleClick={() => wear(tab === "head" ? { ...draft, head: undefined } : { ...draft, costume: undefined })}
+                        className={`${card} items-center justify-center p-3 ${!picked ? "bg-amber-500/10 ring-2 ring-amber-400" : "bg-slate-900 ring-slate-800 hover:ring-slate-500"}`}
+                      >
+                        <span className="text-sm font-medium">{tab === "head" ? "The outfit's own" : "As recorded"}</span>
+                        <span className="mt-1 text-center text-[11px] text-slate-400">
+                          {tab === "head" ? "The head and hair that come with the outfit" : recorded.length > 1 ? `Her ${recorded.length} costumes, changing when she did` : "What she wore"}
+                        </span>
+                      </button>
+                    )}
+                    {catalog && list.map((c) => {
+                      const { name: label, detail } = costumeName(c, catalog);
+                      const selected = c.id === picked;
+                      const here = recorded.includes(c.id) || c.wornIn.includes(liveId);
+                      return (
+                        <button
+                          key={c.id}
+                          disabled={!c.exported}
+                          onClick={() => pick(c.id)}
+                          onDoubleClick={() => wear(tab === "head" ? { ...draft, head: c.id } : { ...draft, costume: c.id })}
+                          title={`${c.nameJa} (${c.id})${c.wornIn.length ? `\nWorn in: ${c.wornIn.map((l) => catalog.lives[l] ?? l).join(", ")}` : ""}\nDouble-click to wear`}
+                          className={`${card} ${selected ? "bg-amber-500/10 ring-2 ring-amber-400" : c.exported ? "bg-slate-900 ring-slate-800 hover:ring-slate-500" : "cursor-not-allowed bg-slate-900/40 ring-slate-900"}`}
+                        >
+                          <div className="relative aspect-[3/4] w-full bg-[#1c2230]">
+                            {c.thumb ? (
+                              <img src={thumbUrl(c.id)} alt="" loading="lazy" className={`h-full w-full object-cover ${c.exported ? "" : "opacity-30 grayscale"}`} />
+                            ) : (
+                              <div className="flex h-full items-center justify-center text-slate-700"><Shirt size={36} /></div>
+                            )}
+                            {!c.exported && (
+                              <span className="absolute inset-x-0 bottom-1 text-center text-[10px] uppercase tracking-wide text-slate-500">not exported</span>
+                            )}
+                            {c.exported && here && (
+                              <span className="absolute left-1 top-1 rounded bg-slate-950/80 px-1 text-[10px] uppercase tracking-wide text-slate-300">this live</span>
+                            )}
+                            {c.id === worn && (
+                              <span className="absolute right-1 top-1 rounded bg-amber-400 px-1 text-[10px] font-medium uppercase tracking-wide text-slate-950">wearing</span>
+                            )}
+                          </div>
+                          <div className="px-2 py-1.5">
+                            <div className={`truncate text-xs font-medium ${c.exported ? "" : "text-slate-500"}`}>{label}</div>
+                            {detail && <div className="truncate text-[10px] text-slate-500" title={detail}>{detail}</div>}
+                          </div>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
               </div>
             </div>
             <div className="flex flex-wrap items-center gap-3 border-t border-slate-800 px-4 py-2.5 text-xs">
+              <div className="flex min-w-0 items-center overflow-hidden rounded-full bg-slate-900 ring-1 ring-slate-700">
+                <span className="bg-amber-500/20 px-2.5 py-1 font-medium text-amber-300">{tab === "head" ? "Head & hair" : "Costume"}</span>
+                <span className="truncate px-2.5 py-1">{draftLabel}</span>
+              </div>
               {members.length > 1 && (
                 <label className="flex items-center gap-2" title="Whose recorded performance drives her slot: their dance, face and props, in her place on stage">
                   Motion
@@ -331,17 +370,65 @@ export function CostumePicker({ slot, name, override, members, recorded, liveId,
               )}
               <div className="flex-1" />
               {override && (
-                <button onClick={() => onChange({})} className="flex items-center gap-1 text-slate-400 hover:text-white">
+                <button
+                  onClick={() => {
+                    onChange({});
+                    setDraft({});
+                  }}
+                  className="flex items-center gap-1 text-slate-400 hover:text-white"
+                >
                   <RotateCcw size={12} /> Reset her
                 </button>
               )}
-              <button onClick={close} className="rounded bg-amber-500 px-3 py-1 font-medium text-slate-950 hover:bg-amber-400">
-                Done
+              <button
+                onClick={() => wear()}
+                className="rounded bg-amber-500 px-4 py-1.5 font-medium text-slate-950 hover:bg-amber-400"
+                title={changed ? "Wear what the preview shows" : "Close"}
+              >
+                {changed ? "Wear" : "Done"}
               </button>
             </div>
           </div>
         </div>
       )}
     </>
+  );
+}
+
+/**
+ * The picker's preview (costumePreview.ts): the picked costume standing in her character's poses, on a soft
+ * glow of the shown character's colour. Drag to turn her.
+ */
+function CostumePreviewPane({ stage, worn, tint }: { stage: LiveStage; worn: string; tint: string | undefined }) {
+  const boxRef = useRef<HTMLDivElement>(null);
+  const previewRef = useRef<CostumePreview | null>(null);
+  const [loading, setLoading] = useState(false);
+  useEffect(() => {
+    const preview = new CostumePreview(boxRef.current!, stage);
+    preview.onLoading = setLoading;
+    previewRef.current = preview;
+    return () => {
+      preview.dispose();
+      previewRef.current = null;
+    };
+  }, [stage]);
+  useEffect(() => {
+    void previewRef.current?.show(worn);
+  }, [worn, stage]);
+  return (
+    <div
+      className="relative h-64 shrink-0 border-b border-slate-800 md:h-auto md:w-[36%] md:border-b-0 md:border-r"
+      style={{ background: `radial-gradient(ellipse at 50% 40%, ${tint ?? "#64748b"}33, transparent 70%)` }}
+    >
+      <div ref={boxRef} className="absolute inset-0" />
+      {loading && (
+        <div className="pointer-events-none absolute inset-x-0 top-3 flex justify-center">
+          <span className="flex items-center gap-1.5 rounded-full bg-slate-950/80 px-2.5 py-1 text-[11px] text-slate-300">
+            <Loader2 size={12} className="animate-spin" /> Loading costume…
+          </span>
+        </div>
+      )}
+      <div className="pointer-events-none absolute inset-x-0 bottom-2 text-center text-[10px] text-slate-500">Drag to turn</div>
+    </div>
   );
 }

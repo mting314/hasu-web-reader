@@ -113,6 +113,18 @@ export interface StageDiagnostics {
   culled: { members: number; outlines: number } | null;
 }
 
+/** A worn key's model as LiveStage.buildModel assembles it. */
+export interface BuiltModel {
+  model: THREE.Object3D;
+  astc: boolean;
+  looks: LookMesh[];
+  slots: MemberMaterialSlot[];
+  copyFaceBones: (() => void) | null;
+  /** The costume whose face it shows: the grafted head's, or the outfit's. */
+  faceCostume: string;
+  face: FaceJson | null;
+}
+
 interface Rig {
   costume: string;
   /** The costume whose face it shows: the grafted head's (wardrobe.faceOf), or the outfit's if that failed. */
@@ -1044,6 +1056,12 @@ export class LiveStage {
     return table ? { next: table[e.next] ?? 0, last: table[e.last] ?? 0, w: e.w } : e;
   }
 
+  /** The costume a member wears in the recording at the time last drawn (the picker's "As recorded"). */
+  recordedCostume(cid: number): string | null {
+    const m = this.members.get(cid);
+    return m ? (this.entryAt(m.costumes, this.time) ?? m.costumes[0])?.costume ?? null : null;
+  }
+
   private costumeAt(m: Member, t: number): string | null {
     return this.costumeEntryAt(m, t)?.costume ?? null;
   }
@@ -1082,7 +1100,6 @@ export class LiveStage {
   private loadRig(m: Member, costume: string): Promise<Rig | null> {
     if (!m.rigs.has(costume)) {
       const outfit = outfitOf(costume);
-      const head = faceOf(costume) !== outfit ? faceOf(costume) : null;
       const p = (async () => {
         const av = await this.avatar(outfit);
         const solver = new HumanoidSolver(av);
@@ -1111,44 +1128,24 @@ export class LiveStage {
         m.ready.set(costume, rig);
         this.invalidate(); // the skeleton can be drawn now
 
-        // a head that fails to load leaves the outfit with its own head, not the member without the outfit
-        const donorPromise = head
-          ? Promise.all([this.loadModel(head), this.avatar(head), this.faceJson(head)]).catch((e) => {
-              console.warn(`[live] ${m.name} head ${head}:`, e);
-              return null;
-            })
-          : null;
-        const ownFace = head ? null : this.faceJson(outfit);
-        const [loaded, donorParts] = await Promise.all([this.loadModel(outfit), donorPromise]);
-        const [donor, donorAv, donorFace] = donorParts?.[0] ? donorParts : [null, null, null];
+        const built = await this.buildModel(costume, av, m.name, MEMBER_COLORS[m.cid] ?? "#ffffff");
         if (this.disposed) {
           rig.loading = false;
           return rig;
         }
-        if (loaded) {
-          const { model, game } = loaded;
-          rig.astc = loaded.astc;
-          // the plain look in the colour of whoever the face belongs to (a cast costume can be another's)
-          const color = MEMBER_COLORS[characterOf(donor ? head! : outfit)] ?? MEMBER_COLORS[m.cid] ?? "#ffffff";
-          const looks = game ? this.gameLooks(game, color, rig.astc) : this.toonify(model, color);
-          rig.slots = game?.slots ?? [];
-          rig.looks = looks;
+        if (built) {
+          const { model } = built;
+          rig.astc = built.astc;
+          rig.looks = built.looks;
+          rig.slots = built.slots;
+          rig.faceCostume = built.faceCostume;
+          rig.copyFaceBones = built.copyFaceBones;
           model.visible = false;
           this.scene.add(model);
           const byName = (n: string) => model.getObjectByName(THREE.PropertyBinding.sanitizeNodeName(n)) ?? null;
           const sub = { move: (av.subBones?.move ?? []).map(byName), rotate: (av.subBones?.rotate ?? []).map(byName) };
           rig.nodes = av.nodes.map((n) => byName(n.name));
-          rig.copyFaceBones = liveFaceCopier(model, av);
-          if (donor && donorAv) {
-            const donorLooks = donor.game ? this.gameLooks(donor.game, color, donor.astc) : this.toonify(donor.model, color);
-            const grafted = this.graftHead(rig, model, av, donor.model, donorLooks, donor.game?.slots ?? [], donorAv);
-            if (grafted) {
-              rig.faceCostume = head!;
-              rig.copyFaceBones = grafted.copyFaceBones;
-            }
-          }
-          const fj = rig.faceCostume === head ? donorFace : await (ownFace ?? this.faceJson(outfit));
-          rig.face = fj ? new FaceRig(fj, model) : null;
+          rig.face = built.face ? new FaceRig(built.face, model) : null;
           rig.sub = sub;
           rig.subRest = {
             move: sub.move.map((n) => n?.position.clone() ?? null),
@@ -1172,6 +1169,60 @@ export class LiveStage {
   }
 
   /**
+   * A worn key's model, ready to draw but not in the scene: the outfit's game looks in the colour of whoever's
+   * face it shows, with the head's face rig and hair grafted on (graftHead) when the key has one. A head that
+   * fails to load or graft leaves the outfit with its own. null if the outfit can't load (or the stage is gone).
+   */
+  private async buildModel(key: string, av: AvatarJson, who: string, fallbackColor: string): Promise<BuiltModel | null> {
+    const outfit = outfitOf(key);
+    const head = faceOf(key) !== outfit ? faceOf(key) : null;
+    const donorPromise = head
+      ? Promise.all([this.loadModel(head), this.avatar(head), this.faceJson(head)]).catch((e) => {
+          console.warn(`[live] ${who} head ${head}:`, e);
+          return null;
+        })
+      : null;
+    const ownFace = head ? null : this.faceJson(outfit);
+    const [loaded, donorParts] = await Promise.all([this.loadModel(outfit), donorPromise]);
+    const [donor, donorAv, donorFace] = donorParts?.[0] ? donorParts : [null, null, null];
+    if (!loaded || this.disposed) return null;
+    const { model, game } = loaded;
+    // the plain look in the colour of whoever the face belongs to (a cast costume can be another's)
+    const color = MEMBER_COLORS[characterOf(donor ? head! : outfit)] ?? fallbackColor;
+    const built: BuiltModel = {
+      model,
+      astc: loaded.astc,
+      looks: game ? this.gameLooks(game, color, loaded.astc) : this.toonify(model, color),
+      slots: game?.slots ?? [],
+      copyFaceBones: liveFaceCopier(model, av),
+      faceCostume: outfit,
+      face: null,
+    };
+    if (donor && donorAv) {
+      const donorLooks = donor.game ? this.gameLooks(donor.game, color, donor.astc) : this.toonify(donor.model, color);
+      const grafted = this.graftHead(built, key, av, donor.model, donorLooks, donor.game?.slots ?? [], donorAv);
+      if (grafted) {
+        built.faceCostume = head!;
+        built.copyFaceBones = grafted.copyFaceBones;
+      }
+    }
+    built.face = built.faceCostume === head ? donorFace : await (ownFace ?? this.faceJson(outfit));
+    return built;
+  }
+
+  /**
+   * A worn key's model for the costume picker's preview (costumePreview.ts), built like a stage rig (game looks,
+   * grafted head) but not in the stage's scene, with its costume look on. `free` releases what only it uses.
+   */
+  async previewModel(key: string): Promise<{ built: BuiltModel; avatar: AvatarJson; free: () => void } | null> {
+    const av = await this.avatar(outfitOf(key));
+    const built = await this.buildModel(key, av, "preview", "#ffffff");
+    if (!built) return null;
+    this.applyLook(built.looks, false, 1);
+    return { built, avatar: av, free: () => this.freeParts([built.model], built.looks) };
+  }
+
+  /**
    * Put another costume's head and hair on an outfit (the cast's `head`; the game never mixes them):
    * the outfit's own face rig and hair go, and the donor's face rig (`3d_face_*`) and hair meshes move
    * onto the outfit. Only the bones the recording drives (humanoid and sub-bones) map to the outfit's by
@@ -1184,9 +1235,10 @@ export class LiveStage {
    * can't be grafted, leaving the outfit as it was.
    */
   private graftHead(
-    rig: Rig, model: THREE.Object3D, av: AvatarJson,
+    built: BuiltModel, key: string, av: AvatarJson,
     donor: THREE.Object3D, donorLooks: LookMesh[], donorSlots: MemberMaterialSlot[], donorAv: AvatarJson,
   ): { copyFaceBones: (() => void) | null } | null {
+    const model = built.model;
     const name = THREE.PropertyBinding.sanitizeNodeName;
     const prefix = av.nodes[av.hips].name.replace(/Hips$/, ""); // e.g. CerTrA_
     const donorPrefix = donorAv.nodes[donorAv.hips].name.replace(/Hips$/, "");
@@ -1237,8 +1289,8 @@ export class LiveStage {
       return a && a !== donor ? a : null;
     });
     if (!faceRoot || anchors.includes(null)) {
-      console.warn(`[live] ${rig.costume}: the head's ${faceRoot ? "hair bones don't hang from the body" : "costume has no face rig"}; keeping the outfit's own`);
-      this.freeParts([donor], donorLooks);
+      console.warn(`[live] ${key}: the head's ${faceRoot ? "hair bones don't hang from the body" : "costume has no face rig"}; keeping the outfit's own`);
+      this.freeParts([donor], donorLooks, [model]);
       return null;
     }
     // Unity draws a skinned mesh in its root bone's space (read before the mesh leaves its parent)
@@ -1248,15 +1300,15 @@ export class LiveStage {
     }));
 
     // the outfit's own face rig and hair: out of the scene graph, their looks and slots dropped
-    const ownHair = hairNode(rig.slots);
+    const ownHair = hairNode(built.slots);
     const drop: THREE.Object3D[] = [];
     model.traverse((o) => {
       if (isFaceRoot(o) || ((o as THREE.Mesh).isMesh && (ownHair.has(o.name) || /^Hair/.test(o.name)))) drop.push(o);
     });
-    const dropped = rig.looks.filter((l) => inSubtree(l.mesh, drop));
+    const dropped = built.looks.filter((l) => inSubtree(l.mesh, drop));
     for (const l of dropped) if (l.outline) drop.push(l.outline);
-    rig.looks = rig.looks.filter((l) => !dropped.includes(l));
-    rig.slots = rig.slots.filter((x) => !ownHair.has(x.node) && !dropped.some((l) => l.mesh.name === x.node));
+    built.looks = built.looks.filter((l) => !dropped.includes(l));
+    built.slots = built.slots.filter((x) => !ownHair.has(x.node) && !dropped.some((l) => l.mesh.name === x.node));
     for (const o of drop) o.removeFromParent();
 
     tops.forEach((n, i) => {
@@ -1269,7 +1321,7 @@ export class LiveStage {
     // the hair skins (their outline and depth twins share the skeleton) onto the outfit; bones without
     // weight only need to be somewhere on it
     const meshGroup = model.getObjectByName("Cos")?.parent ?? model;
-    const anywhere = (rig.nodes[av.hips] ?? model) as THREE.Bone;
+    const anywhere = (model.getObjectByName(name(av.nodes[av.hips].name)) ?? model) as THREE.Bone;
     const skeletons = new Map<THREE.Skeleton, THREE.Skeleton>();
     const rebind = (mesh: THREE.SkinnedMesh) => {
       let sk = skeletons.get(mesh.skeleton);
@@ -1294,11 +1346,11 @@ export class LiveStage {
       }
     }
     const grafted = [...hairLooks, ...faceLooks];
-    rig.looks.push(...grafted);
+    built.looks.push(...grafted);
     const graftedNodes = new Set(grafted.map((l) => l.mesh.name));
-    rig.slots.push(...donorSlots.filter((x) => graftedNodes.has(x.node)));
-    this.freeParts(drop, dropped);
-    this.freeParts([donor], donorLooks.filter((l) => !grafted.includes(l)));
+    built.slots.push(...donorSlots.filter((x) => graftedNodes.has(x.node)));
+    this.freeParts(drop, dropped, [model]);
+    this.freeParts([donor], donorLooks.filter((l) => !grafted.includes(l)), [model]);
 
     // FaceBonesCopier for the grafted face: the donor's face bones, the outfit's body bones
     const pairs: FaceBonePairs = {};
@@ -1734,8 +1786,13 @@ export class LiveStage {
     const key = `${plain ? "plain" : "costume"}|${alpha}`;
     if (rig.lookKey === key) return;
     rig.lookKey = key;
+    this.applyLook(rig.looks, plain, alpha);
+  }
+
+  /** Put the costume or plain materials on `looks`, at the given opacity (see setLook). */
+  private applyLook(looks: LookMesh[], plain: boolean, alpha: number) {
     const ghost = alpha < 0.999;
-    for (const l of rig.looks) {
+    for (const l of looks) {
       const mats = plain ? l.plain : l.costume;
       const game = !plain && l.objectSpace !== null;
       mats.forEach((mat, i) => {
@@ -2036,9 +2093,9 @@ export class LiveStage {
   /**
    * Free the GPU side of the meshes under `roots` (out of the scene) and of `looks`' materials, keeping
    * whatever is still used elsewhere: the stage's gradient, and textures, geometries and skeletons the
-   * scene or any other look shares (gameToonMaterial's 1×1 defaults, a head grafted from another model, …).
+   * scene, `keep` (a model being built) or any other look shares (gameToonMaterial's 1×1 defaults, …).
    */
-  private freeParts(roots: THREE.Object3D[], looks: LookMesh[]) {
+  private freeParts(roots: THREE.Object3D[], looks: LookMesh[], keep: THREE.Object3D[] = []) {
     const geometries = new Set<THREE.BufferGeometry>();
     const materials = new Set<THREE.Material>();
     const textures = new Set<THREE.Texture>();
@@ -2069,14 +2126,16 @@ export class LiveStage {
     const inUse = (mat: MaterialSlot) => {
       for (const x of materialList(mat)) for (const tex of materialTextures(x)) textures.delete(tex);
     };
-    this.scene.traverse((o) => {
+    const used = (o: THREE.Object3D) => {
       const mesh = o as THREE.Mesh;
       if (!mesh.isMesh) return;
       inUse(mesh.material);
       geometries.delete(mesh.geometry);
       const skin = (o as THREE.SkinnedMesh).skeleton;
       if (skin) skeletons.delete(skin);
-    });
+    };
+    this.scene.traverse(used);
+    for (const k of keep) k.traverse(used);
     const freed = new Set(looks);
     for (const other of this.members.values()) {
       for (const r of other.ready.values()) {
