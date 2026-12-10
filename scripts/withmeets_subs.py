@@ -487,8 +487,8 @@ def _norm(t: str) -> str:
 
 
 def _loose(t: str) -> str:
-    """For finding a title in the Japanese: also ignore ! ? and ・ (ファンファーレ！ is ファンファーレ！！！)."""
-    return re.sub(r"[!?・･.,~〜]", "", _norm(t))
+    """For finding a title in the Japanese: also ignore ! ? and ・ (ファンファーレ！ is ファンファーレ！！！, 全方位キュン is 全方位キュン♡)."""
+    return re.sub(r"[!?・･.,~〜♡♥★☆]", "", _norm(t))
 
 
 def song_keys() -> list[tuple[str, str]]:
