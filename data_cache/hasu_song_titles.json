@@ -1,5 +1,5 @@
 {
- "_source": "llernote data/song-info.json (series 6), plus spellings Gemini wrote by sound",
+ "_source": "titles: llernote data/song-info.json (series 6), Japanese -> official English. asr_spellings: how Gemini misheard a title -> the official Japanese title (fixed in both columns).",
  "titles": {
   "Dream Believers": "Dream Believers",
   "On your mark": "On your mark",
@@ -166,9 +166,10 @@
   "NEXT CARD": "NEXT CARD"
  },
  "asr_spellings": {
-  "曖昧メーデー": "I My Mayday",
-  "七度五分のファンタジー": "37.5℃ no Fantasy",
+  "曖昧メーデー": "アイマイメーデー",
+  "七度五分のファンタジー": "37.5℃のファンタジー",
   "ブラスター": "BLAST!!",
-  "アイズミー": "I Do Me!"
+  "アイズミー": "アイドゥーミー！",
+  "ツキマカゼ": "ツキマカセ"
  }
 }

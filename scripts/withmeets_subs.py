@@ -496,9 +496,16 @@ def song_keys() -> list[tuple[str, str]]:
     global _songs
     if _songs is None:
         d = json.loads(SONG_TITLES.read_text())
-        pairs = {**d["titles"], **d["asr_spellings"]}
+        pairs = {**d["titles"], **{heard: d["titles"][jp] for heard, jp in d["asr_spellings"].items()}}
         _songs = sorted(((_loose(k), v) for k, v in pairs.items() if len(_loose(k)) >= 3), key=lambda kv: -len(kv[0]))
     return _songs
+
+
+def fix_song_title_ja(ja: str) -> str:
+    """Put the official Japanese title in place of a known mishearing (アイズミー -> アイドゥーミー！)."""
+    for heard, jp in json.loads(SONG_TITLES.read_text())["asr_spellings"].items():
+        ja = ja.replace(heard, jp)
+    return ja
 
 
 def fix_song_title(ja: str, en: str) -> str:
@@ -560,6 +567,7 @@ def write_subs(postprocessed: Path, out: Path, cids: list[int], source: dict, wo
         if not ja and not en:
             continue
         en = fix_song_title(ja, en)
+        ja = fix_song_title_ja(ja)
         item = {"s": round(cue["start_time"], 2), "e": round(cue["end_time"], 2),
                 "c": cid_of.get(cue.get("speaker")), "ja": ja, "en": en.replace("\\N", "\n")}
         if is_backchannel(ja):
