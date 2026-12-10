@@ -1553,7 +1553,7 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
     }
     return name;
   }, [index, time]);
-  const subCues = useMemo(() => (subs && subMode !== "off" ? activeCues(subs.cues, time) : []), [subs, subMode, time]);
+  const subCues = useMemo(() => (subs && subMode !== "off" ? activeCues(subs.cues, time, 2, subs.maxDur) : []), [subs, subMode, time]);
 
   if (error) {
     return (
@@ -1612,7 +1612,7 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
             setLoopOn(false);
           }}
           className="flex items-center gap-1 rounded bg-slate-800 px-1.5 py-0.5 touch:min-h-9 touch:px-3 touch:py-2 hover:bg-slate-700"
-          title="Clear A, B and the loop (C)"
+          title={subs ? "Clear A, B and the loop" : "Clear A, B and the loop (C)"}
           aria-label="Clear loop"
         >
           <X size={12} />{label("Clear", inPanel)}

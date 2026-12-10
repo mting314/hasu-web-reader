@@ -829,12 +829,15 @@ drives autosub (github.com/mting314/autosub, profiles `hasu/base` + `hasu/withme
 writes `live/<id>/subs.json` (`{version, source, cues: [{s, e, c, ja, en, r?}]}`, archive-video seconds
 = audio time, `c` character id, `r` a backchannel) plus `index.json` `subs`. Work files are in
 `.inspect-tmp/withmeets-subs/<id>/` (report.html is autosub's QC page). The viewer draws the cues over
-the picture (CC button, C key, English / 日本語 / both; the speaker is the outline colour, autosub-style, at most 2 at once; a
-backchannel is hidden while another member's line is up). All 84 ALST streams were done 2026-12-10.
+the picture (`src/live/LiveSubtitles.tsx`: the CC button in the play bar, C key; English / 日本語 / both,
+side by side in a wide frame; at most 2 cues at once, a backchannel hidden while another member's line is
+up). The speaker is a colour, not a label, in the default style, YouTube's (text in her colour on a dark
+box), and in the outlined one (autosub's: white text outlined in her colour); a third style, "Names",
+puts her name before the line. All 84 ALST streams were done 2026-12-10.
 - **Transcription**: Gemini 3.8 Flash (`--gemini-model`), $0.32 per audio hour on the Gemini API's paid
   tier (December 2026 promo; 44 h for $14). The free tier allows 20 requests a day per model (a stream is
   about 30), so it can't do a batch. A cost guard prices each stream from the tokens Gemini reports
-  (`costs.jsonl`) and stops past 1.5× the estimate or `--budget`. gemini-4-carbon matched Flash on speech
+  (`costs.jsonl`) and stops this run past 1.5× the estimate or `--budget`. gemini-4-carbon matched Flash on speech
   (0.80 similarity per 30 s, names as often right) at 2.6× the price.
 - **Flash invents dialogue over music**: on the waiting screen (0 to 50 s) and the break before AFTER it
   wrote cast-flavoured talk nobody spoke (wrong honorifics, a sign-off as AFTER began, a story-like

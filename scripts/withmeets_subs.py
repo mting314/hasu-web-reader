@@ -10,9 +10,9 @@ time and turns its output into live/<id>/subs.json. Per stream (work files in
      field, so autosub doesn't frame them as voice actors appearing as themselves
   3. autosub transcribe --backend gemini --gemini-model gemini-3.8-flash (cast list and the
      hasu/withmeets profile's vocabulary in the prompt) → transcript.json. With GEMINI_API_KEY in
-     autosub's .env it runs on the Gemini API's free tier instead of Vertex AI; when the day's request
-     quota runs out the batch stops starting streams, and a rerun the next day resumes (finished chunks
-     are checkpointed). On wm-20250529 Flash matched gemini-4-carbon on speech (0.80 similarity per 30 s,
+     autosub's .env it runs on the Gemini API (a paid key: the free tier's 20 requests a day can't do a
+     batch) instead of Vertex AI; on a used-up quota or prepaid credit the batch stops starting streams,
+     and a rerun resumes (finished chunks are checkpointed). On wm-20250529 Flash matched gemini-4-carbon on speech (0.80 similarity per 30 s,
      names as often right) but made up dialogue over music, which step 4 drops.
   4. who is speaking (Gemini's own labels are poor: on wm-20250529 a voice classifier trained on them
      sided with the lip sync on 77% of the lines they disagreed on). Per segment, the first of:
@@ -55,6 +55,7 @@ import struct
 import subprocess
 import sys
 import threading
+import time
 import unicodedata
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
@@ -140,9 +141,12 @@ def run(cmd: list, log: Path | None = None, **kw) -> subprocess.CompletedProcess
     with log.open("a") as out:
         out.write(line + "\n")
         out.flush()
+        start = out.tell()
         r = subprocess.run([str(c) for c in cmd], stdout=out, stderr=subprocess.STDOUT, **kw)
     if r.returncode:
-        tail = log.read_text(errors="replace")[-4000:]
+        with log.open("rb") as f:  # only this command's output: the log keeps earlier runs too
+            f.seek(start)
+            tail = f.read().decode(errors="replace")[-4000:]
         if "daily request quota" in tail or "prepaid credit" in tail:
             raise DailyQuota()
         raise subprocess.CalledProcessError(r.returncode, cmd)
@@ -417,7 +421,7 @@ def attribute(transcript: Path, out: Path, live_dir: Path, cids: list[int], work
     for i in long:
         s = segs[i]
         name = lip_pick(s["lip"], *LIP_STRICT)
-        if name is None and s.get("speaker") in set(name_of.values()) - avatars and max(s["lip"].values()) < LIP_SILENT:
+        if name is None and s.get("speaker") in set(name_of.values()) - avatars and max(s["lip"].values(), default=0.0) < LIP_SILENT:
             name = s["speaker"]
         if name:
             train[i] = name
@@ -480,7 +484,8 @@ BACKCHANNEL = re.compile(r"(うん|うーん|ううん|ん|はい|ええ|ああ|
 
 # Official English song titles (llernote) and spellings Gemini writes by sound (data_cache, committed).
 SONG_TITLES = ROOT / "data_cache/hasu_song_titles.json"
-_songs: list[tuple[str, str]] | None = None
+_songs: list[tuple[str, str, bool]] | None = None
+_heard: dict[str, str] = {}
 
 
 def _norm(t: str) -> str:
@@ -492,29 +497,38 @@ def _loose(t: str) -> str:
     return re.sub(r"[!?・･.,~〜♡♥★☆]", "", _norm(t))
 
 
-def song_keys() -> list[tuple[str, str]]:
-    """(normalised Japanese title or spelling, official English), longest first."""
+def song_keys() -> list[tuple[str, str, bool]]:
+    """(normalised Japanese title or misheard spelling, official English, is a mishearing), longest first."""
     global _songs
     if _songs is None:
         d = json.loads(SONG_TITLES.read_text())
-        pairs = {**d["titles"], **{heard: d["titles"][jp] for heard, jp in d["asr_spellings"].items()}}
-        _songs = sorted(((_loose(k), v) for k, v in pairs.items() if len(_loose(k)) >= 3), key=lambda kv: -len(kv[0]))
+        _heard.update(d["asr_spellings"])
+        keys = [(_loose(k), v, False) for k, v in d["titles"].items()]
+        keys += [(_loose(k), d["titles"][jp], True) for k, jp in d["asr_spellings"].items()]
+        _songs = sorted((k for k in keys if len(k[0]) >= 3), key=lambda k: -len(k[0]))
     return _songs
 
 
 def fix_song_title_ja(ja: str) -> str:
     """Put the official Japanese title in place of a known mishearing (アイズミー -> アイドゥーミー！)."""
-    for heard, jp in json.loads(SONG_TITLES.read_text())["asr_spellings"].items():
+    song_keys()
+    for heard, jp in _heard.items():
         ja = ja.replace(heard, jp)
     return ja
 
 
 def fix_song_title(ja: str, en: str) -> str:
     """When the Japanese names a song and the English doesn't use its official title, replace the quoted
-    title closest to it ("Aimai Mayday," -> "I My Mayday,"). Lines without a quoted title are left alone."""
+    title closest to it ("Aimai Mayday," -> "I My Mayday,"). Only for a title in 『』/「」 in the Japanese
+    or a known mishearing: plain words that happen to be a title (ドドド, a drumroll, is "Do! Do! Do!")
+    mustn't overwrite whatever the English quotes. Lines without a quoted title are left alone."""
     nja = _loose(ja)
-    official = next((v for k, v in song_keys() if k in nja), None)
-    if official is None or _norm(official) in _norm(en):
+    hit = next(((k, v, heard) for k, v, heard in song_keys() if k in nja), None)
+    if hit is None:
+        return en
+    key, official, heard = hit
+    quoted = re.search(r"[『「][^』」]*" + re.escape(key) + r"[^』」]*[』」]", nja)
+    if not (heard or quoted) or _norm(official) in _norm(en):
         return en
     # the text between every two neighbouring quote marks (a line can open with a stray one)
     marks = [i for i, ch in enumerate(en) if ch == '"']
@@ -523,7 +537,8 @@ def fix_song_title(ja: str, en: str) -> str:
         return en
     score = lambda sp: difflib.SequenceMatcher(None, _norm(en[sp[0]:sp[1]]), _norm(official)).ratio()
     a, b = max(spans, key=score)
-    if len(spans) > 1 and score((a, b)) < 0.35:  # a lone quoted span is the title, however it was spelled
+    # several quotes: the one like the title; a lone one from a mishearing is the title however it's spelled
+    if score((a, b)) < (0.0 if heard and len(spans) == 1 else 0.35 if len(spans) > 1 else 0.2):
         return en
     trail = re.search(r"[,.]*$", en[a:b]).group(0)
     return en[:a] + official + trail + en[b:]
@@ -580,6 +595,7 @@ def write_subs(postprocessed: Path, out: Path, cids: list[int], source: dict, wo
 
 
 _cost_lock = threading.Lock()
+BATCH_START = time.time()  # the cost guard counts this run's transcriptions, not the log's whole history
 
 
 def logged_costs() -> list[dict]:
@@ -600,15 +616,16 @@ def account(live_id: str, transcript: Path, live_dir: Path, a: argparse.Namespac
         hours *= max(0.0, 1 - usage["uncounted_chunks"] / max(1.0, hours * 60))
     cost = (usage.get("prompt", 0) * a.price_in + (usage.get("output", 0) + usage.get("thoughts", 0)) * a.price_out) / 1e6
     with _cost_lock:
-        entry = {"live": live_id, "model": a.gemini_model, "hours": round(hours, 3), "usd": round(cost, 4), **usage}
+        entry = {"live": live_id, "model": a.gemini_model, "hours": round(hours, 3), "usd": round(cost, 4),
+                 "at": round(time.time()), **usage}
         with COST_LOG.open("a") as f:
             f.write(json.dumps(entry) + "\n")
-        runs = [c for c in logged_costs() if c.get("model") == a.gemini_model]
+        runs = [c for c in logged_costs() if c.get("model") == a.gemini_model and c.get("at", 0) >= BATCH_START - 1]
         total = sum(c["usd"] for c in runs)
         rate = total / (sum(c["hours"] for c in runs) or 1e-9)
         note = f" ({usage['uncounted_chunks']} chunks from checkpoints not counted)" if usage.get("uncounted_chunks") else ""
         print(f"{live_id}: transcription ${cost:.3f} for {hours:.2f} h (${cost / max(hours, 1e-9):.2f}/h); "
-              f"so far ${total:.2f} for {len(runs)} streams, ${rate:.2f}/h vs ${a.expected_per_hour:.2f}/h expected{note}",
+              f"this run ${total:.2f} for {len(runs)} streams, ${rate:.2f}/h vs ${a.expected_per_hour:.2f}/h expected{note}",
               flush=True)
         if len(runs) >= a.check_after and rate > a.max_ratio * a.expected_per_hour:
             raise CostGuard(f"COST WARNING: ${rate:.2f} per audio hour over {len(runs)} streams, "
@@ -687,14 +704,14 @@ def main() -> None:
     ap.add_argument("--autosub", type=Path, default=Path(os.environ.get("AUTOSUB_DIR", Path.home() / "github/autosub")))
     ap.add_argument("--profile", default="hasu/withmeets")
     ap.add_argument("--gemini-model", default="gemini-3.8-flash",
-                    help="transcription model; with GEMINI_API_KEY set it runs on the Gemini API (free tier for Flash)")
+                    help="transcription model; with GEMINI_API_KEY set it runs on the Gemini API (use a paid key)")
     ap.add_argument("--translator", default="claude-cli", help="autosub --llm-provider for translation")
     ap.add_argument("--price-in", type=float, default=PRICE_IN, help="USD per 1M input tokens (cost guard)")
     ap.add_argument("--price-out", type=float, default=PRICE_OUT, help="USD per 1M output + thinking tokens")
     ap.add_argument("--expected-per-hour", type=float, default=EXPECTED_PER_HOUR, help="USD per audio hour expected")
     ap.add_argument("--max-ratio", type=float, default=1.5, help="stop when the cost per hour passes this x expected")
     ap.add_argument("--check-after", type=int, default=2, help="streams transcribed before the ratio check applies")
-    ap.add_argument("--budget", type=float, default=20.0, help="stop once this much (USD) is spent on transcription")
+    ap.add_argument("--budget", type=float, default=20.0, help="stop once this run has spent this much (USD) on transcription")
     ap.add_argument("--redo", choices=STAGES, help="rerun this stage and the ones after it")
     ap.add_argument("--until", choices=STAGES, default="subs", help="stop after this stage")
     ap.add_argument("--upload", action="store_true", help="upload subs.json + index.json, refresh assetVersions.ts")
@@ -720,9 +737,9 @@ def main() -> None:
     def one(live_id: str) -> None:
         if stop.is_set():
             return
-        log = WORK / live_id / "run.log" if a.jobs > 1 else None
-        if log is not None:
-            log.parent.mkdir(parents=True, exist_ok=True)
+        # always logged per stream: the quota and credit stops read the command's output
+        log = WORK / live_id / "run.log"
+        log.parent.mkdir(parents=True, exist_ok=True)
         try:
             if process(live_id, a, autosub_dir, log):
                 done.append(live_id)
