@@ -5,8 +5,9 @@
  * (setCast), CastEditor.tsx edits them, and the URL carries them so a shared link shows the same cast:
  *   ?cast=.319g1..@d
  * one token per member in the live's order (index.json members), "." between them, an empty token for a
- * member left as recorded and trailing ones dropped. A token is a costume code and/or "@" plus the
- * member letter whose motion drives the slot. Costume code: the series' first and last two digits
+ * member left as recorded and trailing ones dropped. A token is a costume code, then "+" and the code of
+ * the costume whose head and hair she wears, then "@" and the member letter whose motion drives the slot,
+ * each part optional (`309k1+301d1@e`). Costume code: the series' first and last two digits
  * (3019 -> 319: every series id has a 0 second digit), the character's letter (a Kozue, b Tsuzuri,
  * c Megumi, d Kaho, e Sayaka, f Rurino, g Ginko, h Kosuzu, i Hime, j Izumi, k Ceras) and the variant
  * without its leading zero: 3d_costume_3019104101 -> 319g1. Any other id is written whole after "!".
@@ -22,7 +23,19 @@ export interface CastOverride {
   costume?: string;
   /** Character id of the recorded performer whose motion, face and props drive this slot. */
   source?: number;
+  /**
+   * Costume id whose head and hair (its face rig and hair meshes) are grafted onto the worn outfit (the
+   * cast costume, or each recorded one): LiveStage.graftHead. A viewer-made combination; the game has none.
+   */
+  head?: string;
 }
+
+/** A worn rig key: the outfit costume id, plus "+" and the head costume id when another's is grafted on. */
+export const rigKey = (outfit: string, head?: string) => (head && head !== outfit ? `${outfit}+${head}` : outfit);
+/** The outfit costume of a rig key. */
+export const outfitOf = (key: string) => key.split("+")[0];
+/** The costume whose face the rig shows (the head's when one is grafted on). */
+export const faceOf = (key: string) => key.split("+")[1] ?? key;
 
 export type Cast = Map<number, CastOverride>;
 
@@ -91,13 +104,16 @@ export function parseCast(params: URLSearchParams, members: number[]): Cast {
   (params.get("cast") ?? "").split(".").forEach((token, i) => {
     const slot = members[i];
     if (slot === undefined || !token) return;
-    const [code, src] = token.split("@");
+    const [codes, src] = token.split("@");
+    const [code, headCode] = (codes ?? "").split(/[+ ]/); // a query string's "+" reads back as a space
     const o: CastOverride = {};
     const costume = code ? costumeFromCode(code) : null;
     if (costume) o.costume = costume;
+    const head = headCode ? costumeFromCode(headCode) : null;
+    if (head) o.head = head;
     const source = src ? cidOf(src) : undefined;
     if (source !== undefined && source !== slot && members.includes(source)) o.source = source;
-    if (o.costume || o.source !== undefined) cast.set(slot, o);
+    if (o.costume || o.head || o.source !== undefined) cast.set(slot, o);
   });
   return cast;
 }
@@ -108,12 +124,14 @@ export function writeCast(cast: Cast, members: number[]) {
   const tokens = members.map((cid) => {
     const o = cast.get(cid);
     const src = o?.source !== undefined ? letterOf(o.source) : null;
-    return `${o?.costume ? costumeCode(o.costume) : ""}${src ? `@${src}` : ""}`;
+    return `${o?.costume ? costumeCode(o.costume) : ""}${o?.head ? `+${costumeCode(o.head)}` : ""}${src ? `@${src}` : ""}`;
   });
   while (tokens.length && !tokens[tokens.length - 1]) tokens.pop();
   if (tokens.length) url.searchParams.set("cast", tokens.join("."));
   else url.searchParams.delete("cast");
-  url.search = url.search.replace(/%40/g, "@").replace(/%21/g, "!"); // readable in a shared link
+  // readable in a shared link (only in the cast's value: another parameter's %2B must stay one)
+  url.search = url.search.replace(/([?&]cast=)([^&]*)/, (_, key: string, v: string) =>
+    key + v.replace(/%40/g, "@").replace(/%21/g, "!").replace(/%2B/gi, "+"));
   if (url.href !== window.location.href) window.history.replaceState(window.history.state, "", url);
 }
 
@@ -122,8 +140,9 @@ export function setOverride(cast: Cast, cid: number, o: CastOverride): Cast {
   const next = new Map(cast);
   const clean: CastOverride = {};
   if (o.costume) clean.costume = o.costume;
+  if (o.head && o.head !== o.costume) clean.head = o.head; // an outfit's own head is no graft
   if (o.source !== undefined && o.source !== cid) clean.source = o.source;
-  if (clean.costume || clean.source !== undefined) next.set(cid, clean);
+  if (clean.costume || clean.head || clean.source !== undefined) next.set(cid, clean);
   else next.delete(cid);
   return next;
 }
