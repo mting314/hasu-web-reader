@@ -963,7 +963,9 @@ The viewer's fan cam is the game's idol camera, and On air plays the switcher's 
     `BasePropertySetter`. 162 moving heads (Spot/Wash/set) have a `FixturePropertySetter` with
     pan/tilt transforms, a `BeamCylinder` cone and a `BeamDecal` floor pool (93 of them through
     `CompoundFixturePropertySetter` together with a `VlbFixturePropertySetter`, a VolumetricLightBeam
-    variant that `VolumetricLightBeamSwitchingTrack` clips swap in); 41 Densyoku/Mole lights drive
+    variant that `VolumetricLightBeamSwitchingTrack` clips swap in; the compound setter turns its own
+    pan/tilt transforms, at once (`SetPan` 0x4FADA04), and its inner `FixturePropertySetter` has none:
+    exports before 2026-12-09 read them from the inner one, so those 93 never moved); 41 Densyoku/Mole lights drive
     their mesh's `_BaseColor`; 24 lasers use `Noriben/noribenLaserLightSc`. HASU, MB, truss, the 16
     `demsyoku` and Baloon fixtures sit on inactive objects (not in the GLB, not drawn by the game).
   - `FixtureProperty` codes: 101 Dim; 201 Pan, 202 Tilt, 203 Roll (degrees); 301-303 Color R/G/B;
@@ -1025,8 +1027,19 @@ The viewer's fan cam is the game's idol camera, and On air plays the switcher's 
     with a world-space noise texture; Blend SrcAlpha One). The cones and pools are the scene's first
     content above 1 in the half-float bloom target, so they bloom like the game's (OneMinusDstColor
     and DstColor blends are unclamped on float targets there too).
-  - Not played yet: `LightLookAtTrack` (follow spots that aim fixtures at members' bones,
-    `LightLookAtMixerBehaviour.ProcessFrame` 0x4FF3048), the VolumetricLightBeam cones the switching
+  - Follow spots (`LightLookAtTrack`, `dmx/<timeline>.json` `lookAts`, `src/live/lightLookAt.ts`):
+    each track (named after the fixture's scene path, bound by name at run time) turns one light onto a
+    member's `HumanBodyBones` bone, or the weighted mean of several, over the cues' pan/tilt. The point
+    is taken when a clip starts and kept, or SmoothDamped (0.3 s) for `IsFollowing` clips; pan =
+    −atan2(x, z), tilt = atan2(√(x²+z²), −y) in the setter's frame, Slerped from the cue's direction
+    while a lone clip's weight is under 0.99. 179 clips in BGP (spots on the singer in songs, and
+    whole-MC follow spots on the talkers); every live with `dmx.json` but fes-20241028-2 (talks only) has
+    some. Details and RVAs in
+    lightLookAt.ts.
+  - `scripts/live_track_coverage.py <live dir>` lists the Timeline track types a live's timelines use and
+    which exporter reads each: run it when porting a new part of the show (LightLookAtTrack sat unread
+    until a spot visibly missed its member).
+  - Not played yet: the VolumetricLightBeam cones the switching
     tracks select (the viewer always draws the `BeamCylinder`), lasers, `BeamRootBoostTrack`,
     `MimicLensFlareByBeamCylinder` lens flares, Densyoku/blinder renderers not attached to fixtures,
     and the audience penlights (`AudiencePenlightTrack`).

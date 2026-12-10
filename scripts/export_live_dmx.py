@@ -6,7 +6,7 @@ and range of every FixtureProperty, the gobo/beam texture lists) and a BasePrope
 property values into transforms and material values: FixturePropertySetter for the moving heads
 (pan/tilt transforms, a BeamCylinder cone and a BeamDecal floor projection) and the Densyoku string
 lights (their mesh's _BaseColor), CompoundFixturePropertySetter = FixturePropertySetter + a
-VolumetricLightBeam variant. Each segment's 3d_timeline plays cues on them through
+VolumetricLightBeam variant, whose own transforms take the pan/tilt. Each segment's 3d_timeline plays cues on them through
 FixtureSequenceTracks (sub-timelines FixtureSequence and ManualFixtureSequence): each clip names a
 FixtureCue (1-based, in GetComponentsInChildren order under the track's bound GameObject) whose
 value layer sets property values and whose effect layer runs waveform effects (Form curves from the
@@ -20,7 +20,8 @@ Writes, under <live dir>:
                                           not in the dump is left out (the viewer plays the fallback)},
                             "standIns": {name: source timeline} (--stand-in-stages, when used),
                             "fallback": timeline whose cues segments without their own play (--fallback)}
-  dmx/<timeline>.json      {"tracks": [{"name", "start", "end", "clips": [...], "cues": [...]}]}
+  dmx/<timeline>.json      {"tracks": [{"name", "start", "end", "clips": [...], "cues": [...]}],
+                            "lookAts": [{"name", "fixture", "node", "cache", "clips": [...]}] (if any)}
   dmx/<texture>.png        gobo and beam textures, the Densyoku shader's noise texture
 
 Fixture entries: {"id", "path", "kind": "beam" | "color" | "other", "ranges": {prop: [value, min,
@@ -39,6 +40,12 @@ the segment start (the sub-timeline's ControlTrack offset applied, clipped to it
 the blend (or ease) durations Timeline uses for the clip's weight. Cue entries: {"name", "beam",
 "gobo", "values": {fixtureId: [[prop, value], ...]}, "effects": {fixtureId: [[prop, form, subform,
 speed, direction, low, high, phase, width, flipWing, shots], ...]}}.
+
+Look-at entries (Inspix.Timeline.LightLookAtTrack, which turns a light onto members while its clips
+play; src/live/lightLookAt.ts): "fixture" its fixtureId, "node" the bound setter's Transform pid (the
+light's aim is worked out in its frame), "cache" whether the setter is a FixturePropertySetter (see
+look_at_targets), and clips {"start", "end", "mixIn", "mixOut", "follow", "zeroHeight", "smooth",
+"points": [[characterId, HumanBodyBones, weight], ...]} in the track's own order.
 
 Usage (main checkout's uv environment):
   uv run python -I scripts/export_live_dmx.py public/assets/live/fes-20260330 \
@@ -313,10 +320,14 @@ class StageFixtures:
                 self.notes.append(f"fixture {e['id']} ({e['path']}): setter {cls} not exported")
                 continue
             e["vlb"] = vlb
+            # A compound setter turns its own pan/tilt transforms (CompoundFixturePropertySetter.SetPan,
+            # 0x4FADA04: localRotation = AngleAxis(pan, localRotation × panAxis), applied at once); its
+            # inner FixturePropertySetter has none and only draws the beam and pool.
+            pan_tilt = setters[f["internalSetter"]["m_PathID"]][1] if cls == "CompoundFixturePropertySetter" else s
             for key in ("pan", "tilt"):
-                t = s[f"{key}Transform"]["m_PathID"]
+                t = pan_tilt[f"{key}Transform"]["m_PathID"]
                 if t:
-                    a = s[f"{key}Axis"]
+                    a = pan_tilt[f"{key}Axis"]
                     e[key] = [t, [r5(a["x"]), r5(a["y"]), r5(a["z"])]]
             for key, field in (("beam", "beamTransform"), ("gobo", "goboTransform")):
                 if s[field]["m_PathID"]:
@@ -344,6 +355,31 @@ class StageFixtures:
                 e["goboMaterial"] = gobo_mat
             out.append(e)
         out.sort(key=lambda e: e["id"])
+        return out
+
+    def look_at_targets(self, fixtures: list[dict]) -> dict[str, dict]:
+        """Scene path -> what a LightLookAtTrack named after it drives: {"fixture": fixtureId, "node": the
+        setter's Transform pid, "cache": bool}. The track's binding isn't serialized (CreateTrackMixer,
+        0x4FF3AE4, reads PlayableDirector.GetGenericBinding at run time); the game binds it by name, to
+        GetComponent<BasePropertySetter>() of the GameObject at that path: the first setter in component
+        order (a CompoundFixturePropertySetter before its inner FixturePropertySetter). "cache" is
+        RegisterDependency's canUseCache: a FixturePropertySetter (in play mode), whose current pan/tilt
+        LightLookAtMixerBehaviour.CalcCurrentLocalDirection reads from the setter's cache; for any other
+        setter it reads the pan/tilt transforms' localEulerAngles."""
+        ids = {e["path"]: e["id"] for e in fixtures}
+        out = {}
+        for o in self.by.values():
+            if o.type.name != "Transform":
+                continue
+            path = self.path(o.path_id)
+            if path not in ids:
+                continue
+            for c in o.read().m_GameObject.read().m_Components:
+                co = self.by.get(c.path_id)
+                cls = self.script(co) if co is not None and co.type.name == "MonoBehaviour" else None
+                if cls in ("FixturePropertySetter", "CompoundFixturePropertySetter", "VlbFixturePropertySetter"):
+                    out[path] = {"fixture": ids[path], "node": o.path_id, "cache": cls == "FixturePropertySetter"}
+                    break
         return out
 
 
@@ -407,12 +443,54 @@ class TimelineDmx:
         return {"name": tt.get("displayName", ""), "beam": r5(tt.get("beamIntensity", 0)),
                 "gobo": r5(tt.get("goboIntensity", 0)), "values": values, "effects": effects}
 
-    def export(self) -> dict:
+    def look_at_clip(self, c: dict, offset: float, end: float, track_avatar: int) -> dict | None:
+        """A LightLookAtClip: its window and mix (as FixtureSequenceTrack clips), whether it follows the
+        members every frame (IsFollowing) or keeps the point it took at its start, FollowZeroHeight, the
+        SmoothDamp time, and the tracking points [[characterId, HumanBodyBones, weight], ...]. The old
+        single-bone form (useComplexBasePoint off: the track's avatarCostumeId, which is a character id,
+        and humanBones) gives the same point as one tracking point (AvatarTracePosition's simple and
+        one-point complex paths agree)."""
+        a = self.by.get(c["m_Asset"]["m_PathID"])
+        if a is None or a.type.name != "MonoBehaviour" or self.rd.script(a) != "LightLookAtClip":
+            self.stats["look-at clips that aren't LightLookAtClips (skipped)"] += 1
+            return None
+        b = a.read_typetree()
+        s0 = offset + c["m_Start"]
+        s1 = min(s0 + c["m_Duration"], end)
+        if s1 <= s0:
+            return None
+        if c.get("m_MixInCurve", {}).get("m_Curve") or c.get("m_MixOutCurve", {}).get("m_Curve"):
+            self.stats["custom mix curves (ignored)"] += 1
+        if b["useComplexBasePoint"]:
+            points = [[p["characterId"], p["bone"], r5(p["weight"])] for p in b["trackingPoints"]]
+        else:
+            points = [[track_avatar, b["humanBones"], 1.0]]
+            self.stats["look-at clips with a single bone (old form)"] += 1
+        mi, mo = mix_durations(c)
+        return {"start": r5(s0), "end": r5(s1), "mixIn": r5(mi), "mixOut": r5(mo), "follow": bool(b["IsFollowing"]),
+                "zeroHeight": bool(b["FollowZeroHeight"]), "smooth": r5(b["smoothTimeSec"]), "points": points}
+
+    def export(self, look_at_targets: dict[str, dict]) -> dict:
         bindings = self.director_bindings()
         tracks = []
+        look_ats = []
         for tl_tt, offset, end in self.rd.sub_timelines():
             for o, tt in self.rd.tracks(tl_tt):
-                if self.rd.script(o) != "FixtureSequenceTrack":
+                cls = self.rd.script(o)
+                if cls == "LightLookAtTrack":
+                    target = look_at_targets.get(tt["m_Name"])
+                    if target is None:
+                        self.stats[f"look-at tracks on no fixture ({tt['m_Name']})"] += 1
+                        continue
+                    clips = [x for c in tt.get("m_Clips", []) if (x := self.look_at_clip(c, offset, end, tt.get("avatarCostumeId", 0)))]
+                    if clips:
+                        # clip order kept: it is the mixer's input order (PlayableBlendWeight takes the
+                        # first two inputs with weight)
+                        look_ats.append({**target, "name": tt["m_Name"], "clips": clips})
+                        self.stats["look-at tracks"] += 1
+                        self.stats["look-at clips"] += len(clips)
+                    continue
+                if cls != "FixtureSequenceTrack":
                     continue
                 go = bindings.get(o.path_id)
                 if go is None:
@@ -447,7 +525,10 @@ class TimelineDmx:
                 self.stats["tracks"] += 1
                 self.stats["clips"] += len(clips)
                 self.stats["cues"] += len(cues)
-        return {"tracks": tracks}
+        out = {"tracks": tracks}
+        if look_ats:
+            out["lookAts"] = look_ats
+        return out
 
 
 def main():
@@ -496,6 +577,7 @@ def main():
 
     timelines, stand_ins = {}, {}
     fixture_ids = {f["id"] for f in fixtures}
+    look_at_targets = sf.look_at_targets(fixtures)
     wanted = sorted({t["timeline"] for t in live["timelines"]})
     if a.fallback and a.fallback not in wanted:
         wanted.append(a.fallback)
@@ -506,10 +588,13 @@ def main():
             continue
         tenv, _ = index.load_closure(src)
         td = TimelineDmx(tenv)
-        data = td.export()
+        data = td.export(look_at_targets)
         if not data["tracks"]:
+            # (a segment without sequences keeps the fixtures as the last one left them; the viewer
+            # only aims lights in segments it plays sequences for)
             timelines[tl] = None
-            print(f"  {tl}: no fixture sequences")
+            dropped = f", {len(data['lookAts'])} look-at tracks dropped" if data.get("lookAts") else ""
+            print(f"  {tl}: no fixture sequences{dropped}")
             continue
         note = ""
         if src != tl or tl[19:21] != stage[-2:]:
