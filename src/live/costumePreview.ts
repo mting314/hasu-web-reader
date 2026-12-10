@@ -35,6 +35,8 @@ const HOLD_SEC = 3;
 /** Built models kept for going back and forth between a few costumes (just the shown one on phones). */
 const KEEP_MODELS = 3;
 const CLOSED_MOUTH: Mouth = [0, 0, 0, 0, 0, 1];
+/** The picker's background (Tailwind slate-950). */
+const BACKGROUND = "#020617";
 
 const motionLoader = new GLTFLoader();
 const motions = new Map<number, Promise<{ scene: THREE.Object3D; clips: THREE.AnimationClip[] } | null>>();
@@ -87,13 +89,16 @@ export class CostumePreview {
   private yaw = 0;
   private drag: { x: number; yaw: number } | null = null;
 
-  /** A costume started or finished loading. */
-  onLoading: ((loading: boolean) => void) | null = null;
+  /** Loading a costume, showing it, or it couldn't load (the last one stays up). */
+  onStatus: ((status: "loading" | "ready" | "failed") => void) | null = null;
+  /** The glow behind her, in the shown character's colour (setTint). */
+  private backdrop: THREE.CanvasTexture | null = null;
 
   /** Draws into a canvas of its own in `container` (removed again by dispose). */
   constructor(container: HTMLElement, private stage: LiveStage) {
-    // stencil: the game's toon materials use it (brows and eyes show through the fringe)
-    this.renderer = new THREE.WebGLRenderer({ antialias: true, stencil: true, alpha: true });
+    // stencil: the game's toon materials use it (brows and eyes show through the fringe). Opaque, like
+    // the stage's: the game passes write their own alpha, which a see-through canvas would composite
+    this.renderer = new THREE.WebGLRenderer({ antialias: true, stencil: true });
     const canvas = (this.canvas = this.renderer.domElement);
     canvas.style.cssText = "display:block;width:100%;height:100%;touch-action:none;cursor:grab";
     container.appendChild(canvas);
@@ -108,6 +113,8 @@ export class CostumePreview {
     canvas.addEventListener("pointerdown", this.down);
     window.addEventListener("pointermove", this.move);
     window.addEventListener("pointerup", this.up);
+    window.addEventListener("pointercancel", this.up);
+    this.setTint(null);
     this.raf = requestAnimationFrame(this.frame);
   }
 
@@ -115,16 +122,16 @@ export class CostumePreview {
   async show(key: string) {
     const token = ++this.token;
     if (this.current?.key === key) {
-      this.onLoading?.(false); // a newer show() overrides one still loading
+      this.onStatus?.("ready"); // a newer show() overrides one still loading
       return;
     }
-    this.onLoading?.(true);
+    this.onStatus?.("loading");
     // the poses download alongside the model (its face decides whose they are; this is the usual case)
     for (const id of POSES[characterOf(faceOf(key))] ?? SHARED_POSES) void loadMotion(id);
     const shown = await this.model(key);
     if (token !== this.token || this.disposed) return;
     if (!shown || shown === this.current) {
-      this.onLoading?.(false);
+      this.onStatus?.(shown ? "ready" : "failed");
       return;
     }
     if (this.current) this.scene.remove(this.current.model);
@@ -144,6 +151,8 @@ export class CostumePreview {
     this.canvas.removeEventListener("pointerdown", this.down);
     window.removeEventListener("pointermove", this.move);
     window.removeEventListener("pointerup", this.up);
+    window.removeEventListener("pointercancel", this.up);
+    this.backdrop?.dispose();
     for (const p of this.models.values()) void p.then((s) => s?.free());
     this.models.clear();
     this.renderer.dispose();
@@ -161,14 +170,19 @@ export class CostumePreview {
         const face = built.face ? new FaceRig(built.face, built.model) : null;
         const smile = built.face?.expressions.find((e) => e.enable && /^expression_smile(-0\d)?$/.test(e.key))?.index ?? 0;
         const cid = characterOf(built.faceCostume);
-        if (this.disposed) m.free();
         return {
           key, model: built.model, face, copyFaceBones: built.copyFaceBones, smile,
           host: { mixer: new THREE.AnimationMixer(built.model) }, poses: POSES[cid] ?? SHARED_POSES, pose: -1, nextAt: Infinity,
           clips: new Map(), height: Math.max(1, box.max.y), free: m.free,
         };
       });
-      p.catch(() => this.models.delete(key));
+      // never rejects: a costume that can't load is null (and asked for again next time)
+      const settled: Promise<Shown | null> = p.catch((e) => {
+        console.warn(`[preview] ${key}:`, e);
+        if (this.models.get(key) === settled) this.models.delete(key);
+        return null;
+      });
+      p = settled;
       this.models.set(key, p);
     }
     return p;
@@ -204,6 +218,7 @@ export class CostumePreview {
       if (this.disposed) return;
       if (!motion) {
         this.reveal(s); // in her rest pose, rather than not at all
+        if (s === this.current) s.nextAt = this.time + HOLD_SEC; // try the next pose in a while
         return;
       }
       clips = retargetMotionClips(motion.scene, storyMotionClipList(motion.clips, `mot_00_${id}`), s.model);
@@ -211,7 +226,7 @@ export class CostumePreview {
     }
     if (s !== this.current) return;
     playStoryMotion(s.host, clips, `mot_00_${id}`, { state: "action", blend });
-    s.host.mixer.update(0); // pose her before she's drawn
+    if (!blend) s.host.mixer.update(0); // pose her before she's first drawn
     this.reveal(s);
     const action = s.host.storyMotion?.steps[0]?.getClip().duration ?? 0;
     s.nextAt = this.time + action + HOLD_SEC;
@@ -220,7 +235,25 @@ export class CostumePreview {
   private reveal(s: Shown) {
     if (s !== this.current || s.model.visible) return;
     s.model.visible = true;
-    this.onLoading?.(false);
+    this.onStatus?.("ready");
+  }
+
+  /** The glow behind her: the shown character's colour fading into the picker's background. */
+  setTint(color: string | null | undefined) {
+    const c = document.createElement("canvas");
+    c.width = c.height = 128;
+    const g = c.getContext("2d")!;
+    g.fillStyle = BACKGROUND;
+    g.fillRect(0, 0, 128, 128);
+    const glow = g.createRadialGradient(64, 52, 0, 64, 52, 80);
+    glow.addColorStop(0, `${color ?? "#64748b"}40`);
+    glow.addColorStop(1, `${color ?? "#64748b"}00`);
+    g.fillStyle = glow;
+    g.fillRect(0, 0, 128, 128);
+    this.backdrop?.dispose();
+    this.backdrop = new THREE.CanvasTexture(c);
+    this.backdrop.colorSpace = THREE.SRGBColorSpace;
+    this.scene.background = this.backdrop;
   }
 
   private frame = (now: number) => {

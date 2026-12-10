@@ -3,7 +3,7 @@ import { Check, Loader2, RotateCcw, Shirt, Users, X } from "lucide-react";
 import { assetUrl } from "../remoteAssets";
 import { MEMBER_COLORS, MEMBER_NAMES_EN } from "./memberColors";
 import { CostumePreview } from "./costumePreview";
-import type { LiveStage } from "./LiveStage";
+import { isTouch, type LiveStage } from "./LiveStage";
 import { characterOf, loadCostumeCatalog, rigKey, type CastOverride, type CatalogCostume, type CostumeCatalog } from "./wardrobe";
 
 /**
@@ -210,14 +210,15 @@ export function CostumePicker({ slot, name, override, members, recorded, liveId,
   /** Which part the grid picks: the outfit, or the costume whose head and hair she wears. */
   const [tab, setTab] = useState<"outfit" | "head">("outfit");
   const [recordedNow, setRecordedNow] = useState<string | null>(null);
-  const shown = tab === "head" ? (draft.head ? characterOf(draft.head) : slot) : draft.costume ? characterOf(draft.costume) : slot;
-  const [character, setCharacter] = useState(shown);
-  useEffect(() => setCharacter(shown), [shown, open, tab]);
+  /** Whose costumes the grid lists: set on opening and on switching tabs, then by the chips. */
+  const [character, setCharacter] = useState(slot);
+  const whoseIs = (id: string | undefined) => (id ? characterOf(id) : slot);
   const picked = tab === "head" ? draft.head : draft.costume;
   const worn = tab === "head" ? head : costume;
   const outfit = draft.costume ?? recordedNow ?? recorded[0] ?? null;
   const previewKey = outfit ? rigKey(outfit, draft.head) : null;
-  const changed = (draft.costume ?? null) !== (costume ?? null) || (draft.head ?? null) !== (head ?? null);
+  const differs = (d: typeof draft) => (d.costume ?? null) !== (costume ?? null) || (d.head ?? null) !== (head ?? null);
+  const changed = differs(draft);
 
   const list = useMemo(() => {
     const out = (catalog?.costumes ?? []).filter((c) => c.characterId === character);
@@ -225,9 +226,11 @@ export function CostumePicker({ slot, name, override, members, recorded, liveId,
     return out.sort((a, b) => Number(b.exported) - Number(a.exported) || a.seriesId - b.seriesId || a.hair - b.hair);
   }, [catalog, character]);
 
-  const pick = (id: string | undefined) => setDraft((d) => (tab === "head" ? { ...d, head: id } : { ...d, costume: id }));
+  /** The draft with `id` picked on the current tab. */
+  const withPick = (d: typeof draft, id: string | undefined) => (tab === "head" ? { ...d, head: id } : { ...d, costume: id });
+  const pick = (id: string | undefined) => setDraft((d) => withPick(d, id));
   const wear = (d = draft) => {
-    if ((d.costume ?? null) !== (costume ?? null) || (d.head ?? null) !== (head ?? null)) onChange({ ...override, costume: d.costume, head: d.head });
+    if (differs(d)) onChange({ ...override, costume: d.costume, head: d.head });
     close();
   };
   const draftLabel = (() => {
@@ -244,6 +247,7 @@ export function CostumePicker({ slot, name, override, members, recorded, liveId,
         onClick={() => {
           onOpen();
           setTab("outfit");
+          setCharacter(whoseIs(costume));
           setDraft({ costume, head });
           setRecordedNow(stage?.recordedCostume(slot) ?? null);
           setOpen(true);
@@ -263,7 +267,10 @@ export function CostumePicker({ slot, name, override, members, recorded, liveId,
                 {(["outfit", "head"] as const).map((k) => (
                   <button
                     key={k}
-                    onClick={() => setTab(k)}
+                    onClick={() => {
+                      setTab(k);
+                      setCharacter(whoseIs(k === "head" ? draft.head : draft.costume));
+                    }}
                     className={`px-2.5 py-1 first:rounded-l-md last:rounded-r-md ${tab === k ? "bg-slate-700 text-white" : "text-slate-400 hover:text-white"}`}
                     title={k === "head" ? "Wear another costume's head and hair on her outfit (a viewer-made combination; the game never mixes them)" : "The outfit she wears"}
                   >
@@ -298,7 +305,7 @@ export function CostumePicker({ slot, name, override, members, recorded, liveId,
                     {catalog && (tab === "head" || character === slot) && (
                       <button
                         onClick={() => pick(undefined)}
-                        onDoubleClick={() => wear(tab === "head" ? { ...draft, head: undefined } : { ...draft, costume: undefined })}
+                        onDoubleClick={() => wear(withPick(draft, undefined))}
                         className={`${card} items-center justify-center p-3 ${!picked ? "bg-amber-500/10 ring-2 ring-amber-400" : "bg-slate-900 ring-slate-800 hover:ring-slate-500"}`}
                       >
                         <span className="text-sm font-medium">{tab === "head" ? "The outfit's own" : "As recorded"}</span>
@@ -316,7 +323,7 @@ export function CostumePicker({ slot, name, override, members, recorded, liveId,
                           key={c.id}
                           disabled={!c.exported}
                           onClick={() => pick(c.id)}
-                          onDoubleClick={() => wear(tab === "head" ? { ...draft, head: c.id } : { ...draft, costume: c.id })}
+                          onDoubleClick={() => wear(withPick(draft, c.id))}
                           title={`${c.nameJa} (${c.id})${c.wornIn.length ? `\nWorn in: ${c.wornIn.map((l) => catalog.lives[l] ?? l).join(", ")}` : ""}\nDouble-click to wear`}
                           className={`${card} ${selected ? "bg-amber-500/10 ring-2 ring-amber-400" : c.exported ? "bg-slate-900 ring-slate-800 hover:ring-slate-500" : "cursor-not-allowed bg-slate-900/40 ring-slate-900"}`}
                         >
@@ -402,10 +409,10 @@ export function CostumePicker({ slot, name, override, members, recorded, liveId,
 function CostumePreviewPane({ stage, worn, tint }: { stage: LiveStage; worn: string; tint: string | undefined }) {
   const boxRef = useRef<HTMLDivElement>(null);
   const previewRef = useRef<CostumePreview | null>(null);
-  const [loading, setLoading] = useState(false);
+  const [status, setStatus] = useState<"loading" | "ready" | "failed">("loading");
   useEffect(() => {
     const preview = new CostumePreview(boxRef.current!, stage);
-    preview.onLoading = setLoading;
+    preview.onStatus = setStatus;
     previewRef.current = preview;
     return () => {
       preview.dispose();
@@ -415,20 +422,18 @@ function CostumePreviewPane({ stage, worn, tint }: { stage: LiveStage; worn: str
   useEffect(() => {
     void previewRef.current?.show(worn);
   }, [worn, stage]);
+  useEffect(() => previewRef.current?.setTint(tint), [tint, stage]);
   return (
-    <div
-      className="relative h-64 shrink-0 border-b border-slate-800 md:h-auto md:w-[36%] md:border-b-0 md:border-r"
-      style={{ background: `radial-gradient(ellipse at 50% 40%, ${tint ?? "#64748b"}33, transparent 70%)` }}
-    >
+    <div className="relative h-64 shrink-0 overflow-hidden border-b border-slate-800 md:h-auto md:w-[36%] md:border-b-0 md:border-r">
       <div ref={boxRef} className="absolute inset-0" />
-      {loading && (
+      {status !== "ready" && (
         <div className="pointer-events-none absolute inset-x-0 top-3 flex justify-center">
           <span className="flex items-center gap-1.5 rounded-full bg-slate-950/80 px-2.5 py-1 text-[11px] text-slate-300">
-            <Loader2 size={12} className="animate-spin" /> Loading costume…
+            {status === "loading" ? <><Loader2 size={12} className="animate-spin" /> Loading costume…</> : "Couldn't load this costume"}
           </span>
         </div>
       )}
-      <div className="pointer-events-none absolute inset-x-0 bottom-2 text-center text-[10px] text-slate-500">Drag to turn</div>
+      <div className="pointer-events-none absolute bottom-2 right-3 text-[10px] text-slate-500">{isTouch() ? "Swipe" : "Drag"} to turn</div>
     </div>
   );
 }
