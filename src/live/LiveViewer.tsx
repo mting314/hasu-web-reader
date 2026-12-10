@@ -471,10 +471,11 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
   /** A phone (touch and not the wide layout): the play bar is one row, like YouTube's mobile player. */
   const [phone, setPhone] = useState(isPhone);
   useEffect(() => {
-    const mq = matchMedia(WIDE_QUERY);
+    // the window crossing the wide breakpoint, or the pointer changing (a tablet's keyboard and trackpad)
+    const mqs = [matchMedia(WIDE_QUERY), matchMedia("(pointer: coarse)")];
     const on = () => setPhone(isPhone());
-    mq.addEventListener("change", on);
-    return () => mq.removeEventListener("change", on);
+    for (const mq of mqs) mq.addEventListener("change", on);
+    return () => mqs.forEach((mq) => mq.removeEventListener("change", on));
   }, []);
   useEffect(() => {
     const mq = matchMedia("(max-width: 429px)");
@@ -1970,8 +1971,8 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
                 On air
               </button>
             )}
-            {/* phones have it at the play bar's right end, as YouTube does */}
-            {!phone && (
+            {/* phones have it at the play bar's right end, as YouTube does (here while the camera dial hides that) */}
+            {(!phone || camMenuOpen) && (
               <button
                 onClick={toggleFullscreen}
                 className={`rounded bg-black/60 px-2 text-slate-200 hover:bg-black/80 ${narrow ? "" : "touch:px-3"}`}
@@ -2159,13 +2160,13 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
               the frame steps behind the gear; elsewhere the row wraps */}
           <div className={`relative mt-1 flex items-center gap-x-1 gap-y-1 text-sm wide:gap-x-3 wide:gap-y-2 ${phone ? "flex-nowrap" : "flex-wrap"}`}>
             {/* ±5 s like a video app (the arrow keys); holding Shift makes them 1 s, and the number says so */}
-            <SkipButton seconds={-skipStep} compact={phone} onClick={(e) => seekBy(-skipFor(e.shiftKey || shiftHeld))} />
+            <SkipButton seconds={-skipStep} onClick={(e) => seekBy(-skipFor(e.shiftKey || shiftHeld))} />
             {!phone && (
               <button onClick={() => step(-1)} className="text-slate-300 hover:text-white touch:p-2.5" aria-label="Previous frame">
                 <StepBack size={18} />
               </button>
             )}
-            <button onClick={togglePlay} className={`text-white ${phone ? "p-2" : "touch:p-2.5"}`} aria-label={playing ? "Pause" : "Play"}>
+            <button onClick={togglePlay} className="text-white touch:p-2.5" aria-label={playing ? "Pause" : "Play"}>
               {playing ? <Pause size={22} /> : <Play size={22} />}
             </button>
             {!phone && (
@@ -2173,7 +2174,7 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
                 <StepForward size={18} />
               </button>
             )}
-            <SkipButton seconds={skipStep} compact={phone} onClick={(e) => seekBy(skipFor(e.shiftKey || shiftHeld))} />
+            <SkipButton seconds={skipStep} onClick={(e) => seekBy(skipFor(e.shiftKey || shiftHeld))} />
             <span className="shrink-0 font-mono text-xs text-slate-400">
               {fmt(time)}
               <span className="hidden wide:inline"> / {fmt(duration)}</span>
@@ -2188,11 +2189,12 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
                 aria-label="Speed, loop and tools"
                 title={choreo ? undefined : "Speed and loop"}
                 aria-expanded={gearOpen}
-                className={`flex items-center gap-1 rounded ${phone ? "p-2" : "p-2.5"} wide:p-1.5 ${gearOpen ? "bg-slate-700 text-white" : "text-slate-300 wide:hover:text-white"}`}
+                className={`flex items-center gap-1 rounded p-2.5 wide:p-1.5 ${gearOpen ? "bg-slate-700 text-white" : "text-slate-300 wide:hover:text-white"}`}
               >
                 {/* what the panel has on, so it isn't hidden state: the speed when it isn't 1×, a loop */}
-                {Math.abs(rate - 1) > 1e-6 && <span className="font-mono text-xs text-amber-300">{rate}×</span>}
-                {loopOn && <Repeat size={12} className="text-emerald-400" />}
+                {/* (phones: the stage's top-left pills show both, and the one-row bar has no room for them) */}
+                {!phone && Math.abs(rate - 1) > 1e-6 && <span className="font-mono text-xs text-amber-300">{rate}×</span>}
+                {!phone && loopOn && <Repeat size={12} className="text-emerald-400" />}
                 {muted && <VolumeX size={12} className="text-slate-400 wide:hidden" />}
                 <Settings size={18} />
               </button>
@@ -2233,7 +2235,7 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
             {choreo && <div className="hidden items-center gap-1 wide:flex">{speedButtons}</div>}
             {choreo && <div className="hidden items-center gap-1 text-xs wide:flex">{loopControls(false)}</div>}
             <div className="hidden items-center gap-x-2 wide:flex wide:gap-x-3">{toolButtons(false)}</div>
-            {recNote && (
+            {recNote && !phone && (
               <span className="flex items-center gap-1 text-xs text-slate-400">
                 {recNote}
                 <button onClick={() => setRecNote(null)} className="text-slate-600 hover:text-slate-300" aria-label="Dismiss">
@@ -2256,7 +2258,7 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
                 // where YouTube has it: the play bar's right end, next to the volume
                 <button
                   onClick={toggleSubs}
-                  className={`${phone ? "p-2" : "touch:p-2.5"} ${subMode !== "off" ? "text-white" : "text-slate-400 hover:text-white"}`}
+                  className={`touch:p-2.5 ${subMode !== "off" ? "text-white" : "text-slate-400 hover:text-white"}`}
                   title="Subtitles, auto-translated (C). Language and style in View settings"
                   aria-label={subMode !== "off" ? "Hide subtitles" : "Show subtitles"}
                   aria-pressed={subMode !== "off"}
@@ -2281,12 +2283,28 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
                 />
               </div>
               {phone && (
-                <button onClick={toggleFullscreen} className="p-2 text-slate-300" aria-label={fs ? "Exit full screen" : "Full screen"}>
+                <button
+                  onClick={toggleFullscreen}
+                  className="p-2.5 text-slate-300"
+                  title={fs ? "Exit full screen" : "Full screen"}
+                  aria-label={fs ? "Exit full screen" : "Full screen"}
+                >
                   {fs ? <Minimize2 size={18} /> : <Maximize2 size={18} />}
                 </button>
               )}
             </div>
           </div>
+          {/* phones: the recording's note on a line of its own, under the one-row bar */}
+          {recNote && phone && (
+            <div className="mt-1">
+              <span className="flex items-center gap-1 text-xs text-slate-400">
+                {recNote}
+                <button onClick={() => setRecNote(null)} className="text-slate-600 hover:text-slate-300" aria-label="Dismiss">
+                  <X size={12} />
+                </button>
+              </span>
+            </div>
+          )}
         </footer>
       </div>
 
@@ -2646,7 +2664,7 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
 }
 
 /** A ±seconds skip button: the circular arrow with the step inside it, popping when the step changes. */
-function SkipButton({ seconds, compact, onClick }: { seconds: number; compact?: boolean; onClick: (e: React.MouseEvent) => void }) {
+function SkipButton({ seconds, onClick }: { seconds: number; onClick: (e: React.MouseEvent) => void }) {
   const back = seconds < 0;
   const n = Math.abs(seconds);
   const Icon = back ? RotateCcw : RotateCw;
@@ -2657,7 +2675,7 @@ function SkipButton({ seconds, compact, onClick }: { seconds: number; compact?: 
   return (
     <button
       onClick={onClick}
-      className={`text-slate-300 hover:text-white ${compact ? "p-2" : "touch:p-2.5"}`}
+      className="text-slate-300 hover:text-white touch:p-2.5"
       aria-label={`${back ? "Back" : "Forward"} ${n} second${n === 1 ? "" : "s"}`}
       title={`${back ? "Back" : "Forward"} ${n} s (${back ? "←" : "→"}); hold Shift for 1 s`}
     >
