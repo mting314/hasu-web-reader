@@ -8,8 +8,12 @@ time and turns its output into live/<id>/subs.json. Per stream (work files in
   2. speaker_map.toml: every character on the stream (live_index.json `characters`, which includes
      members on the call without a 3D model), named as the characters themselves with no `character`
      field, so autosub doesn't frame them as voice actors appearing as themselves
-  3. autosub transcribe --backend gemini (cast list and the hasu/withmeets profile's vocabulary in
-     the prompt) → transcript.json
+  3. autosub transcribe --backend gemini --gemini-model gemini-3.8-flash (cast list and the
+     hasu/withmeets profile's vocabulary in the prompt) → transcript.json. With GEMINI_API_KEY in
+     autosub's .env it runs on the Gemini API's free tier instead of Vertex AI; when the day's request
+     quota runs out the batch stops starting streams, and a rerun the next day resumes (finished chunks
+     are checkpointed). On wm-20250529 Flash matched gemini-4-carbon on speech (0.80 similarity per 30 s,
+     names as often right) but made up dialogue over music, which step 4 drops.
   4. who is speaking (Gemini's own labels are poor: on wm-20250529 a voice classifier trained on them
      sided with the lip sync on 77% of the lines they disagreed on). Per segment, the first of:
        a. the recording's lip sync (alst_export.py --faces: A, I, U, E, O per member at ~30 Hz, from
@@ -22,6 +26,8 @@ time and turns its output into live/<id>/subs.json. Per stream (work files in
        d. Gemini's label.
      Characters on the call without a 3D model get voice training lines from Gemini's labels where
      every avatar's mouth is still. Streams with no 3D member keep Gemini's labels.
+     Before that, lines in 20 s stretches with almost no speech (Silero VAD) are dropped as made up,
+     and a line said in unison (returned once per voice) is kept once.
      → transcript_lip.json, before format so the line grouping and the translator use the result.
   5. autosub format → translate (--llm-provider claude-cli) → postprocess → report (report.html)
   6. subs.json: {version, source, cues: [{s, e, c, ja, en, r?}]} (seconds of archive video = audio time;
@@ -31,7 +37,10 @@ Stages whose output exists are skipped (Gemini and the translator also resume mi
 failed run is rerun as is; --redo <stage> reruns a stage and everything after it.
 
 Usage (from a worktree off origin/main):
-  uv run --group subs scripts/withmeets_subs.py wm-20250529 [...] [--autosub ~/github/autosub] [--upload]
+  uv run --group subs scripts/withmeets_subs.py wm-20250529 [...] | --all  [--jobs 3] [--until format]
+      [--autosub ~/github/autosub] [--upload]
+The claude-cli translator can't run inside a Claude Code session (its sandbox doesn't nest): run the
+translate stage from a terminal. With --jobs N each stream logs to its work folder's run.log.
 Uploading puts subs.json and index.json in the bucket and refreshes src/assetVersions.ts (commit it).
 """
 from __future__ import annotations
@@ -43,6 +52,8 @@ import re
 import struct
 import subprocess
 import sys
+import threading
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import numpy as np
@@ -83,13 +94,36 @@ VOICE_MIN_SECONDS = 1.0  # fingerprints of shorter lines are unreliable (57% vs 
 VOICE_MODELS = ["3dspeaker_speech_campplus_sv_zh_en_16k-common_advanced.onnx",
                 "3dspeaker_speech_eres2netv2_sv_zh-cn_16k-common.onnx"]
 VOICE_MODEL_URL = "https://github.com/k2-fsa/sherpa-onnx/releases/download/speaker-recongition-models/"
+# Silero VAD (sherpa-onnx): a segment is dropped when the 20 s around it hold under NO_SPEECH_MIN speech.
+# Gemini 3.8 Flash wrote 2.5 minutes of dialogue nobody spoke over wm-20250529's waiting music (wrong
+# honorifics, a sign-off as AFTER began); all 39 of those lines sat in stretches with no speech at all.
+VAD_MODEL = "silero_vad.onnx"
+VAD_MODEL_URL = "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/silero_vad.onnx"
+NO_SPEECH_PAD = 10.0
+NO_SPEECH_MIN = 0.15
 VOICE_MODEL_DIRS = [Path.home() / "github/autosub/subtitling-projects/.cache/voice_models", ROOT / ".inspect-tmp/voice_models"]
 
 
-def run(cmd: list, **kw) -> subprocess.CompletedProcess:
-    """Run a command, echoing it. autosub runs from its checkout: it finds profiles/ and .env there."""
-    print("+", " ".join(str(c) for c in cmd), flush=True)
-    return subprocess.run([str(c) for c in cmd], check=True, **kw)
+class DailyQuota(Exception):
+    """The Gemini API key's requests-per-day cap is used up: stop starting streams, rerun tomorrow."""
+
+
+def run(cmd: list, log: Path | None = None, **kw) -> subprocess.CompletedProcess:
+    """Run a command, echoing it (into `log` when given). autosub runs from its checkout: it finds
+    profiles/ and .env there."""
+    line = "+ " + " ".join(str(c) for c in cmd)
+    if log is None:
+        print(line, flush=True)
+        return subprocess.run([str(c) for c in cmd], check=True, **kw)
+    with log.open("a") as out:
+        out.write(line + "\n")
+        out.flush()
+        r = subprocess.run([str(c) for c in cmd], stdout=out, stderr=subprocess.STDOUT, **kw)
+    if r.returncode:
+        if "daily request quota" in log.read_text(errors="replace")[-4000:]:
+            raise DailyQuota()
+        raise subprocess.CalledProcessError(r.returncode, cmd)
+    return r
 
 
 def fetch(live_id: str, live_dir: Path) -> None:
@@ -204,11 +238,62 @@ def fingerprints(audio: Path, spans: list[tuple[float, float]], cache: Path) -> 
     return np.stack([store[k] for k in keys])
 
 
+def speech_mask(audio: Path, cache: Path) -> np.ndarray:
+    """Silero VAD over the stream: True per 10 ms frame with speech (cached)."""
+    if cache.exists():
+        return np.load(cache)
+    import sherpa_onnx
+
+    model = next((d / VAD_MODEL for d in VOICE_MODEL_DIRS if (d / VAD_MODEL).exists()), None)
+    if model is None:
+        model = VOICE_MODEL_DIRS[-1] / VAD_MODEL
+        model.parent.mkdir(parents=True, exist_ok=True)
+        run(["curl", "-L", "--fail", "-o", model, VAD_MODEL_URL])
+    sr = 16000
+    pcm = subprocess.run(["ffmpeg", "-v", "error", "-i", str(audio), "-ac", "1", "-ar", str(sr), "-f", "s16le", "-"],
+                         capture_output=True, check=True).stdout
+    x = np.frombuffer(pcm, np.int16).astype(np.float32) / 32768
+    cfg = sherpa_onnx.VadModelConfig()
+    cfg.silero_vad.model = str(model)
+    cfg.silero_vad.threshold = 0.5
+    cfg.silero_vad.min_silence_duration = 0.25
+    cfg.silero_vad.min_speech_duration = 0.25
+    cfg.sample_rate = sr
+    vad = sherpa_onnx.VoiceActivityDetector(cfg, buffer_size_in_seconds=60)
+    speech = np.zeros(len(x) // 160 + 1, bool)
+
+    def drain() -> None:
+        while not vad.empty():
+            seg = vad.front
+            speech[seg.start // 160:(seg.start + len(seg.samples)) // 160] = True
+            vad.pop()
+
+    w = cfg.silero_vad.window_size
+    for i in range(0, len(x) - w, w):
+        vad.accept_waveform(x[i:i + w])
+        drain()
+    vad.flush()
+    drain()
+    np.save(cache, speech)
+    return speech
+
+
 def attribute(transcript: Path, out: Path, live_dir: Path, cids: list[int], work: Path) -> dict:
     """Speaker per transcript segment (lip sync, then voice, then Gemini); returns how each was decided."""
     doc = json.loads(transcript.read_text())
     segs = doc["segments"]
     stats: dict = {"segments": len(segs), "by": {}, "agree_gemini": 0, "examples": []}
+    # lines in long stretches without speech (waiting music) are made up
+    speech = speech_mask(live_dir / "audio.m4a", work / "speech.npy")
+    heard = []
+    for seg in segs:
+        a = max(0, int((seg["start_time"] - NO_SPEECH_PAD) * 100))
+        b = int((seg["end_time"] + NO_SPEECH_PAD) * 100)
+        if speech[a:b].mean() >= NO_SPEECH_MIN:
+            heard.append(seg)
+    stats["no_speech_dropped"] = len(segs) - len(heard)
+    stats["no_speech_examples"] = [f'{s["start_time"]:.1f} {s["text"][:30]}' for s in segs if s not in heard][:40]
+    segs = heard
     # a line said in unison comes back once per voice: keep one (the first)
     kept = []
     for seg in sorted(segs, key=lambda s: s["start_time"]):
@@ -326,75 +411,120 @@ def write_subs(postprocessed: Path, out: Path, cids: list[int], source: dict) ->
     return len(cues)
 
 
+def process(live_id: str, a: argparse.Namespace, autosub_dir: Path, log: Path | None) -> bool:
+    """Run one stream's stages; True when its subs.json exists."""
+    autosub = ["uv", "run", "--project", autosub_dir, "autosub"]
+    say = (lambda m: print(m, flush=True))
+    live_dir = ROOT / "public/assets/live" / live_id
+    work = WORK / live_id
+    work.mkdir(parents=True, exist_ok=True)
+    fetch(live_id, live_dir)
+    cids = characters(live_id)
+    smap = work / "speaker_map.toml"
+    write_speaker_map(cids, smap)
+    audio = live_dir / "audio.m4a"
+    f = {s: work / n for s, n in [("transcribe", "transcript.json"), ("lip", "transcript_lip.json"),
+                                  ("format", "formatted.json"), ("translate", "translated.json"),
+                                  ("postprocess", "postprocessed.json"), ("report", "report.html"),
+                                  ("subs", live_dir / "subs.json")]}
+    redo = STAGES.index(a.redo) if a.redo else len(STAGES)
+    for i, stage in enumerate(STAGES):
+        if f[stage].exists() and i < redo:
+            if stage == a.until:
+                break
+            continue
+        if log is not None:
+            say(f"{live_id}: {stage}")
+        if stage == "transcribe":
+            run(autosub + ["transcribe", audio, "--backend", "gemini", "--gemini-model", a.gemini_model,
+                           "--profile", a.profile, "--speaker-map", smap, "--out", f["transcribe"]], log, cwd=autosub_dir)
+        elif stage == "lip":
+            stats = attribute(f["transcribe"], f["lip"], live_dir, cids, work)
+            (work / "speakers.json").write_text(json.dumps(stats, ensure_ascii=False, indent=1))
+            say(f"{live_id}: {stats['segments']} segments ({stats.get('no_speech_dropped', 0)} dropped as no speech, "
+                f"{stats['unison_dropped']} unison duplicates); speakers by {stats['by']} {stats.get('note', '')}")
+        elif stage == "format":
+            run(autosub + ["format", f["lip"], "--profile", a.profile, "--speaker-map", smap,
+                           "--json-out", f["format"], "--out", work / "original.ass"], log, cwd=autosub_dir)
+        elif stage == "translate":
+            run(autosub + ["translate", f["format"], "--profile", a.profile, "--speaker-map", smap,
+                           "--llm-provider", a.translator, "--chunk-size", "40", "--save-log",
+                           "--out", f["translate"], "--ass-out", work / "translated.ass"], log, cwd=autosub_dir)
+        elif stage == "postprocess":
+            run(autosub + ["postprocess", f["translate"], "--profile", a.profile, "--speaker-map", smap,
+                           "--out", f["postprocess"], "--ass-out", work / "final.ass"], log, cwd=autosub_dir)
+        elif stage == "report":
+            title = json.loads((live_dir / "index.json").read_text()).get("title", "")
+            run(autosub + ["report", work / "original.ass", work / "final.ass", "--out", f["report"],
+                           "--video", audio, "--title", f"{live_id} {title}"], log, cwd=autosub_dir)
+        elif stage == "subs":
+            tdoc = json.loads(f["transcribe"].read_text())
+            source = {"asr": (tdoc.get("metadata") or {}).get("model"), "mt": a.translator, "auto": True}
+            n = write_subs(f["postprocess"], f["subs"], cids, source)
+            index_path = live_dir / "index.json"
+            index = json.loads(index_path.read_text())
+            if index.get("subs") != "subs.json":
+                index["subs"] = "subs.json"
+                index_path.write_text(json.dumps(index, ensure_ascii=False, separators=(",", ":")))
+            say(f"{live_id}: wrote {n} cues to {f['subs'].relative_to(ROOT)}")
+        if stage == a.until:
+            break
+    return f["subs"].exists()
+
+
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("lives", nargs="+", help="wm-<yyyymmdd> live ids")
+    ap.add_argument("lives", nargs="*", help="wm-<yyyymmdd> live ids")
+    ap.add_argument("--all", action="store_true", help="every With×MEETS stream the viewer plays (live_index.json)")
+    ap.add_argument("--jobs", type=int, default=1, help="streams at once (each logs to its work folder's run.log)")
     ap.add_argument("--autosub", type=Path, default=Path(os.environ.get("AUTOSUB_DIR", Path.home() / "github/autosub")))
     ap.add_argument("--profile", default="hasu/withmeets")
+    ap.add_argument("--gemini-model", default="gemini-3.8-flash",
+                    help="transcription model; with GEMINI_API_KEY set it runs on the Gemini API (free tier for Flash)")
     ap.add_argument("--translator", default="claude-cli", help="autosub --llm-provider for translation")
     ap.add_argument("--redo", choices=STAGES, help="rerun this stage and the ones after it")
     ap.add_argument("--until", choices=STAGES, default="subs", help="stop after this stage")
     ap.add_argument("--upload", action="store_true", help="upload subs.json + index.json, refresh assetVersions.ts")
     a = ap.parse_args()
     autosub_dir = a.autosub.expanduser().resolve()
-    autosub = ["uv", "run", "--project", autosub_dir, "autosub"]
+    lives = list(a.lives)
+    if a.all:
+        index = json.loads((ROOT / "public/data/live_index.json").read_text())["lives"]
+        lives += [v["id"] for v in (x.get("viewer") for x in index) if v and v["id"].startswith("wm-") and v["id"] not in lives]
+    if not lives:
+        ap.error("name some live ids or pass --all")
 
-    uploaded = []
-    for live_id in a.lives:
-        live_dir = ROOT / "public/assets/live" / live_id
-        work = WORK / live_id
-        work.mkdir(parents=True, exist_ok=True)
-        fetch(live_id, live_dir)
-        cids = characters(live_id)
-        smap = work / "speaker_map.toml"
-        write_speaker_map(cids, smap)
-        audio = live_dir / "audio.m4a"
-        f = {s: work / n for s, n in [("transcribe", "transcript.json"), ("lip", "transcript_lip.json"),
-                                      ("format", "formatted.json"), ("translate", "translated.json"),
-                                      ("postprocess", "postprocessed.json"), ("report", "report.html"),
-                                      ("subs", live_dir / "subs.json")]}
-        redo = STAGES.index(a.redo) if a.redo else len(STAGES)
-        for i, stage in enumerate(STAGES):
-            if f[stage].exists() and i < redo:
-                continue
-            if stage == "transcribe":
-                run(cwd=autosub_dir, cmd=autosub + ["transcribe", audio, "--backend", "gemini", "--profile", a.profile,
-                               "--speaker-map", smap, "--out", f["transcribe"]])
-            elif stage == "lip":
-                stats = attribute(f["transcribe"], f["lip"], live_dir, cids, work)
-                (work / "speakers.json").write_text(json.dumps(stats, ensure_ascii=False, indent=1))
-                print(f"{live_id}: speakers of {stats['segments']} segments by {stats['by']}; Gemini's label kept on "
-                      f"{stats['agree_gemini']} {stats.get('note', '')}")
-            elif stage == "format":
-                run(cwd=autosub_dir, cmd=autosub + ["format", f["lip"], "--profile", a.profile, "--speaker-map", smap,
-                               "--json-out", f["format"], "--out", work / "original.ass"])
-            elif stage == "translate":
-                run(cwd=autosub_dir, cmd=autosub + ["translate", f["format"], "--profile", a.profile, "--speaker-map", smap,
-                               "--llm-provider", a.translator, "--chunk-size", "40", "--save-log",
-                               "--out", f["translate"], "--ass-out", work / "translated.ass"])
-            elif stage == "postprocess":
-                run(cwd=autosub_dir, cmd=autosub + ["postprocess", f["translate"], "--profile", a.profile, "--speaker-map", smap,
-                               "--out", f["postprocess"], "--ass-out", work / "final.ass"])
-            elif stage == "report":
-                run(cwd=autosub_dir, cmd=autosub + ["report", work / "original.ass", work / "final.ass", "--out", f["report"],
-                               "--video", audio, "--title", f"{live_id} {json.loads((live_dir / 'index.json').read_text()).get('title', '')}"])
-            elif stage == "subs":
-                tdoc = json.loads(f["transcribe"].read_text())
-                source = {"asr": (tdoc.get("metadata") or {}).get("model"), "mt": a.translator, "auto": True}
-                n = write_subs(f["postprocess"], f["subs"], cids, source)
-                index_path = live_dir / "index.json"
-                index = json.loads(index_path.read_text())
-                if index.get("subs") != "subs.json":
-                    index["subs"] = "subs.json"
-                    index_path.write_text(json.dumps(index, ensure_ascii=False, separators=(",", ":")))
-                print(f"{live_id}: wrote {n} cues to {f['subs'].relative_to(ROOT)}")
-            if stage == a.until:
-                break
-        if f["subs"].exists():
-            uploaded += [f"live/{live_id}/subs.json", f"live/{live_id}/index.json"]
+    done: list[str] = []
+    failed: dict[str, str] = {}
+    stop = threading.Event()
 
-    if a.upload and uploaded:
-        run([ROOT / "scripts/upload_assets_gcs.sh", *uploaded])
+    def one(live_id: str) -> None:
+        if stop.is_set():
+            return
+        log = WORK / live_id / "run.log" if a.jobs > 1 else None
+        if log is not None:
+            log.parent.mkdir(parents=True, exist_ok=True)
+        try:
+            if process(live_id, a, autosub_dir, log):
+                done.append(live_id)
+        except DailyQuota:
+            stop.set()
+            failed[live_id] = "daily Gemini quota used up"
+            print(f"{live_id}: daily Gemini quota used up; not starting more streams. Rerun tomorrow.", flush=True)
+        except Exception as e:  # one stream's failure shouldn't stop the batch
+            failed[live_id] = f"{type(e).__name__}: {e}"
+            print(f"{live_id}: FAILED ({failed[live_id]})" + (f", see {log}" if log else ""), flush=True)
+
+    if a.jobs > 1:
+        with ThreadPoolExecutor(max_workers=a.jobs) as pool:
+            list(pool.map(one, lives))
+    else:
+        for live_id in lives:
+            one(live_id)
+    print(f"{len(done)} of {len(lives)} streams have subs.json" + (f"; {len(failed)} failed: {failed}" if failed else ""))
+
+    if a.upload and done:
+        run([ROOT / "scripts/upload_assets_gcs.sh", *[p for d in done for p in (f"live/{d}/subs.json", f"live/{d}/index.json")]])
 
 
 if __name__ == "__main__":
