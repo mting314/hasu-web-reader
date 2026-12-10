@@ -1,6 +1,6 @@
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import {
-  Bone, BookmarkPlus, ChevronLeft, ChevronRight, Circle, Crosshair, Eye, EyeOff, FlipHorizontal2, Gauge, Info, LayoutGrid, Maximize2, Minimize2, Minus, Pause, Play, Plus, Repeat,
+  Bone, BookmarkPlus, Captions, CaptionsOff, ChevronLeft, ChevronRight, Circle, Crosshair, Eye, EyeOff, FlipHorizontal2, Gauge, Info, LayoutGrid, Maximize2, Minimize2, Minus, Pause, Play, Plus, Repeat,
   RotateCcw, RotateCw, Settings, Shirt, Square, StepBack, StepForward, Users, Video, Volume2, VolumeX, X,
 } from "lucide-react";
 import { ChunkStore, type LiveIndex } from "./motion";
@@ -1867,17 +1867,6 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
                 On air
               </button>
             )}
-            {subs && (
-              <button
-                onClick={toggleSubs}
-                className={`rounded px-2 py-0.5 font-bold touch:px-3 touch:py-2 ${subMode !== "off" ? "bg-white text-black" : "bg-black/60 text-slate-200 hover:bg-black/80"}`}
-                title="Subtitles, auto-translated (C). Language in View settings"
-                aria-label={subMode !== "off" ? "Hide subtitles" : "Show subtitles"}
-                aria-pressed={subMode !== "off"}
-              >
-                CC
-              </button>
-            )}
             <button
               onClick={toggleFullscreen}
               className={`rounded bg-black/60 px-2 text-slate-200 hover:bg-black/80 ${narrow ? "" : "touch:px-3"}`}
@@ -2124,8 +2113,20 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
                 </button>
               </span>
             )}
+            {subs && (
+              // where YouTube has it: the play bar's right end, next to the volume
+              <button
+                onClick={toggleSubs}
+                className={`ml-auto touch:p-2.5 ${subMode !== "off" ? "text-white" : "text-slate-400 hover:text-white"}`}
+                title="Subtitles, auto-translated (C). Language and style in View settings"
+                aria-label={subMode !== "off" ? "Hide subtitles" : "Show subtitles"}
+                aria-pressed={subMode !== "off"}
+              >
+                {subMode !== "off" ? <Captions size={20} /> : <CaptionsOff size={20} />}
+              </button>
+            )}
             {/* phones: the hardware buttons set the volume, and the mute button is in the play row */}
-            <div className="ml-auto hidden items-center gap-1.5 wide:flex">
+            <div className={`${subs ? "" : "ml-auto"} hidden items-center gap-1.5 wide:flex`}>
               <button onClick={() => update({ muted: !muted })} className="text-slate-300 hover:text-white touch:p-2.5" aria-label={muted ? "Unmute" : "Mute"}>
                 {muted || volume === 0 ? <VolumeX size={16} /> : <Volume2 size={16} />}
               </button>
