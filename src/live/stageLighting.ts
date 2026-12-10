@@ -90,10 +90,14 @@ void main() {
   gl_Position = projectionMatrix * viewMatrix * wp;
 }`;
 
-/** A reflection probe's cube along a world-space direction (the export's faces are in Unity's axes: x flips). */
+/**
+ * A reflection probe's cube along a world-space direction. uEnvFlip: -1 for the export's faces (Unity's
+ * axes: x flips), 1 for a cube the viewer renders itself (a realtime probe, three's axes).
+ */
 const PROBE_GLSL = /* glsl */ `
+uniform float uEnvFlip;
 vec3 sampleProbe(samplerCube env, vec3 dir, float lod) {
-  return textureLod(env, vec3(-dir.x, dir.y, dir.z), lod).rgb;
+  return textureLod(env, vec3(uEnvFlip * dir.x, dir.y, dir.z), lod).rgb;
 }`;
 
 const FRAG = /* glsl */ `
@@ -217,23 +221,30 @@ export interface MainLight {
 export const lightReaches = (light: MainLight | undefined, layer: number): boolean =>
   !!light && ((light.cullingMask >>> layer) & 1) === 1;
 
-/** A lightbake material with the game's shading, from an exported venue material. */
+/** A reflection probe (export_live_stage.py scenes[0].extras.reflectionProbes), or the skybox reflection. */
 export interface ReflectionProbe {
   name: string;
   intensity: number;
-  cube: THREE.CubeTexture;
-  /** The probe's box (glTF space): centre and size. */
+  /** The exported cubemap, or a realtime probe's current render (RealtimeProbe swaps it); null: black. */
+  cube: THREE.Texture | null;
+  /** -1: the export's faces (Unity's axes); 1: rendered by the viewer (three's axes). */
+  flip: number;
+  /** The probe's box (glTF space): centre and size. None for the skybox reflection. */
   position?: number[];
   boxSize?: number[];
+  importance?: number;
+  /** The materials sampling it, so a realtime probe can hand them each new render. */
+  users: Set<THREE.ShaderMaterial>;
 }
 
 /**
- * The probe Unity gives a renderer with these world bounds: of the probes whose boxes its bounds
- * touch, the one with the most overlap (the exports don't keep importance, so ties go by order).
- * Unity falls back to the skybox reflection when none touch, which isn't exported: the nearest
- * probe stands in.
+ * The probe Unity gives a renderer with these world bounds: of the probes whose boxes its bounds touch,
+ * the most important, then the one with the most overlap (ties by order). URP's forward programs
+ * sample one cube (unity_SpecCube0; no _REFLECTION_PROBE_BLENDING variant). Where no probe touches,
+ * the scene's skybox reflection (skyboxReflection); exports from before it (2026-12-10) have none, and
+ * there the nearest probe stands in.
  */
-export function probeFor(probes: ReflectionProbe[], bounds: THREE.Box3): ReflectionProbe | undefined {
+export function probeFor(probes: ReflectionProbe[], bounds: THREE.Box3, sky?: ReflectionProbe): ReflectionProbe | undefined {
   const box = (r: ReflectionProbe) =>
     new THREE.Box3().setFromCenterAndSize(new THREE.Vector3().fromArray(r.position ?? [0, 0, 0]), new THREE.Vector3().fromArray(r.boxSize ?? [0, 0, 0]));
   let best: ReflectionProbe | undefined, bestVolume = 0;
@@ -242,12 +253,104 @@ export function probeFor(probes: ReflectionProbe[], bounds: THREE.Box3): Reflect
     if (overlap.isEmpty()) continue;
     const s = overlap.getSize(new THREE.Vector3());
     const volume = s.x * s.y * s.z;
-    if (!best || volume > bestVolume) [best, bestVolume] = [r, volume];
+    const imp = r.importance ?? 1, bestImp = best?.importance ?? 1;
+    if (!best || imp > bestImp || (imp === bestImp && volume > bestVolume)) [best, bestVolume] = [r, volume];
   }
   if (best) return best;
+  if (sky) return sky;
   const centre = bounds.getCenter(new THREE.Vector3());
   return probes.reduce<ReflectionProbe | undefined>((a, r) =>
     !a || box(r).distanceToPoint(centre) < box(a).distanceToPoint(centre) ? r : a, undefined);
+}
+
+/**
+ * Does this exported venue material reflect a probe? The URP Lit variants: RS_LightBake_Ref (and
+ * _NmlUV1), RS_FlowerSeal, RS_Glass, RS_Ocean. Only they are converted per probe.
+ */
+export function readsProbe(src: THREE.Material): boolean {
+  const shader: string = src.userData.unityShader ?? "";
+  return /RS_LightBake_Ref|RS_FlowerSeal/.test(shader) ? isLightbake(src) : isGlass(src) || isOcean(src);
+}
+
+/** Point a material's probe uniforms (uEnv, uEnvIntensity, uEnvFlip) at a probe, and register it. */
+export function bindProbe(m: THREE.ShaderMaterial, probe: ReflectionProbe | undefined) {
+  if (!m.uniforms.uEnv) return;
+  m.uniforms.uEnv.value = probe?.cube ?? null;
+  m.uniforms.uEnvIntensity.value = probe?.intensity ?? 0;
+  m.uniforms.uEnvFlip = { value: probe?.flip ?? -1 };
+  probe?.users.add(m);
+}
+
+/** Capture settings of a realtime reflection probe (export_live_stage.py). */
+export interface RealtimeProbeJson {
+  resolution: number;
+  near: number;
+  far: number;
+  clearFlags: number;
+  background: number[];
+  cullingMask: number;
+  hdr: boolean;
+  refreshMode: number;
+  renderDynamicObjects: boolean;
+  origin: number[];
+}
+
+/**
+ * A realtime reflection probe (Unity ReflectionProbe m_Mode 1; stages 01 and 18: 16 px, every frame):
+ * the engine renders the scene into a cube from the probe's transform each frame, and its users sample
+ * that. Here a CubeCamera does the same into one of two targets in turn, so no material samples the
+ * cube being drawn (Unity's users likewise see the previous render). What it sees: the venue only. With
+ * m_RenderDynamicObjects off the engine draws objects flagged Reflection Probe Static, a flag player
+ * builds strip, so which venue renderers have it isn't in the data: every venue renderer is drawn
+ * (environment art; the members, spawned at run time, can't be static). Clear flags 2 (SolidColor, the
+ * only one used) clear to m_BackGroundColor.
+ */
+export class RealtimeProbe {
+  readonly probe: ReflectionProbe;
+  private targets: THREE.WebGLCubeRenderTarget[];
+  private camera: THREE.CubeCamera;
+  private front = 0;
+  private background: THREE.Color;
+
+  constructor(name: string, json: RealtimeProbeJson, intensity: number, position: number[] | undefined, boxSize: number[] | undefined,
+    importance: number | undefined, halfFloat: boolean) {
+    this.targets = [0, 1].map(() => {
+      const t = new THREE.WebGLCubeRenderTarget(json.resolution, {
+        type: halfFloat && json.hdr ? THREE.HalfFloatType : THREE.UnsignedByteType,
+        generateMipmaps: true,
+        minFilter: THREE.LinearMipmapLinearFilter,
+        colorSpace: THREE.SRGBColorSpace,
+      });
+      // as bloom.ts's target: built-in materials write the canvas's sRGB-encoded (gamma) values into it
+      (t as unknown as { isXRRenderTarget: boolean }).isXRRenderTarget = true;
+      return t;
+    });
+    this.camera = new THREE.CubeCamera(json.near, json.far, this.targets[0]);
+    this.camera.position.fromArray(json.origin);
+    this.camera.updateMatrixWorld(true);
+    this.background = new THREE.Color().setRGB(json.background[0], json.background[1], json.background[2], THREE.SRGBColorSpace);
+    this.probe = { name, intensity, cube: this.targets[0].texture, flip: 1, position, boxSize, importance, users: new Set() };
+  }
+
+  /** Render the venue into the back target and hand it to the users. `venue` alone is drawn. */
+  capture(renderer: THREE.WebGLRenderer, scene: THREE.Scene, venue: THREE.Object3D) {
+    const back = this.targets[this.front ^ 1];
+    const hidden: THREE.Object3D[] = [];
+    for (const c of scene.children) if (c !== venue && c.visible) (c.visible = false, hidden.push(c));
+    const background = scene.background;
+    scene.background = this.background;
+    this.camera.renderTarget = back;
+    this.camera.update(renderer, scene);
+    scene.background = background;
+    for (const c of hidden) c.visible = true;
+    this.front ^= 1;
+    this.probe.cube = back.texture;
+    for (const m of this.probe.users) m.uniforms.uEnv.value = back.texture;
+  }
+
+  dispose() {
+    for (const t of this.targets) t.dispose();
+  }
 }
 
 export const GLASS_SHADER = "Shader Graphs/RS_Glass";
@@ -305,20 +408,17 @@ export function copyGlassMaterial(m: THREE.ShaderMaterial, probe: ReflectionProb
     name: m.name, vertexShader: m.vertexShader, fragmentShader: m.fragmentShader,
     transparent: true, depthWrite: false, side: m.side,
     uniforms: {
-      uEnv: { value: probe?.cube ?? null },
-      uEnvIntensity: { value: probe?.intensity ?? 0 },
+      uEnv: { value: null },
+      uEnvIntensity: { value: 0 },
       uReflection: { value: m.uniforms.uReflection.value },
       uAlpha: { value: m.uniforms.uAlpha.value },
     },
   });
   c.userData = m.userData;
+  bindProbe(c, probe);
   return c;
 }
 
-/**
- * light: the main light where it reaches this renderer (lightReaches), else undefined. Only the URP Lit
- * variants (RS_LightBake_Ref, RS_FlowerSeal) read it.
- */
 export const OCEAN_SHADER = "Shader Graphs/RS_Ocean";
 /** Is this exported venue material RS_Ocean (the beach's sea, 3d_stage_36)? */
 export function isOcean(src: THREE.Material): boolean {
@@ -514,13 +614,14 @@ export async function createOceanMaterial(
 /** One renderer's sea: its reflection probe and whether its mesh has tangents (else Unity's default). */
 export function copyOceanMaterial(m: THREE.ShaderMaterial, probe: ReflectionProbe | undefined, hasTangent: boolean): THREE.ShaderMaterial {
   const uniforms: Record<string, THREE.IUniform> = { ...m.uniforms }; // shares textures, colours and the clock
-  uniforms.uEnv = { value: probe?.cube ?? null };
-  uniforms.uEnvIntensity = { value: probe?.intensity ?? 0 };
+  uniforms.uEnv = { value: null };
+  uniforms.uEnvIntensity = { value: 0 };
   const c = new THREE.ShaderMaterial({
     name: m.name, vertexShader: m.vertexShader, fragmentShader: m.fragmentShader, uniforms,
     defines: hasTangent ? { HAS_TANGENT: "" } : {}, side: m.side,
   });
   c.userData = m.userData;
+  bindProbe(c, probe);
   return c;
 }
 
@@ -717,10 +818,14 @@ export async function createSkyDomeMaterial(
   return m;
 }
 
+/**
+ * probe: the reflection URP gives this renderer (probeFor); light: the main light where it reaches it
+ * (lightReaches), else undefined. Only the URP Lit variants (RS_LightBake_Ref, RS_FlowerSeal) read them.
+ */
 export async function createLightbakeMaterial(
   src: THREE.MeshStandardMaterial,
   texture: (index: number) => Promise<THREE.Texture>,
-  probes: ReflectionProbe[],
+  probe: ReflectionProbe | undefined,
   light?: MainLight,
 ): Promise<THREE.ShaderMaterial> {
   const u = src.userData.unity as UnityMaterial;
@@ -751,7 +856,6 @@ export async function createLightbakeMaterial(
   // floor, from _Mask (uv1, × _Metallic/_Smoothness) on the seal; the seal reflects its own probe
   const seal = shader.includes("RS_FlowerSeal");
   const pbr = seal || shader.includes("RS_LightBake_Ref");
-  const probe = probes.find((p) => p.name.includes("Seal") === seal) ?? probes[0];
   // RS_LightMap_Unlit(CutOut) and RS_LightBake_Add_Both_Simple have no light layers (no _A_Lightmap
   // property; their materials can keep stale layer colours from another shader). Every other one
   // defaults an unassigned _A_Lightmap to white (the hall's stage floor and flower seal have none).
@@ -767,6 +871,7 @@ export async function createLightbakeMaterial(
     uniforms: {
       uEnv: { value: probe?.cube ?? null },
       uEnvIntensity: { value: probe?.intensity ?? 0 },
+      uEnvFlip: { value: probe?.flip ?? -1 },
       uMetalMap: { value: await raw(seal ? "_Mask" : "_MetallicMap", WHITE) },
       uMetalUv2: { value: seal ? 0 : 1 },
       uMetallic: { value: f._Metallic ?? 0 },

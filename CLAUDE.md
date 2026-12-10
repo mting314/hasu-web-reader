@@ -945,6 +945,21 @@ The viewer's fan cam is the game's idol camera, and On air plays the switcher's 
   ChLight casts no shadows anywhere. Not applied: the ambient term (vertex SH × diffuse): the
   scenes save `m_AmbientIntensity` 0 or 1 but a probe that doesn't follow it (≈0.17 on most, 0 on
   02/04/07), and which one the player uses isn't in the data; and `_NormalMap`.
+- **Reflections** (`scenes[0].extras.reflectionProbes` / `skyboxReflection`; `stageLighting.ts`
+  `probeFor`, `RealtimeProbe`): URP's forward programs sample one cube, `unity_SpecCube0` (no
+  `_REFLECTION_PROBE_BLENDING` variant). Per renderer: of the probes whose boxes its bounds touch, the
+  highest `m_Importance`, then the most overlap; where none touch, the scene's **generated skybox
+  reflection** (`RenderSettings.m_GeneratedSkyboxReflection`, a 128 px cubemap Unity bakes from its
+  `Default-Skybox`: RGB24 on 01 and 39, ASTC on 18; × `m_ReflectionIntensity`). 02 and 04 have no skybox
+  material and no generated reflection (`skyboxReflection: false`): black, taken to be the engine's
+  default cube (no reflecting renderer there falls outside a probe anyway). Probe modes: custom
+  (2) and baked (0) carry their cubemap; **realtime** (1: stages 01 and 18, `Reflection Probe`, 10 m box)
+  is re-rendered by the engine **every frame** (`m_RefreshMode` 1), 16 px, from its transform, clip
+  0.3–50 m, cleared to grey (0.64), static objects only. The viewer renders it with a CubeCamera into two
+  targets in turn; the static flags it would filter on are stripped from player builds, so it draws every
+  venue renderer (not the members). Its stale `m_CustomBakedTexture` (`Hall01_ReflectionProbe`) is
+  unused. Without a reflection (exports before 2026-12-10 on 01/18) a Ref floor fell back to its plain
+  albedo, which is why ChLight didn't reach 01/18's floors in #104.
 - **Unported shaders are left out**, not drawn as a flat texture (`LiveStage.prepareVenue`; the
   diagnostics list them as "venue parts not drawn"). `uv run python -I scripts/audit_live_shaders.py
   <dir with stage/ prop/ item/> --unported` lists what still needs a port. As of 2026-12-10: URP Lit
