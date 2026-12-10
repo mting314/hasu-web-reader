@@ -1,0 +1,388 @@
+#!/usr/bin/env python3
+"""Japanese + English subtitles for With×MEETS streams in the choreo viewer, via autosub.
+
+autosub (github.com/mting314/autosub) does the speech work; this script feeds it one stream at a
+time and turns its output into live/<id>/subs.json. Per stream (work files in
+.inspect-tmp/withmeets-subs/<id>/):
+  1. index.json, audio.m4a and lip/ from public/assets/live/<id>/, fetched from the bucket if missing
+  2. speaker_map.toml: every character on the stream (live_index.json `characters`, which includes
+     members on the call without a 3D model), named as the characters themselves with no `character`
+     field, so autosub doesn't frame them as voice actors appearing as themselves
+  3. autosub transcribe --backend gemini (cast list and the hasu/withmeets profile's vocabulary in
+     the prompt) → transcript.json
+  4. who is speaking (Gemini's own labels are poor: on wm-20250529 a voice classifier trained on them
+     sided with the lip sync on 77% of the lines they disagreed on). Per segment, the first of:
+       a. the recording's lip sync (alst_export.py --faces: A, I, U, E, O per member at ~30 Hz, from
+          each member's voice), when one member's mouth clearly moves most (LIP_MIN, LIP_RATIO);
+       b. a voice classifier (sherpa-onnx CAM++ + ERes2NetV2 fingerprints, the models autosub's
+          subtitling-projects use, logistic regression) trained on the segments the lip sync
+          settles beyond doubt (LIP_STRICT), when it is VOICE_P sure: 99% right on held-out
+          lip-settled segments of wm-20250529;
+       c. the lip sync's leading member by a smaller margin (LIP_LOOSE);
+       d. Gemini's label.
+     Characters on the call without a 3D model get voice training lines from Gemini's labels where
+     every avatar's mouth is still. Streams with no 3D member keep Gemini's labels.
+     → transcript_lip.json, before format so the line grouping and the translator use the result.
+  5. autosub format → translate (--llm-provider claude-cli) → postprocess → report (report.html)
+  6. subs.json: {version, source, cues: [{s, e, c, ja, en}]} (seconds of archive video = audio time;
+     c = character id or null), and `"subs": "subs.json"` in index.json
+
+Stages whose output exists are skipped (Gemini and the translator also resume mid-stage), so a
+failed run is rerun as is; --redo <stage> reruns a stage and everything after it.
+
+Usage (from a worktree off origin/main):
+  uv run --group subs scripts/withmeets_subs.py wm-20250529 [...] [--autosub ~/github/autosub] [--upload]
+Uploading puts subs.json and index.json in the bucket and refreshes src/assetVersions.ts (commit it).
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import struct
+import subprocess
+import sys
+from pathlib import Path
+
+import numpy as np
+
+ROOT = Path(__file__).resolve().parent.parent
+BUCKET = "gs://hasu-web-reader-assets"
+WORK = ROOT / ".inspect-tmp" / "withmeets-subs"
+STAGES = ["transcribe", "lip", "format", "translate", "postprocess", "report", "subs"]
+
+# Character id → (English name, colour). Colours as src/live/memberColors.ts; Sachi has none there.
+CHARACTERS = {
+    1011: ("Sachi Ogami", "#c8a0d8"),
+    1021: ("Kozue Otomune", "#68be8d"),
+    1022: ("Tsuzuri Yugiri", "#ba2636"),
+    1023: ("Megumi Fujishima", "#e5a1c3"),
+    1031: ("Kaho Hinoshita", "#f8b500"),
+    1032: ("Sayaka Murano", "#5383c3"),
+    1033: ("Rurino Osawa", "#e7609e"),
+    1041: ("Ginko Momose", "#a2d7dd"),
+    1042: ("Kosuzu Kachimachi", "#fad764"),
+    1043: ("Hime Anyoji", "#9d8de2"),
+    1051: ("Izumi Katsuragi", "#1ebecd"),
+    1052: ("Ceras Yanagida Lilienfeld", "#f08a5d"),
+}
+
+# Speaker attribution. A member's lip activity over a segment is her mean mouth opening (strongest
+# vowel) divided by her own 90th percentile over the stream, since members' lip sync runs at different
+# levels. (min, ratio): the top member takes the segment when she reaches min and beats the runner-up
+# by ratio. Measured on wm-20250529 against the voice classifier: (0.25, 1.5) covers 62% of segments
+# at 96% agreement, (0.15, 1.2) 82% at 91%.
+LIP_HZ = 30
+LIP_MIN, LIP_RATIO = 0.25, 1.5
+LIP_STRICT = (0.4, 2.5)  # voice training labels
+LIP_LOOSE = (0.15, 1.2)
+LIP_SILENT = 0.2  # every avatar below this: someone without one may be talking
+VOICE_P = 0.7
+VOICE_MIN_SECONDS = 1.0  # fingerprints of shorter lines are unreliable (57% vs 94%, voice_speaker_check.py)
+VOICE_MODELS = ["3dspeaker_speech_campplus_sv_zh_en_16k-common_advanced.onnx",
+                "3dspeaker_speech_eres2netv2_sv_zh-cn_16k-common.onnx"]
+VOICE_MODEL_URL = "https://github.com/k2-fsa/sherpa-onnx/releases/download/speaker-recongition-models/"
+VOICE_MODEL_DIRS = [Path.home() / "github/autosub/subtitling-projects/.cache/voice_models", ROOT / ".inspect-tmp/voice_models"]
+
+
+def run(cmd: list, **kw) -> subprocess.CompletedProcess:
+    """Run a command, echoing it. autosub runs from its checkout: it finds profiles/ and .env there."""
+    print("+", " ".join(str(c) for c in cmd), flush=True)
+    return subprocess.run([str(c) for c in cmd], check=True, **kw)
+
+
+def fetch(live_id: str, live_dir: Path) -> None:
+    """index.json, audio.m4a and lip/ from the bucket, for whatever isn't cached locally."""
+    live_dir.mkdir(parents=True, exist_ok=True)
+    for name in ("index.json", "audio.m4a"):
+        if not (live_dir / name).exists():
+            run(["gcloud", "storage", "cp", f"{BUCKET}/live/{live_id}/{name}", live_dir / name])
+    index = json.loads((live_dir / "index.json").read_text())
+    if index.get("members") and not (live_dir / "lip").exists():
+        run(["gcloud", "storage", "cp", "-r", f"{BUCKET}/live/{live_id}/lip", live_dir])
+
+
+def characters(live_id: str) -> list[int]:
+    """Everyone on the stream: live_index.json's `characters` (3D members and voice-only guests)."""
+    lives = json.loads((ROOT / "public/data/live_index.json").read_text())["lives"]
+    for live in lives:
+        if (live.get("viewer") or {}).get("id") == live_id:
+            return list(live["characters"])
+    raise SystemExit(f"{live_id} isn't in public/data/live_index.json")
+
+
+def write_speaker_map(cids: list[int], path: Path) -> None:
+    lines = []
+    for slot, cid in enumerate(cids, 1):
+        name, color = CHARACTERS[cid]
+        lines += [f'[speakers."{name}"]', f'name = "{name}"', f'color = "{color}"', f"slot = {slot}", ""]
+    path.write_text("\n".join(lines))
+
+
+def read_lip(live_dir: Path) -> dict[int, tuple[np.ndarray, np.ndarray]]:
+    """lip/chunk_NNNN.bin (alst_export.py write_faces) → {character id: (times, mouth A..Close 0–1)}."""
+    parts: dict[int, list] = {}
+    for f in sorted((live_dir / "lip").glob("chunk_*.bin")):
+        b = f.read_bytes()
+        if b[:4] != b"LLL1":
+            raise ValueError(f"{f}: not a lip chunk")
+        _, members = struct.unpack_from("<HH", b, 4)
+        o = 8
+        for _ in range(members):
+            cid, _, n = struct.unpack_from("<HHI", b, o)
+            o += 8
+            t = np.frombuffer(b, "<f4", n, o)
+            o += 4 * n
+            m = np.frombuffer(b, "u1", n * 6, o).reshape(n, 6) / 255.0
+            o = (o + 6 * n + 3) & ~3
+            parts.setdefault(cid, []).append((t, m))
+    out = {}
+    for cid, chunks in parts.items():
+        t = np.concatenate([c[0] for c in chunks])
+        m = np.concatenate([c[1] for c in chunks])
+        order = np.argsort(t, kind="stable")
+        out[cid] = (t[order], m[order])
+    return out
+
+
+def lip_activity(lip: dict, duration: float) -> dict[int, np.ndarray]:
+    """Per member, mouth opening on a LIP_HZ grid, normalised by her 90th percentile."""
+    grid = np.arange(int(duration * LIP_HZ) + 1) / LIP_HZ
+    act = {}
+    for cid, (t, m) in lip.items():
+        a = np.interp(grid, t, m[:, :5].max(1), left=0, right=0)
+        act[cid] = a / max(np.percentile(a, 90), 1e-3)
+    return act
+
+
+def lip_pick(scores: dict[str, float], mn: float, ratio: float) -> str | None:
+    ranked = sorted(((v, k) for k, v in scores.items()), reverse=True)
+    if not ranked:
+        return None
+    best, name = ranked[0]
+    second = ranked[1][0] if len(ranked) > 1 else 0.0
+    return name if best >= mn and best >= ratio * second else None
+
+
+def voice_models() -> list[Path]:
+    for d in VOICE_MODEL_DIRS:
+        if all((d / m).exists() for m in VOICE_MODELS):
+            return [d / m for m in VOICE_MODELS]
+    d = VOICE_MODEL_DIRS[-1]
+    d.mkdir(parents=True, exist_ok=True)
+    for m in VOICE_MODELS:
+        if not (d / m).exists():
+            run(["curl", "-L", "--fail", "-o", d / m, VOICE_MODEL_URL + m])
+    return [d / m for m in VOICE_MODELS]
+
+
+def fingerprints(audio: Path, spans: list[tuple[float, float]], cache: Path) -> np.ndarray:
+    """Unit voice embeddings (both models concatenated) per span, cached by span."""
+    import sherpa_onnx
+
+    sr = 16000
+    store = dict(np.load(cache)) if cache.exists() else {}
+    keys = [f"{a:.2f}|{b:.2f}" for a, b in spans]
+    missing = list({k: sp for k, sp in zip(keys, spans) if k not in store}.items())
+    if missing:
+        print(f"fingerprinting {len(missing)} segments …", flush=True)
+        pcm = subprocess.run(["ffmpeg", "-v", "error", "-i", str(audio), "-ac", "1", "-ar", str(sr), "-f", "s16le", "-"],
+                             capture_output=True, check=True).stdout
+        x = np.frombuffer(pcm, np.int16).astype(np.float32) / 32768
+        parts: dict[str, list] = {k: [] for k, _ in missing}
+        for model in voice_models():
+            ext = sherpa_onnx.SpeakerEmbeddingExtractor(sherpa_onnx.SpeakerEmbeddingExtractorConfig(model=str(model), num_threads=4))
+            for k, (a, b) in missing:
+                st = ext.create_stream()
+                st.accept_waveform(sr, x[int(a * sr):int(b * sr)])
+                st.input_finished()
+                v = np.array(ext.compute(st), dtype=np.float32)
+                parts[k].append(v / np.linalg.norm(v))
+        store.update({k: np.concatenate(v) for k, v in parts.items()})
+        np.savez(cache, **store)
+    return np.stack([store[k] for k in keys])
+
+
+def attribute(transcript: Path, out: Path, live_dir: Path, cids: list[int], work: Path) -> dict:
+    """Speaker per transcript segment (lip sync, then voice, then Gemini); returns how each was decided."""
+    doc = json.loads(transcript.read_text())
+    segs = doc["segments"]
+    stats: dict = {"segments": len(segs), "by": {}, "agree_gemini": 0, "examples": []}
+    # a line said in unison comes back once per voice: keep one (the first)
+    kept = []
+    for seg in sorted(segs, key=lambda s: s["start_time"]):
+        same = [k for k in kept[-6:] if k["text"] == seg["text"]
+                and min(k["end_time"], seg["end_time"]) - max(k["start_time"], seg["start_time"])
+                >= 0.5 * min(k["end_time"] - k["start_time"], seg["end_time"] - seg["start_time"])]
+        if same:
+            same[0]["end_time"] = max(same[0]["end_time"], seg["end_time"])
+            continue
+        kept.append(seg)
+    stats["unison_dropped"] = len(segs) - len(kept)
+    stats["segments"] = len(kept)
+    doc["segments"] = segs = kept
+    index = json.loads((live_dir / "index.json").read_text())
+    if not segs or not index.get("members") or not (live_dir / "lip").exists():
+        doc["words"] = [w for seg in segs for w in seg.get("words") or []]
+        out.write_text(json.dumps(doc, ensure_ascii=False))
+        stats["note"] = "no 3D members: Gemini's labels kept"
+        return stats
+    act = lip_activity(read_lip(live_dir), max(s["end_time"] for s in segs) + 1)
+    name_of = {cid: CHARACTERS[cid][0] for cid in cids}
+    avatars = {name_of[c] for c in act if c in name_of}
+    for seg in segs:
+        a = int(seg["start_time"] * LIP_HZ)
+        b = max(int(seg["end_time"] * LIP_HZ), a + 1)
+        seg["lip"] = {name_of[c]: round(float(v[a:b].mean()), 3) for c, v in act.items() if c in name_of}
+
+    # voice classifier, trained on lip-settled segments (+ Gemini's voice-only characters)
+    long = [i for i, s in enumerate(segs) if s["end_time"] - s["start_time"] >= VOICE_MIN_SECONDS]
+    train = {}
+    for i in long:
+        s = segs[i]
+        name = lip_pick(s["lip"], *LIP_STRICT)
+        if name is None and s.get("speaker") in set(name_of.values()) - avatars and max(s["lip"].values()) < LIP_SILENT:
+            name = s["speaker"]
+        if name:
+            train[i] = name
+    voice: dict[int, tuple[str, float]] = {}
+    if len(train) >= 30 and len(set(train.values())) >= 2:
+        from sklearn.linear_model import LogisticRegression
+
+        X = fingerprints(live_dir / "audio.m4a", [(segs[i]["start_time"], segs[i]["end_time"]) for i in long],
+                         work / "voice_embeddings.npz")
+        row = {i: r for r, i in enumerate(long)}
+        clf = LogisticRegression(max_iter=3000, class_weight="balanced")
+        clf.fit(X[[row[i] for i in train]], [train[i] for i in train])
+        P = clf.predict_proba(X)
+        for i in long:
+            p = P[row[i]]
+            voice[i] = (str(clf.classes_[p.argmax()]), float(p.max()))
+        stats["voice_trained_on"] = {n: list(train.values()).count(n) for n in sorted(set(train.values()))}
+
+    # One voice can't say two things at once: longest first, a segment that mostly overlaps one already
+    # decided ("うんうん" under someone's sentence, crosstalk) is decided without that speaker, whose
+    # mouth is moving there for her own line.
+    order = sorted(range(len(segs)), key=lambda i: segs[i]["start_time"] - segs[i]["end_time"])
+    decided: list[int] = []
+    for i in order:
+        seg = segs[i]
+        gemini = seg.get("speaker")
+        a, b = seg["start_time"], seg["end_time"]
+        busy = {segs[j]["speaker"] for j in decided
+                if min(b, segs[j]["end_time"]) - max(a, segs[j]["start_time"]) >= 0.5 * (b - a)}
+        lip = {k: v for k, v in seg["lip"].items() if k not in busy}
+        v_name = voice[i][0] if i in voice and voice[i][1] >= VOICE_P else None
+        others = sorted(((v, k) for k, v in lip.items()), reverse=True)
+        picks = [("lip", lip_pick(lip, LIP_MIN, LIP_RATIO)),
+                 ("voice", v_name if v_name not in busy else None),
+                 ("lip-loose", lip_pick(lip, *LIP_LOOSE)),
+                 ("gemini", gemini if gemini not in busy else None),
+                 ("lip-other", others[0][1] if others else None)]
+        by, name = next(((k, v) for k, v in picks if v), ("gemini", gemini))
+        decided.append(i)
+        stats["by"][by] = stats["by"].get(by, 0) + 1
+        seg["speaker_by"] = by
+        if name == gemini:
+            stats["agree_gemini"] += 1
+            continue
+        if len(stats["examples"]) < 25:
+            stats["examples"].append(f'{seg["start_time"]:7.1f} {gemini} → {name} ({by}): {seg["text"][:40]}')
+        seg["gemini_speaker"] = gemini
+        seg["speaker"] = name
+        for w in seg.get("words") or []:
+            w["speaker"] = name
+    doc["words"] = [w for seg in segs for w in seg.get("words") or []]
+    out.write_text(json.dumps(doc, ensure_ascii=False))
+    return stats
+
+
+def write_subs(postprocessed: Path, out: Path, cids: list[int], source: dict) -> int:
+    doc = json.loads(postprocessed.read_text())
+    cid_of = {CHARACTERS[c][0]: c for c in cids}
+    cues = []
+    for cue in doc["cues"]:
+        ja = (cue.get("source_text") or "").strip()
+        en = (cue.get("final_text") or cue.get("translated_text") or "").strip()
+        if not ja and not en:
+            continue
+        cues.append({"s": round(cue["start_time"], 2), "e": round(cue["end_time"], 2),
+                     "c": cid_of.get(cue.get("speaker")), "ja": ja, "en": en.replace("\\N", "\n")})
+    cues.sort(key=lambda c: (c["s"], c["e"]))
+    out.write_text(json.dumps({"version": 1, "source": source, "cues": cues}, ensure_ascii=False, separators=(",", ":")))
+    return len(cues)
+
+
+def main() -> None:
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("lives", nargs="+", help="wm-<yyyymmdd> live ids")
+    ap.add_argument("--autosub", type=Path, default=Path(os.environ.get("AUTOSUB_DIR", Path.home() / "github/autosub")))
+    ap.add_argument("--profile", default="hasu/withmeets")
+    ap.add_argument("--translator", default="claude-cli", help="autosub --llm-provider for translation")
+    ap.add_argument("--redo", choices=STAGES, help="rerun this stage and the ones after it")
+    ap.add_argument("--until", choices=STAGES, default="subs", help="stop after this stage")
+    ap.add_argument("--upload", action="store_true", help="upload subs.json + index.json, refresh assetVersions.ts")
+    a = ap.parse_args()
+    autosub_dir = a.autosub.expanduser().resolve()
+    autosub = ["uv", "run", "--project", autosub_dir, "autosub"]
+
+    uploaded = []
+    for live_id in a.lives:
+        live_dir = ROOT / "public/assets/live" / live_id
+        work = WORK / live_id
+        work.mkdir(parents=True, exist_ok=True)
+        fetch(live_id, live_dir)
+        cids = characters(live_id)
+        smap = work / "speaker_map.toml"
+        write_speaker_map(cids, smap)
+        audio = live_dir / "audio.m4a"
+        f = {s: work / n for s, n in [("transcribe", "transcript.json"), ("lip", "transcript_lip.json"),
+                                      ("format", "formatted.json"), ("translate", "translated.json"),
+                                      ("postprocess", "postprocessed.json"), ("report", "report.html"),
+                                      ("subs", live_dir / "subs.json")]}
+        redo = STAGES.index(a.redo) if a.redo else len(STAGES)
+        for i, stage in enumerate(STAGES):
+            if f[stage].exists() and i < redo:
+                continue
+            if stage == "transcribe":
+                run(cwd=autosub_dir, cmd=autosub + ["transcribe", audio, "--backend", "gemini", "--profile", a.profile,
+                               "--speaker-map", smap, "--out", f["transcribe"]])
+            elif stage == "lip":
+                stats = attribute(f["transcribe"], f["lip"], live_dir, cids, work)
+                (work / "speakers.json").write_text(json.dumps(stats, ensure_ascii=False, indent=1))
+                print(f"{live_id}: speakers of {stats['segments']} segments by {stats['by']}; Gemini's label kept on "
+                      f"{stats['agree_gemini']} {stats.get('note', '')}")
+            elif stage == "format":
+                run(cwd=autosub_dir, cmd=autosub + ["format", f["lip"], "--profile", a.profile, "--speaker-map", smap,
+                               "--json-out", f["format"], "--out", work / "original.ass"])
+            elif stage == "translate":
+                run(cwd=autosub_dir, cmd=autosub + ["translate", f["format"], "--profile", a.profile, "--speaker-map", smap,
+                               "--llm-provider", a.translator, "--chunk-size", "40", "--save-log",
+                               "--out", f["translate"], "--ass-out", work / "translated.ass"])
+            elif stage == "postprocess":
+                run(cwd=autosub_dir, cmd=autosub + ["postprocess", f["translate"], "--profile", a.profile, "--speaker-map", smap,
+                               "--out", f["postprocess"], "--ass-out", work / "final.ass"])
+            elif stage == "report":
+                run(cwd=autosub_dir, cmd=autosub + ["report", work / "original.ass", work / "final.ass", "--out", f["report"],
+                               "--video", audio, "--title", f"{live_id} {json.loads((live_dir / 'index.json').read_text()).get('title', '')}"])
+            elif stage == "subs":
+                tdoc = json.loads(f["transcribe"].read_text())
+                source = {"asr": (tdoc.get("metadata") or {}).get("model"), "mt": a.translator, "auto": True}
+                n = write_subs(f["postprocess"], f["subs"], cids, source)
+                index_path = live_dir / "index.json"
+                index = json.loads(index_path.read_text())
+                if index.get("subs") != "subs.json":
+                    index["subs"] = "subs.json"
+                    index_path.write_text(json.dumps(index, ensure_ascii=False, separators=(",", ":")))
+                print(f"{live_id}: wrote {n} cues to {f['subs'].relative_to(ROOT)}")
+            if stage == a.until:
+                break
+        if f["subs"].exists():
+            uploaded += [f"live/{live_id}/subs.json", f"live/{live_id}/index.json"]
+
+    if a.upload and uploaded:
+        run([ROOT / "scripts/upload_assets_gcs.sh", *uploaded])
+
+
+if __name__ == "__main__":
+    sys.exit(main())

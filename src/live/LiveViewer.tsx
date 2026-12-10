@@ -17,6 +17,10 @@ import { ClipRecorder, downloadBlob, recordingSupported } from "./recorder";
 import { PREVIEW_BITRATE, currentCast, shareSupported, uploadShare, type PreviewClip } from "./shareClip";
 import { freezeFrame, offlineRenderSupported, renderClip } from "./shareRender";
 import { ReplayBuffer } from "./replayBuffer";
+import { LiveSubtitles } from "./LiveSubtitles";
+import {
+  SUB_LAST_STORAGE_KEY, SUB_MODES, SUB_MODE_STORAGE_KEY, activeCues, loadSubtitles, type SubMode, type Subtitles,
+} from "./subtitles";
 import { StageTaps } from "./stageTaps";
 import { stageCameras, type FixedView } from "./fixedCamera";
 import { CameraDial, ViewButton } from "./CameraDial";
@@ -621,6 +625,30 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
       .then((ix: LiveIndex) => setIndex(ix))
       .catch((e) => setError(String(e)));
   }, [base]);
+
+  // With×MEETS subtitles (subs.json), when the stream has them; the language is chosen device-wide
+  const [subs, setSubs] = useState<Subtitles | null>(null);
+  const [subMode, setSubModeState] = useState<SubMode>(
+    () => (localStorage.getItem(SUB_MODE_STORAGE_KEY) as SubMode | null) ?? "en",
+  );
+  const setSubMode = (m: SubMode) => {
+    setSubModeState(m);
+    localStorage.setItem(SUB_MODE_STORAGE_KEY, m);
+    if (m !== "off") localStorage.setItem(SUB_LAST_STORAGE_KEY, m);
+  };
+  const toggleSubs = () =>
+    setSubMode(subMode === "off" ? ((localStorage.getItem(SUB_LAST_STORAGE_KEY) as SubMode | null) ?? "en") : "off");
+  useEffect(() => {
+    setSubs(null);
+    if (!index?.subs) return;
+    let live = true;
+    loadSubtitles(`${base}/${index.subs}`)
+      .then((s) => live && setSubs(s))
+      .catch((e) => console.warn("subtitles:", e));
+    return () => {
+      live = false;
+    };
+  }, [base, index]);
 
   // build the stage
   useEffect(() => {
@@ -1446,6 +1474,8 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
       } else if (k === "a") setPoint("A");
       else if (k === "b") setPoint("B");
       else if (k === "l") setLoopOn((v) => !v);
+      // C is captions where there are some (as on YouTube and in the story reader), else clear the loop
+      else if (k === "c" && subs) toggleSubs();
       else if (k === "c") {
         setLoopA(null);
         setLoopB(null);
@@ -1494,6 +1524,7 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
     }
     return name;
   }, [index, time]);
+  const subCues = useMemo(() => (subs && subMode !== "off" ? activeCues(subs.cues, time) : []), [subs, subMode, time]);
 
   if (error) {
     return (
@@ -1693,6 +1724,7 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
                 onLoad={(e) => ((e.currentTarget as HTMLImageElement).style.display = "")}
               />
             )}
+            {subs && <LiveSubtitles cues={subCues} mode={subMode} raised={fs !== null && !chromeHidden} />}
           </div>
           {(!index || buffering) && (
             <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
@@ -1803,6 +1835,17 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
                 title="The stream's own camera: whichever camera its switcher had on air (6)"
               >
                 On air
+              </button>
+            )}
+            {subs && (
+              <button
+                onClick={toggleSubs}
+                className={`rounded px-2 py-0.5 font-bold touch:px-3 touch:py-2 ${subMode !== "off" ? "bg-white text-black" : "bg-black/60 text-slate-200 hover:bg-black/80"}`}
+                title="Subtitles, auto-translated (C). Language in View settings"
+                aria-label={subMode !== "off" ? "Hide subtitles" : "Show subtitles"}
+                aria-pressed={subMode !== "off"}
+              >
+                CC
               </button>
             )}
             <button
@@ -2176,6 +2219,20 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
               onChange={(v) => update({ covers: v })}
             />
           )}
+          {subs && (
+            <>
+              <LabeledSelect
+                label="Subtitles (C)"
+                title="What the members say, transcribed and translated automatically (C toggles them)"
+                value={subMode}
+                options={SUB_MODES}
+                onChange={setSubMode}
+              />
+              <div className="text-[11px] text-slate-500">
+                Auto-translated, not checked by a person{subs.source.asr || subs.source.mt ? ` (${[subs.source.asr, subs.source.mt].filter(Boolean).join(", ")})` : ""}: expect mistakes, especially names and who is speaking.
+              </div>
+            </>
+          )}
           <LabeledCheckbox
             label="Plain colours (no costume detail)"
             title="Draw each member in one flat colour, without costume detail (P)"
@@ -2352,7 +2409,7 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
         <section className="px-3 py-2 text-xs leading-5 text-slate-500">
           <div className="touch:hidden">
             <div><kbd>Space</kbd> play · <kbd>,</kbd>/<kbd>.</kbd> frame · <kbd>←</kbd>/<kbd>→</kbd> ±5s (<kbd>Shift</kbd> ±1s)</div>
-          <div><kbd>[</kbd>/<kbd>]</kbd> speed · hold <kbd>Z</kbd> 0.5× (<kbd>Shift</kbd> 0.25×) · <kbd>A</kbd>/<kbd>B</kbd>/<kbd>L</kbd>/<kbd>C</kbd> loop{choreo && <> · <kbd>S</kbd> save loop</>}</div>
+          <div><kbd>[</kbd>/<kbd>]</kbd> speed · hold <kbd>Z</kbd> 0.5× (<kbd>Shift</kbd> 0.25×) · {subs ? <><kbd>A</kbd>/<kbd>B</kbd>/<kbd>L</kbd> loop · <kbd>C</kbd> subtitles</> : <><kbd>A</kbd>/<kbd>B</kbd>/<kbd>L</kbd>/<kbd>C</kbd> loop</>}{choreo && <> · <kbd>S</kbd> save loop</>}</div>
           <div>{choreo && <><kbd>M</kbd> mirror · <kbd>K</kbd> skeleton · </>}<kbd>P</kbd> plain{choreo && <> · <kbd>N</kbd> minimap</>} · <kbd>1</kbd>–<kbd>5</kbd> cameras{hasOnAir ? <> · <kbd>6</kbd> on air</> : null}{fixedViews.length ? <> · <kbd>7</kbd> arena · <kbd>8</kbd> stand</> : null} · <kbd>F</kbd> unfollow · <kbd>V</kbd> fan cam{choreo && <> · <kbd>D</kbd> split</>}</div>
           <div>{choreo && <><kbd>W</kbd> spin &amp; walk cues · </>}{!audioOnly && <><kbd>T</kbd> 3D stage · </>}{index?.covers?.length && !audioOnly ? <><kbd>I</kbd> still images · </> : null}<kbd>R</kbd> record · <kbd>G</kbd> performance</div>
           <div>Drag to orbit, right-drag to pan, wheel to zoom. Fan cam, Arena and Stand views: drag to turn, right-drag to slide, wheel to zoom.</div>

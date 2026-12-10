@@ -63,6 +63,8 @@ export interface LiveIndex {
   props?: number;
   /** [start, end] video seconds with no motion: segments missing from the recording (MRS exports). */
   gaps?: [number, number][];
+  /** Subtitles file in the live folder, "subs.json" (withmeets_subs.py; With×MEETS), absent when none. */
+  subs?: string;
 }
 
 export interface MemberTrack {
