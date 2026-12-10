@@ -11,6 +11,7 @@ import {
 } from "../engine/UberToonMaterial";
 import { isGameCostume, prepareGameCostume, setToonLighting, setToonTime } from "../engine/gameToonMaterial";
 import { astcSupported, costumeKtx2Loader } from "../engine/astcSupport";
+import { FrameStats, deviceInfo, materialTextures, texturesBytes, type DeviceInfo, type FrameSummary } from "../engine/perfInfo";
 import { createFaceBonesCopier } from "../engine/faceBonesCopier";
 import { EmotionData, StoryEmotion } from "../engine/storyEmotion";
 import { FaceFlush } from "../engine/faceFlush";
@@ -85,7 +86,34 @@ interface StageCanvasProps {
   onStageReady?: (turn: DialogueTurn) => void;
   /** Reports per-line asset loading progress for Cleista's top-center loading status pill. */
   onLoadProgress?: (progress: StageLoadProgress | null) => void;
+  /** Set to a function that reads the stage's counters, for the diagnostics panel (StoryDiagnostics). */
+  diagnosticsRef?: React.MutableRefObject<(() => StoryStageDiagnostics) | null>;
 }
+
+/** What the story stage is holding and how fast it draws, for the diagnostics panel. */
+export interface StoryStageDiagnostics {
+  device: DeviceInfo;
+  /** The last few seconds of drawn frames (perfInfo.FrameStats); null until there are enough. */
+  frames: FrameSummary | null;
+  /** Frames drawn since the stage started (the panel turns it into frames per second). */
+  drawn: number;
+  characters: number;
+  /** Characters whose costume loaded with the game's ASTC textures (the rest decoded to RGBA). */
+  astcCharacters: number;
+  props: number;
+  /** Estimated GPU memory of every texture in the scene (MB): costumes, props, background. */
+  textureMB: number;
+  /** three.js resources uploaded to the GPU, and the draw calls of the last frame. */
+  geometries: number;
+  textures: number;
+  drawCalls: number;
+  canvas: { width: number; height: number; pixelRatio: number };
+  /** Model (GLB) downloads in flight. */
+  downloads: number;
+}
+
+/** Model downloads in flight (loadGltfCached), for the diagnostics panel. */
+let gltfInflight = 0;
 
 interface LoadedCharacter extends MotionHost {
   name: string;
@@ -255,9 +283,11 @@ function loadToonParamsCached(glbUrl: string): Promise<Record<string, ToonMateri
 function loadGltfCached(loader: GLTFLoader, url: string): Promise<any> {
   let p = gltfCache.get(url);
   if (!p) {
+    gltfInflight++;
     p = new Promise((resolve, reject) => {
       loader.load(url, resolve, undefined, reject);
     });
+    p.finally(() => gltfInflight--).catch(() => {});
     gltfCache.set(url, p);
     // Forget failed loads so a later request can retry (callers still see the rejection).
     p.catch(() => gltfCache.delete(url));
@@ -676,6 +706,7 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
   onAdvance,
   onStageReady,
   onLoadProgress,
+  diagnosticsRef,
 }) => {
   const onStageReadyRef = useRef(onStageReady);
   onStageReadyRef.current = onStageReady;
@@ -886,6 +917,9 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
       if (!skipRenderRef.current) renderer.render(scene, camera);
     };
 
+    // frame timings for the diagnostics panel: a frame's work is renderFrame on the main thread
+    const frameStats = new FrameStats();
+    let drawn = 0;
     const animate = () => {
       if (stagePausedRef.current) {
         frameId = 0;
@@ -896,8 +930,55 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
       const rawDelta = clock.getDelta();
       const dt = resetDeltaOnNextFrame ? 0 : Math.min(rawDelta, 0.1);
       resetDeltaOnNextFrame = false;
+      const t0 = performance.now();
       renderFrame(dt);
+      const t1 = performance.now();
+      if (skipRenderRef.current) {
+        frameStats.gap(); // nothing drawn (covered or scrolled away)
+      } else {
+        drawn++;
+        if (dt === 0) frameStats.gap(); // the first frame after a pause starts a new interval
+        else frameStats.record(t1, t1 - t0);
+      }
     };
+
+    let device: DeviceInfo | null = null;
+    if (diagnosticsRef) {
+      diagnosticsRef.current = () => {
+        device ??= deviceInfo(renderer);
+        const textures = new Set<THREE.Texture>();
+        scene.traverse((o) => {
+          const mat = (o as THREE.Mesh).isMesh ? (o as THREE.Mesh).material : null;
+          for (const m of Array.isArray(mat) ? mat : mat ? [mat] : []) for (const t of materialTextures(m)) textures.add(t);
+        });
+        let astcCharacters = 0;
+        for (const c of charactersRef.current.values()) {
+          let astc = false;
+          c.modelScene.traverse((o) => {
+            const mat = (o as THREE.Mesh).isMesh ? (o as THREE.Mesh).material : null;
+            for (const m of Array.isArray(mat) ? mat : mat ? [mat] : []) {
+              if (materialTextures(m).some((t) => (t as THREE.CompressedTexture).isCompressedTexture)) astc = true;
+            }
+          });
+          if (astc) astcCharacters++;
+        }
+        const canvas = renderer.domElement;
+        return {
+          device,
+          frames: frameStats.summary(),
+          drawn,
+          characters: charactersRef.current.size,
+          astcCharacters,
+          props: propsRef.current.size,
+          textureMB: texturesBytes(textures) / 1e6,
+          geometries: renderer.info.memory.geometries,
+          textures: renderer.info.memory.textures,
+          drawCalls: renderer.info.render.calls,
+          canvas: { width: canvas.width, height: canvas.height, pixelRatio: renderer.getPixelRatio() },
+          downloads: gltfInflight,
+        };
+      };
+    }
 
     wakeLoopRef.current = () => {
       if (!stagePausedRef.current && frameId === 0) {
@@ -939,6 +1020,7 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
       if (frameId !== 0) cancelAnimationFrame(frameId);
       wakeLoopRef.current = null;
       renderOnceRef.current = null;
+      if (diagnosticsRef) diagnosticsRef.current = null;
       io.disconnect();
       resizeObs.disconnect();
       renderer.dispose();

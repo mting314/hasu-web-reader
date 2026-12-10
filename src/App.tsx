@@ -17,6 +17,7 @@ import {
   Minimize2,
   Music,
   Pause,
+  Gauge,
   Play,
   RotateCcw,
   Search,
@@ -34,7 +35,9 @@ import {
   StageCanvas,
   StageLoadProgress,
   startTieredEpisodePreloader,
+  type StoryStageDiagnostics,
 } from "./components/StageCanvas";
+import { StoryDiagnostics } from "./components/StoryDiagnostics";
 import { JapaneseLookupText } from "./components/JapaneseLookupText";
 import { CreditsPanel } from "./components/CreditsPanel";
 import { BookmarksPanel } from "./components/BookmarksPanel";
@@ -222,6 +225,9 @@ export default function App() {
     tier: "idle",
   });
   const stageContainerRef = useRef<HTMLDivElement>(null);
+  // the diagnostics panel (?debug=1, G, Performance & diagnostics in the settings) and the stage's counters
+  const [diagnosticsOpen, setDiagnosticsOpen] = useState(() => new URLSearchParams(location.search).get("debug") === "1");
+  const stageDiagnosticsRef = useRef<(() => StoryStageDiagnostics) | null>(null);
   const activeRowRef = useRef<HTMLDivElement>(null);
   const scriptListRef = useRef<HTMLDivElement>(null);
 
@@ -844,6 +850,11 @@ export default function App() {
       if (e.key === "b" || e.key === "B") {
         e.preventDefault();
         if (currentTurn) toggleBookmark(currentTurn);
+        return;
+      }
+      if (e.key === "g" || e.key === "G") {
+        e.preventDefault();
+        setDiagnosticsOpen((o) => !o);
         return;
       }
       if (tag === "INPUT") return; // let focused range sliders & checkboxes handle Arrow/Space natively
@@ -1528,7 +1539,19 @@ export default function App() {
                 onAdvance={handleStageOrKeyAdvance}
                 onStageReady={setStageReadyTurn}
                 onLoadProgress={setStageLoadProgress}
+                diagnosticsRef={stageDiagnosticsRef}
               />
+              {diagnosticsOpen && (
+                <StoryDiagnostics
+                  sample={stageDiagnosticsRef}
+                  context={() => ({
+                    story: scenario.slug ?? slugForScriptId(scenario.scriptId),
+                    line: currentTurn.lineNumber,
+                    settings: { enable3DStage: settings.enable3DStage, stageResolution: settings.stageResolution, cameraMode: settings.cameraMode },
+                  })}
+                  onClose={() => setDiagnosticsOpen(false)}
+                />
+              )}
 
               {/* Cleista initial episode black cover (#stageFullcolor) + centered spinner (#stageLoader) */}
               <div
@@ -1891,6 +1914,16 @@ export default function App() {
                         <option value="ultra">Ultra</option>
                       </select>
                     </div>
+
+                    <button
+                      type="button"
+                      onClick={() => setDiagnosticsOpen((o) => !o)}
+                      className="inline-flex items-center gap-2 text-slate-300 hover:text-white"
+                      title="Why playback is slow on this device: frame timings, GPU, memory (G)"
+                    >
+                      <Gauge className="h-4 w-4" />
+                      Performance &amp; diagnostics
+                    </button>
                   </div>
                 </div>
               )}
@@ -2322,6 +2355,16 @@ export default function App() {
                       <option value="ultra">Ultra</option>
                     </select>
                   </div>
+
+                  <button
+                    type="button"
+                    onClick={() => setDiagnosticsOpen((o) => !o)}
+                    className="inline-flex items-center gap-1.5 text-slate-400 hover:text-white"
+                    title="Why playback is slow on this device: frame timings, GPU, memory (G)"
+                  >
+                    <Gauge className="h-4 w-4" />
+                    Performance &amp; diagnostics
+                  </button>
                 </div>
 
                 {/* Row 3: Pause when tab hidden, Remove rounded corners, Debug info, Auto delay */}

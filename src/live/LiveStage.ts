@@ -45,6 +45,7 @@ import { TimedAssets, wallSecondsAt, type TimedJson } from "./timedAssets";
 
 import { MEMBER_COLORS } from "./memberColors";
 import { TextureCapper } from "./textureCap";
+import { materialTextures, texturesBytes } from "../engine/perfInfo";
 import { characterOf, expressionRemap, faceOf, outfitOf, rigKey, type Cast } from "./wardrobe";
 export { MEMBER_COLORS };
 
@@ -240,16 +241,7 @@ type MaterialSlot = THREE.Material | THREE.Material[] | null | undefined;
 
 const materialList = (mat: MaterialSlot): THREE.Material[] => (Array.isArray(mat) ? mat : mat ? [mat] : []);
 
-/** The textures a material uses: its own texture properties and, for shader materials, its uniforms. */
-function materialTextures(mat: THREE.Material): THREE.Texture[] {
-  const out: THREE.Texture[] = [];
-  for (const v of Object.values(mat)) if (v instanceof THREE.Texture) out.push(v);
-  const uniforms = (mat as THREE.ShaderMaterial).uniforms;
-  if (uniforms) for (const u of Object.values(uniforms)) if (u?.value instanceof THREE.Texture) out.push(u.value);
-  return out;
-}
-
-/** Estimated GPU bytes of the textures a costume's materials (both looks) use: w × h × 4, + ⅓ for mipmaps. */
+/** Estimated GPU bytes of the textures a costume's materials (both looks) use (perfInfo.texturesBytes). */
 function textureBytes(model: THREE.Object3D, looks: LookMesh[]): number {
   const textures = new Set<THREE.Texture>();
   const add = (mat: MaterialSlot) => {
@@ -260,19 +252,7 @@ function textureBytes(model: THREE.Object3D, looks: LookMesh[]): number {
     add(l.costume);
     add(l.plain);
   }
-  let bytes = 0;
-  for (const tex of textures) {
-    // KTX2 (compressed or raw RGBA): the levels it carries, in the GPU format's own bytes
-    const mips = (tex as THREE.CompressedTexture).mipmaps as { data?: ArrayBufferView }[] | undefined;
-    if (mips?.length && mips[0]?.data) {
-      for (const m of mips) bytes += (m as { data: ArrayBufferView }).data.byteLength;
-      continue;
-    }
-    const img = tex.image as { width?: number; height?: number } | null;
-    const mip = tex.generateMipmaps && tex.minFilter !== THREE.NearestFilter && tex.minFilter !== THREE.LinearFilter;
-    bytes += (img?.width ?? 0) * (img?.height ?? 0) * 4 * (mip ? 4 / 3 : 1);
-  }
-  return bytes;
+  return texturesBytes(textures);
 }
 
 /** Render-order stride between ghosted members (above every Unity render queue). */

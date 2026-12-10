@@ -1270,6 +1270,16 @@ The build prints referenced assets that aren't in the store. Currently unavailab
   Chrome reports the tab `hidden` when its window is behind VS Code, which stops
   requestAnimationFrame and smooth scrolling (stale screenshots). The VS Code browser stays
   visible but has no Opus decoder (voices/SEs are silent there).
+- Android checks: the SDK's emulator (`~/Library/Android/sdk/emulator/emulator -avd LLLL_alfa -gpu host
+  -feature -Vulkan`; the default Vulkan path draws WebGL blank while still reporting 60 fps) and adb
+  (`~/Library/Android/sdk/platform-tools/adb`, not on PATH). Processes started from Claude Code get no
+  internet (the emulator neither, even with `-http-proxy`), so for the story reader cache the part's assets
+  (`npm run cache-assets -- <scriptId>`; re-run until only real misses are left, gcloud times out through the
+  session proxy), serve them locally (`VITE_ASSET_BASE_URL= npx vite --port 5264 --host 127.0.0.1`), `adb
+  reverse tcp:5264 tcp:5264`, and open `http://localhost:5264/?story=<slug>&debug=1` with `adb shell am start
+  -a android.intent.action.VIEW -d '<url>' com.android.chrome`; `adb exec-out screencap -p` and `adb shell
+  input tap x y` (device pixels) drive it. The story reader's `?debug=1` panel (G, or Performance & diagnostics
+  in the settings) shows the device, frame timings and texture memory, like the choreo viewer's.
 - The APK's built-in Unity data (`data.unity3d`: story scene, URP assets, PlayerSettings) is in
   `data-inspect/apk/`, pulled from the `hasu-archive-mover` VM (SSH only via
   `--tunnel-through-iap`). Script MonoBehaviours there have no type trees: find them by the raw
