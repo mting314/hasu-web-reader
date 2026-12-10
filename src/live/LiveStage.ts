@@ -134,6 +134,11 @@ export interface PreviewModel {
   face: FaceJson | null;
   copyFaceBones: (() => void) | null;
   faceCostume: string;
+  /**
+   * Her drawn meshes with the exported glTF materials they take their cut-out from (texture alpha, alpha test), for
+   * a flat silhouette that keeps hair tips and lace their shape (none for the outline passes: drawn solid).
+   */
+  cutouts: { mesh: THREE.Mesh; src: THREE.Material[]; array: boolean }[];
   /** Release what only the preview uses (a clone of a stage rig shares the rest with it). */
   free: () => void;
 }
@@ -321,11 +326,23 @@ function liveFaceBonePairs(av: AvatarJson): FaceBonePairs {
  * The face copier for a live costume, or null. Only with its spine pair: the face is exported under the
  * body head, so copying the neck and head without placing the spine would turn the face twice.
  */
-function liveFaceCopier(model: THREE.Object3D, av: AvatarJson): (() => void) | null {
+function liveFaceCopier(model: THREE.Object3D, av: AvatarJson): { copy: () => void; pairs: FaceBonePairs } | null {
   const pairs = liveFaceBonePairs(av);
   const spine = pairs.spine03;
   if (!spine || !model.getObjectByName(spine[0]) || !model.getObjectByName(spine[1])) return null;
-  return createFaceBonesCopier(model, pairs);
+  const copy = createFaceBonesCopier(model, pairs);
+  return copy ? { copy, pairs } : null;
+}
+
+/** The toon shaders' light globals the songs' lighting tracks may change (lendRenderer puts them back). */
+const LIGHT_GLOBALS = ["_MainLightPosition", "_MainLightColor", "unity_SHAr", "unity_SHAg", "unity_SHAb"];
+
+/** The looks' meshes and outlines with the glTF materials they cut out by (PreviewModel.cutouts). */
+function cutoutsOf(looks: LookMesh[]): PreviewModel["cutouts"] {
+  return looks.flatMap((l) => [
+    { mesh: l.mesh, src: l.twinSrc, array: l.array },
+    ...(l.outline ? [{ mesh: l.outline, src: [], array: false }] : []),
+  ]);
 }
 
 interface Member {
@@ -1216,8 +1233,9 @@ export class LiveStage {
       faceCostume: outfit,
       face: null,
     };
-    built.copyFaceBones = liveFaceCopier(model, av);
-    if (built.copyFaceBones) built.facePairs = liveFaceBonePairs(av);
+    const own = liveFaceCopier(model, av);
+    built.copyFaceBones = own?.copy ?? null;
+    built.facePairs = own?.pairs ?? null;
     if (donor && donorAv) {
       const donorLooks = donor.game ? this.gameLooks(donor.game, color, donor.astc) : this.toonify(donor.model, color);
       const grafted = this.graftHead(built, key, av, donor.model, donorLooks, donor.game?.slots ?? [], donorAv);
@@ -1246,7 +1264,7 @@ export class LiveStage {
     this.applyLook(built.looks, false, 1);
     return {
       model: built.model, face: built.face, copyFaceBones: built.copyFaceBones, faceCostume: built.faceCostume,
-      free: () => this.freeParts([built.model], built.looks),
+      cutouts: cutoutsOf(built.looks), free: () => this.freeParts([built.model], built.looks),
     };
   }
 
@@ -1280,7 +1298,14 @@ export class LiveStage {
     const own = (m: THREE.Material) => {
       const c = m.clone();
       const uniforms = (m as THREE.ShaderMaterial).uniforms;
-      if (uniforms) for (const k in uniforms) if ((uniforms[k].value as THREE.Texture | null)?.isTexture) (c as THREE.ShaderMaterial).uniforms[k].value = uniforms[k].value;
+      const copied = (c as THREE.ShaderMaterial).uniforms;
+      if (uniforms) {
+        for (const k in uniforms) {
+          // the same textures (no second upload), and the shared light and time globals (clone() copies them)
+          if (toonGlobals[k] && uniforms[k] === toonGlobals[k]) copied[k] = toonGlobals[k];
+          else if ((uniforms[k].value as THREE.Texture | null)?.isTexture) copied[k].value = uniforms[k].value;
+        }
+      }
       materials.push(c);
       return c;
     };
@@ -1294,12 +1319,14 @@ export class LiveStage {
       const costume = l.costume.map(own);
       if (outline) {
         outline.material = own(l.outline!.material as THREE.Material);
+        outline.morphTargetInfluences = mesh.morphTargetInfluences; // the outline follows the face's expression
         rebind(l.outline!, outline);
       }
+      const depth = l.depth ? (twin.get(l.depth) as THREE.Mesh) : null;
+      if (depth) depth.morphTargetInfluences = mesh.morphTargetInfluences;
       if (l.objectSpace) rebind(l.mesh, mesh);
       return {
-        ...l, mesh, outline, costume, plain: costume, depth: l.depth ? (twin.get(l.depth) as THREE.Mesh) : null,
-        objectSpace: l.objectSpace ? mesh.onBeforeRender : null,
+        ...l, mesh, outline, costume, plain: costume, depth, objectSpace: l.objectSpace ? mesh.onBeforeRender : null,
       };
     });
     this.applyLook(looks, false, 1);
@@ -1308,17 +1335,26 @@ export class LiveStage {
       const sk = (o as THREE.SkinnedMesh).skeleton;
       if (sk) skeletons.add(sk);
     });
+    // while it's shown, unloading the rig must leave the geometry and textures they share (freeParts keeps them)
+    this.clones.add(model);
     return {
       model,
       face: rig.face?.face ?? null,
       copyFaceBones: rig.facePairs ? createFaceBonesCopier(model, rig.facePairs) : null,
       faceCostume: rig.faceCostume,
+      cutouts: cutoutsOf(looks),
       free: () => {
+        this.clones.delete(model);
+        const onStage = [...this.members.values()].some((m) => [...m.ready.values()].includes(rig));
+        if (!onStage) return this.freeParts([model], looks); // the rig went meanwhile: what they shared is the clone's now
         for (const m of materials) m.dispose();
         for (const sk of skeletons) sk.dispose(); // its bone texture; geometry and textures are the rig's
       },
     };
   }
+
+  /** Clones of stage rigs the costume picker shows (cloneRig): what they share isn't freed with the rig. */
+  private clones = new Set<THREE.Object3D>();
 
   /** The costume picker's preview has the renderer (lendRenderer): the stage neither draws nor takes input. */
   private lent = false;
@@ -1331,7 +1367,12 @@ export class LiveStage {
    */
   lendRenderer(container: HTMLElement): { renderer: THREE.WebGLRenderer; release: () => void } {
     this.lent = true;
+    const controls = this.controls.enabled;
     this.controls.enabled = false;
+    // full resolution for one small figure, under the venue's base light (the songs' light tracks set their own)
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    const light = LIGHT_GLOBALS.map((k) => (toonGlobals[k].value as THREE.Vector4).clone());
+    useLiveLighting();
     const canvas = this.renderer.domElement;
     const home = { parent: canvas.parentElement ?? this.container, next: canvas.nextSibling };
     container.appendChild(canvas);
@@ -1341,7 +1382,9 @@ export class LiveStage {
         if (!this.lent) return;
         this.lent = false;
         if (this.disposed) return; // dispose() took the canvas out; don't put a dead one back
-        this.controls.enabled = true;
+        this.controls.enabled = controls; // off while fan cam or on air drives the camera
+        LIGHT_GLOBALS.forEach((k, i) => (toonGlobals[k].value as THREE.Vector4).copy(light[i]));
+        this.renderer.setPixelRatio(this.pixelRatio());
         home.parent.insertBefore(canvas, home.next);
         this.renderer.setScissorTest(false);
         this.renderer.autoClear = true;
@@ -2263,7 +2306,7 @@ export class LiveStage {
       if (skin) skeletons.delete(skin);
     };
     this.scene.traverse(used);
-    for (const k of keep) k.traverse(used);
+    for (const k of [...keep, ...this.clones]) k.traverse(used);
     const freed = new Set(looks);
     for (const other of this.members.values()) {
       for (const r of other.ready.values()) {

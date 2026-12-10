@@ -2,11 +2,9 @@ import * as THREE from "three";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { pickStoryMotionClips, playStoryMotion, storyMotionClipList, updateStoryMotion, type MotionHost } from "../engine/storyMotion";
 import { retargetMotionClips } from "../engine/UberToonMaterial";
-import { toonGlobals } from "../engine/gameToonMaterial";
 import { assetUrl } from "../remoteAssets";
 import { FaceRig, blinkAt, type Mouth } from "./face";
 import type { LiveStage, PreviewModel } from "./LiveStage";
-import { useLiveLighting } from "./memberToon";
 import { characterOf, faceOf } from "./wardrobe";
 
 /**
@@ -52,8 +50,6 @@ const SHADOW_OFFSET = { x: 0.045, y: 0.02 };
 const CLOSED_MOUTH: Mouth = [0, 0, 0, 0, 0, 1];
 /** The picker's background (Tailwind slate-950). */
 const BACKGROUND = "#020617";
-/** The toon shaders' light globals the stage's lighting tracks may change (useLiveLighting sets them back). */
-const LIGHT_KEYS = ["_MainLightPosition", "_MainLightColor", "unity_SHAr", "unity_SHAg", "unity_SHAb"];
 
 const motionLoader = new GLTFLoader();
 const motions = new Map<number, Promise<{ scene: THREE.Object3D; clips: THREE.AnimationClip[] } | null>>();
@@ -84,8 +80,11 @@ interface Shown {
   copyFaceBones: (() => void) | null;
   smile: number;
   host: MotionHost;
-  /** Her signature pose's clips, retargeted to this model (null: they couldn't load). */
+  /** Her signature pose's clips, retargeted to this model (null: they couldn't load; asked for again at retryAt). */
   clips: THREE.AnimationClip[] | null | undefined;
+  retryAt: number;
+  /** Her meshes' silhouette materials (cut out like the meshes), swapped in for the silhouette pass. */
+  silhouette: { mesh: THREE.Mesh; material: THREE.Material | THREE.Material[] }[];
   /** Floor to the top of her head, measured in the pose. */
   height: number;
   free: () => void;
@@ -99,7 +98,9 @@ export class CostumePreview {
   /** Just the backdrop, drawn first. */
   private backdropScene = new THREE.Scene();
   private backdrop: THREE.CanvasTexture | null = null;
-  private silhouette = new THREE.MeshBasicMaterial({ color: "#1e293b" });
+  /** The silhouette's colour, shared by every silhouette material (setTint). */
+  private silhouetteColor = new THREE.Color("#1e293b");
+  private silhouettes = new Set<THREE.MeshBasicMaterial>();
   private floorShadow = contactShadow();
   private camera = new THREE.PerspectiveCamera(16, 1, 0.1, 50);
   private models = new Map<string, Promise<Shown | null>>();
@@ -118,6 +119,7 @@ export class CostumePreview {
   private pointers = new Map<number, { x: number; y: number }>();
   private drag: { x: number; yaw: number } | null = null;
   private pinch: { dist: number; zoom: number } | null = null;
+  private size = new THREE.Vector2();
 
   /** Loading a costume, showing it, or it couldn't load (the last one stays up). */
   onStatus: ((status: "loading" | "ready" | "failed") => void) | null = null;
@@ -142,7 +144,7 @@ export class CostumePreview {
     window.addEventListener("pointercancel", this.up);
     this.setTint(null);
     this.raf = requestAnimationFrame(this.frame);
-    (window as unknown as { __costumePreview?: CostumePreview }).__costumePreview = this; // for debugging in devtools
+    debugHandle().__costumePreview = this; // for debugging in devtools
   }
 
   /** Show a worn key (an outfit, or "outfit+head"); the last call wins while models load. */
@@ -189,7 +191,8 @@ export class CostumePreview {
     this.backdrop.colorSpace = THREE.SRGBColorSpace;
     this.backdropScene.background = this.backdrop;
     // opaque, pre-mixed with the background: a see-through silhouette would darken where she overlaps herself
-    this.silhouette.color.set(BACKGROUND).lerp(new THREE.Color(tint), 0.3);
+    this.silhouetteColor.set(BACKGROUND).lerp(new THREE.Color(tint), 0.3);
+    for (const m of this.silhouettes) m.color.copy(this.silhouetteColor);
   }
 
   dispose() {
@@ -204,15 +207,22 @@ export class CostumePreview {
     for (const p of this.models.values()) void p.then((s) => s && this.free(s));
     this.models.clear();
     this.backdrop?.dispose();
-    this.silhouette.dispose();
+    for (const m of this.silhouettes) m.dispose();
     this.floorShadow.geometry.dispose();
     const shadowMaterial = this.floorShadow.material as THREE.MeshBasicMaterial;
     shadowMaterial.map?.dispose();
     shadowMaterial.dispose();
+    if (debugHandle().__costumePreview === this) delete debugHandle().__costumePreview;
     this.release();
   }
 
   private free(s: Shown) {
+    for (const { material } of s.silhouette) {
+      for (const m of Array.isArray(material) ? material : [material]) {
+        m.dispose();
+        this.silhouettes.delete(m as THREE.MeshBasicMaterial);
+      }
+    }
     s.host.mixer.stopAllAction();
     s.host.mixer.uncacheRoot(s.model);
     s.free();
@@ -228,10 +238,24 @@ export class CostumePreview {
           const pivot = new THREE.Group();
           pivot.add(m.model);
           const smile = m.face?.expressions.find((e) => e.enable && /^expression_smile(-0\d)?$/.test(e.key))?.index ?? 0;
+          // flat, but cut out by the same texture alpha as the mesh (hair tips, lace), the outlines solid
+          const cut = (src: THREE.Material) => {
+            const g = src as THREE.MeshBasicMaterial;
+            const mat = new THREE.MeshBasicMaterial({
+              color: this.silhouetteColor, map: g.map ?? null, side: g.side,
+              alphaTest: Math.max(g.alphaTest ?? 0, g.transparent ? 0.5 : 0),
+            });
+            this.silhouettes.add(mat);
+            return mat;
+          };
+          const solid = () => cut(new THREE.MeshBasicMaterial());
+          const silhouette = m.cutouts.map(({ mesh, src, array }) => ({
+            mesh, material: src.length ? (array ? src.map(cut) : cut(src[0])) : solid(),
+          }));
           return {
             key, cid: characterOf(m.faceCostume), pivot, model: m.model, face: m.face ? new FaceRig(m.face, m.model) : null,
             copyFaceBones: m.copyFaceBones, smile, host: { mixer: new THREE.AnimationMixer(m.model) }, clips: undefined,
-            height: 1.55, free: m.free,
+            retryAt: 0, silhouette, height: 1.55, free: m.free,
           };
         })
         .catch((e: unknown) => {
@@ -252,6 +276,7 @@ export class CostumePreview {
     const { id } = poseOf(s.cid);
     const motion = await loadMotion(id);
     s.clips = motion ? retargetMotionClips(motion.scene, storyMotionClipList(motion.clips, `mot_00_${id}`), s.model) : null;
+    if (!motion) s.retryAt = this.time + 3;
   }
 
   /** Free the least recently shown models beyond KEEP_MODELS (never the one on screen). */
@@ -324,6 +349,14 @@ export class CostumePreview {
     this.time += dt;
     this.zoom += (this.zoomTarget - this.zoom) * (1 - Math.exp(-dt / 0.08));
     const s = this.current;
+    if (s?.clips === null && this.time >= s.retryAt) {
+      // her pose couldn't load: ask again, and pose her when it comes
+      s.clips = undefined;
+      s.retryAt = Infinity;
+      void this.poseClips(s).then(() => {
+        if (s === this.current && s.clips && this.pose) this.startPose(s, this.time - this.pose.start);
+      });
+    }
     if (s) {
       updateStoryMotion(s.host, dt);
       s.pivot.rotation.y = this.yaw;
@@ -333,38 +366,39 @@ export class CostumePreview {
     this.draw(s);
   };
 
-  /** The backdrop, her silhouette (offset), then her: under the venue's base light, the stage's put back after. */
+  /** The backdrop, her silhouette (offset), then her (under the base light lendRenderer set). */
   private draw(s: Shown | null) {
     const r = this.renderer;
     const w = this.canvas.clientWidth || 1;
     const h = this.canvas.clientHeight || 1;
-    const size = r.getSize(new THREE.Vector2());
+    const size = r.getSize(this.size);
     if (size.x !== w || size.y !== h) r.setSize(w, h, false);
     r.setViewport(0, 0, w, h);
     r.setScissorTest(false);
     this.frameCamera(s?.height ?? 1.55, w / h);
-    const saved = LIGHT_KEYS.map((k) => (toonGlobals[k].value as THREE.Vector4).clone());
-    useLiveLighting();
     const autoClear = r.autoClear;
     try {
       r.autoClear = true;
       r.render(this.backdropScene, this.camera);
       r.autoClear = false;
       if (s) {
+        const shown = s.silhouette.map(({ mesh }) => mesh.material);
+        s.silhouette.forEach(({ mesh, material }) => (mesh.material = material));
         this.floorShadow.visible = false;
-        this.scene.overrideMaterial = this.silhouette;
         this.camera.setViewOffset(w, h, -w * SHADOW_OFFSET.x, h * SHADOW_OFFSET.y, w, h);
-        r.render(this.scene, this.camera);
-        this.camera.clearViewOffset();
-        this.scene.overrideMaterial = null;
-        this.floorShadow.visible = true;
+        try {
+          r.render(this.scene, this.camera);
+        } finally {
+          this.camera.clearViewOffset();
+          this.floorShadow.visible = true;
+          s.silhouette.forEach(({ mesh }, i) => (mesh.material = shown[i]));
+        }
         r.clearDepth();
         r.clearStencil();
       }
       r.render(this.scene, this.camera);
     } finally {
       r.autoClear = autoClear;
-      LIGHT_KEYS.forEach((k, i) => (toonGlobals[k].value as THREE.Vector4).copy(saved[i]));
     }
   }
 
@@ -434,3 +468,5 @@ function contactShadow(): THREE.Mesh {
   mesh.position.y = 0.002;
   return mesh;
 }
+
+const debugHandle = () => window as unknown as { __costumePreview?: CostumePreview };
