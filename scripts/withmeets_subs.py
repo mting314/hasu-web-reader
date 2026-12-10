@@ -519,16 +519,17 @@ def fix_song_title_ja(ja: str) -> str:
 
 def fix_song_title(ja: str, en: str) -> str:
     """When the Japanese names a song and the English doesn't use its official title, replace the quoted
-    title closest to it ("Aimai Mayday," -> "I My Mayday,"). Only for a title in 『』/「」 in the Japanese
-    or a known mishearing: plain words that happen to be a title (ドドド, a drumroll, is "Do! Do! Do!")
-    mustn't overwrite whatever the English quotes. Lines without a quoted title are left alone."""
+    title closest to it ("Aimai Mayday," -> "I My Mayday,"). Only for a title in 『』/「」 in the Japanese,
+    a known mishearing, or an English quote that is plainly the title garbled ("Hajimari no Haoto"): plain
+    words that happen to be a title (ドドド, a drumroll, is "Do! Do! Do!") mustn't overwrite whatever the
+    English quotes. Lines without a quoted title are left alone."""
     nja = _loose(ja)
     hit = next(((k, v, heard) for k, v, heard in song_keys() if k in nja), None)
     if hit is None:
         return en
     key, official, heard = hit
     quoted = re.search(r"[『「][^』」]*" + re.escape(key) + r"[^』」]*[』」]", nja)
-    if not (heard or quoted) or _norm(official) in _norm(en):
+    if _norm(official) in _norm(en):
         return en
     # the text between every two neighbouring quote marks (a line can open with a stray one)
     marks = [i for i, ch in enumerate(en) if ch == '"']
@@ -537,6 +538,9 @@ def fix_song_title(ja: str, en: str) -> str:
         return en
     score = lambda sp: difflib.SequenceMatcher(None, _norm(en[sp[0]:sp[1]]), _norm(official)).ratio()
     a, b = max(spans, key=score)
+    # without 『』 or a known mishearing, only an English quote that is plainly a garbled form of the title
+    if not (heard or quoted) and score((a, b)) < 0.55:
+        return en
     # several quotes: the one like the title; a lone one from a mishearing is the title however it's spelled
     if score((a, b)) < (0.0 if heard and len(spans) == 1 else 0.35 if len(spans) > 1 else 0.2):
         return en
