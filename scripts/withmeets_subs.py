@@ -105,7 +105,8 @@ VOICE_MODEL_DIRS = [Path.home() / "github/autosub/subtitling-projects/.cache/voi
 
 
 class DailyQuota(Exception):
-    """The Gemini API key's requests-per-day cap is used up: stop starting streams, rerun tomorrow."""
+    """The Gemini API key's requests-per-day cap (or its prepaid credit) is used up: stop starting
+    streams; rerun once it resets."""
 
 
 def run(cmd: list, log: Path | None = None, **kw) -> subprocess.CompletedProcess:
@@ -120,7 +121,8 @@ def run(cmd: list, log: Path | None = None, **kw) -> subprocess.CompletedProcess
         out.flush()
         r = subprocess.run([str(c) for c in cmd], stdout=out, stderr=subprocess.STDOUT, **kw)
     if r.returncode:
-        if "daily request quota" in log.read_text(errors="replace")[-4000:]:
+        tail = log.read_text(errors="replace")[-4000:]
+        if "daily request quota" in tail or "prepaid credit" in tail:
             raise DailyQuota()
         raise subprocess.CalledProcessError(r.returncode, cmd)
     return r
