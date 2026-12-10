@@ -12,13 +12,19 @@
  * vertex colour) (CutOut), and sRGB(_DefaultLightMap_Color), with no layers or intensity.
  * In RS_LightBake_Add* that is the output. RS_LightBake_Ref (stage floor) and RS_FlowerSeal (the
  * flower seal) feed it to URP's Lit lighting as the albedo instead: diffuse = albedo × 0.96(1 - m)
- * × (ambient + main light + additional lights) + the reflection probe × specular. In the venue the
- * ambient is 0 (Skybox ambient at intensity 0), ChLight only lights layer 21 (the members) and the
- * scene has no other light (the floor's light pools are the DMX fixtures' BeamDecal meshes drawn
- * over it, dmxRender.ts), so these surfaces show only their probe reflection: env(reflect, mip = pr(1.7 - 0.7pr)·6) × intensity × 1/(r² + 1) ×
- * lerp(F0, grazing, (1 - N·V)⁴), F0 = lerp(0.04, albedo, m), grazing = saturate(smoothness + 1 -
- * 0.96(1 - m)), pr = 1 - smoothness, r = max(pr², 1/128). The project renders in gamma space, so
- * textures are sampled raw and the result is written as is.
+ * × (ambient + main light + additional lights) + the reflection probe × specular. The scene's only
+ * light is ChLight (the floor's light pools are the DMX fixtures' BeamDecal meshes drawn over it,
+ * dmxRender.ts), and URP lights a renderer with it only where its culling mask has the renderer's
+ * layer (unity_LightData.z): the concert halls' mask is layer 21 (the members), so there these
+ * surfaces show only their probe reflection, while most outdoor stages' (36, the beach) light every
+ * layer. From the Metal program (RS_LightBake_Ref forward pass, variant _MAIN_LIGHT_SHADOWS; ChLight
+ * casts no shadows): env(reflect, mip = pr(1.7 - 0.7pr)·6) × intensity × 1/(r² + 1) ×
+ * lerp(F0, grazing, (1 - N·V)⁴) + (albedo × 0.96(1 - m) + F0 × spec) × N·L × light, F0 = lerp(0.04,
+ * albedo, m), grazing = saturate(smoothness + 1 - 0.96(1 - m)), pr = 1 - smoothness, r = max(pr²,
+ * 1/128), spec = clamp(r² / (d² × max(L·H², 0.1) × (4r + 2)) - 6.1e-5, 0, 1000), d = N·H²(r² - 1) +
+ * 1.00001. Left out: the ambient term (vertex SH × diffuse; the scenes save ambient intensity 0 but
+ * keep a non-zero ambient probe, and which one the player uses isn't in the data) and _NormalMap.
+ * The project renders in gamma space, so textures are sampled raw and the result is written as is.
  *
  * Timeline mixing, as RendererMixerBehaviour / IntegratedRendererClip.FindActiveClips: one clip
  * covering t -> its values; two (a, then b) -> w = mixOut((t - b.start) / (a.end - b.start)),
@@ -111,6 +117,8 @@ uniform sampler2D uMetalMap;
 uniform float uMetalUv2;
 uniform float uMetallic;
 uniform float uSmoothness;
+uniform vec3 uLightDir;
+uniform vec3 uLightColor;
 varying vec2 vUv0;
 varying vec2 vUv1;
 varying vec2 vUv2;
@@ -148,7 +156,16 @@ void main() {
   vec3 env = sampleProbe(uEnv, refl, pr * (1.7 - 0.7 * pr) * 6.0) * uEnvIntensity;
   float fresnel = pow(1.0 - clamp(dot(n, v), 0.0, 1.0), 4.0);
   float grazing = clamp(smoothness + 1.0 - oneMinusReflectivity, 0.0, 1.0);
-  core = env * (1.0 / (r * r + 1.0)) * mix(f0, vec3(grazing), fresnel);
+  vec3 lit = vec3(0.0);
+  if (dot(uLightColor, uLightColor) > 0.0) { // the main light, where its culling mask has this renderer
+    vec3 h = normalize(uLightDir + v);
+    float nh = clamp(dot(n, h), 0.0, 1.0);
+    float lh = clamp(dot(uLightDir, h), 0.0, 1.0);
+    float d = nh * nh * (r * r - 1.0) + 1.00001;
+    float spec = clamp(r * r / (d * d * max(lh * lh, 0.1) * (4.0 * r + 2.0)) - 6.103515625e-5, 0.0, 1000.0);
+    lit = (core * oneMinusReflectivity + f0 * spec) * clamp(dot(n, uLightDir), 0.0, 1.0) * uLightColor;
+  }
+  core = env * (1.0 / (r * r + 1.0)) * mix(f0, vec3(grazing), fresnel) + lit;
 #endif
   gl_FragColor = vec4(core, uBlend > 0.5 ? base.a * uBaseColor.a : 1.0);
 }`;
@@ -175,11 +192,30 @@ const linearToSrgb = (v: number): number => (v <= 0.0031308 ? v * 12.92321 : 1.0
 const vec3Of = (c: number[] | undefined, d: number): THREE.Vector3 =>
   c ? new THREE.Vector3(c[0], c[1], c[2]) : new THREE.Vector3(d, d, d);
 
-/** Is this exported venue material one of the lightbake shaders (it has a house lightmap)? */
+/** The lightbake shaders: the RS_LightBake_* family, RS_LightMap_Unlit(CutOut) and RS_FlowerSeal. */
+const LIGHTBAKE_SHADER = /(^|\/)(RS_LightBake_|RS_LightMap_Unlit|RS_FlowerSeal)/;
+
+/**
+ * Is this exported venue material one of the lightbake shaders? By name: a few leave _Default_LightMap
+ * (or _A_Lightmap) unassigned, and every one of these shaders defaults both to white.
+ */
 export function isLightbake(src: THREE.Material): boolean {
   const u = src.userData.unity as UnityMaterial | undefined;
-  return !!u?.textures && u.textures._Default_LightMap !== undefined;
+  return !!u?.floats && LIGHTBAKE_SHADER.test(src.userData.unityShader ?? "");
 }
+
+/** The scene's main light (export_live_stage.py scenes[0].extras.mainLight): ChLight. */
+export interface MainLight {
+  color: number[];
+  intensity: number;
+  /** Towards the light, glTF space (the page's world). */
+  direction: number[];
+  cullingMask: number;
+}
+
+/** Does the main light reach a renderer on this layer (URP's unity_LightData.z)? */
+export const lightReaches = (light: MainLight | undefined, layer: number): boolean =>
+  !!light && ((light.cullingMask >>> layer) & 1) === 1;
 
 /** A lightbake material with the game's shading, from an exported venue material. */
 export interface ReflectionProbe {
@@ -279,22 +315,426 @@ export function copyGlassMaterial(m: THREE.ShaderMaterial, probe: ReflectionProb
   return c;
 }
 
+/**
+ * light: the main light where it reaches this renderer (lightReaches), else undefined. Only the URP Lit
+ * variants (RS_LightBake_Ref, RS_FlowerSeal) read it.
+ */
+export const OCEAN_SHADER = "Shader Graphs/RS_Ocean";
+/** Is this exported venue material RS_Ocean (the beach's sea, 3d_stage_36)? */
+export function isOcean(src: THREE.Material): boolean {
+  return (src.userData.unityShader ?? "") === OCEAN_SHADER && !!(src.userData.unity as UnityMaterial | undefined)?.floats;
+}
+
+const OCEAN_VERT = /* glsl */ `
+attribute vec2 uv1;
+#ifdef HAS_TANGENT
+attribute vec4 tangent;
+#endif
+varying vec2 vUv0;
+varying vec2 vUv1;
+varying vec3 vWorldPos;
+varying vec3 vWorldNormal;
+varying vec4 vWorldTangent;
+void main() {
+  vUv0 = uv;
+  vUv1 = uv1;
+#ifdef HAS_TANGENT
+  vec4 t = tangent;
+#else
+  // a mesh without tangents (Kaigan_Sea) gets Unity's default TANGENT, (1, 0, 0, 1) in object space
+  // (measured with a probe shader on Metal in Unity 2022.3.62f2, the game's version; see CLAUDE.md); in the export's axes x and w flip, like export_live_costume.py's
+  vec4 t = vec4(-1.0, 0.0, 0.0, -1.0);
+#endif
+  vec4 wp = modelMatrix * vec4(position, 1.0);
+  vWorldPos = wp.xyz;
+  mat3 m = mat3(modelMatrix);
+  vWorldNormal = normalize(m * normal);
+  // unity_WorldTransformParams.w: -1 under an odd negative scale
+  float worldSign = determinant(m) < 0.0 ? -1.0 : 1.0;
+  vWorldTangent = vec4(normalize(m * t.xyz), (t.w > 0.0 ? 1.0 : -1.0) * worldSign);
+  gl_Position = projectionMatrix * viewMatrix * wp;
+}`;
+
+/**
+ * RS_Ocean, from its forward program (variant _MAIN_LIGHT_SHADOWS _RECEIVE_SHADOWS_OFF _SPECULAR_SETUP,
+ * the material's keywords): URP Lit, specular setup.
+ *   env = _EnvironmentTexture(uv1); ripple = Voronoi(uv0 × _RippleColorRepeat, angle offset (uv0.x ×
+ *   _RippleTiling.x + time) × _RippleScale.x) ^ _RipplePower
+ *   albedo = (ripple × sRGB(_RippleColor) + env.r) × _NearColor × lerp(_FarColor, 1, env.g)
+ *   normal = n.x T + n.y B, n = (_Nornal + _Sub_Normal).xy ^ _NormalScale (the maps scroll with time;
+ *   the graph drops tangent-space z, so the normal lies in the tangent plane)
+ *   specular = sRGB(_SpecularColor), smoothness _smootheness, emission env.b × sRGB(_BrightColor)
+ * plus URP's specular GI from the reflection probe and the main light (ChLight; the sea is on a layer its
+ * mask has on the beach). Left out like the lightbake floor's: the ambient SH × diffuse term.
+ */
+const OCEAN_FRAG = /* glsl */ `
+uniform sampler2D uEnvTex;
+uniform sampler2D uNormal;
+uniform sampler2D uSubNormal;
+uniform float uTime;
+uniform vec3 uNearColor;
+uniform vec3 uFarColor;
+uniform vec3 uRippleColor;
+uniform vec3 uBrightColor;
+uniform vec3 uSpecColor;
+uniform vec2 uScale;
+uniform vec2 uNormalScale;
+uniform float uNormalSpeed;
+uniform float uSubNormalSpeed;
+uniform float uSmoothness;
+uniform float uRipplePower;
+uniform float uRippleRepeat;
+uniform float uRippleScale;
+uniform float uRippleTiling;
+uniform samplerCube uEnv;
+uniform float uEnvIntensity;
+uniform vec3 uLightDir;
+uniform vec3 uLightColor;
+varying vec2 vUv0;
+varying vec2 vUv1;
+varying vec3 vWorldPos;
+varying vec3 vWorldNormal;
+varying vec4 vWorldTangent;
+${PROBE_GLSL}
+// a texture at a Unity (v-up) UV: the export flips v and the images with it
+vec4 sampleUnity(sampler2D t, vec2 uv) { return texture2D(t, vec2(uv.x, 1.0 - uv.y)); }
+// Unity's LinearToSRGB, as the graph inlines it
+vec3 toSrgb(vec3 c) {
+  vec3 hi = 1.055 * pow(abs(c), vec3(1.0 / 2.4)) - 0.055;
+  return mix(hi, c * 12.92321, vec3(lessThanEqual(c, vec3(0.0031308))));
+}
+void main() {
+  vec2 uv0 = vec2(vUv0.x, 1.0 - vUv0.y); // Unity's
+  vec2 uv1 = vec2(vUv1.x, 1.0 - vUv1.y);
+  vec3 env = sampleUnity(uEnvTex, uv1).rgb;
+  // Shader Graph's Voronoi (Unity_Voronoi_RandomVector): the distance to the nearest moving cell point
+  float angle = (uv0.x * uRippleTiling + uTime) * uRippleScale;
+  vec2 cell = uv0 * uRippleRepeat;
+  vec2 g = floor(cell), f = fract(cell);
+  float dist = 8.0;
+  for (int y = -1; y <= 1; y++) {
+    for (int x = -1; x <= 1; x++) {
+      vec2 lattice = vec2(float(x), float(y));
+      vec2 q = g + lattice;
+      vec2 r = fract(sin(vec2(dot(q, vec2(15.27, 99.41)), dot(q, vec2(47.63, 89.98)))));
+      vec2 o = vec2(sin(r.y * angle), cos(r.x * angle)) * 0.5 + 0.5;
+      dist = min(dist, length(lattice + o - f));
+    }
+  }
+  float ripple = exp2(log2(dist) * uRipplePower);
+  vec3 albedo = (ripple * toSrgb(uRippleColor) + env.r) * uNearColor * (env.g * (1.0 - uFarColor) + uFarColor);
+  vec2 n1 = sampleUnity(uNormal, uv0 * uScale + uTime * uNormalSpeed).xy;
+  vec2 n2 = sampleUnity(uSubNormal, uv0 * uScale + (1.0 - uTime * uSubNormalSpeed)).xy;
+  vec2 nt = exp2(log2(n1 + n2) * uNormalScale);
+  vec3 t = normalize(vWorldTangent.xyz);
+  vec3 b = cross(normalize(vWorldNormal), t) * vWorldTangent.w;
+  vec3 n = nt.x * t + nt.y * b;
+  n = n * inversesqrt(max(dot(n, n), 1.17549435e-38));
+  vec3 spec = toSrgb(uSpecColor);
+  float smoothness = clamp(uSmoothness, 0.0, 1.0);
+  float reflectivity = max(max(spec.r, spec.g), spec.b);
+  vec3 diffuse = albedo * (1.0 - reflectivity);
+  float pr = 1.0 - smoothness;
+  float r = max(pr * pr, 0.0078125);
+  float grazing = clamp(smoothness + reflectivity, 0.0, 1.0);
+  vec3 v = normalize(cameraPosition - vWorldPos);
+  float fresnel = pow(1.0 - clamp(dot(n, v), 0.0, 1.0), 4.0);
+  vec3 envRefl = sampleProbe(uEnv, reflect(-v, n), pr * (1.7 - 0.7 * pr) * 6.0) * uEnvIntensity;
+  vec3 color = envRefl * (1.0 / (r * r + 1.0)) * mix(spec, vec3(grazing), fresnel);
+  if (dot(uLightColor, uLightColor) > 0.0) {
+    vec3 h = normalize(uLightDir + v);
+    float nh = clamp(dot(n, h), 0.0, 1.0);
+    float lh = clamp(dot(uLightDir, h), 0.0, 1.0);
+    float d = nh * nh * (r * r - 1.0) + 1.00001;
+    float specTerm = clamp(r * r / (d * d * max(lh * lh, 0.1) * (4.0 * r + 2.0)) - 6.103515625e-5, 0.0, 1000.0);
+    color += (spec * specTerm + diffuse) * clamp(dot(n, uLightDir), 0.0, 1.0) * uLightColor;
+  }
+  gl_FragColor = vec4(color + env.b * toSrgb(uBrightColor), 1.0);
+}`;
+
+/**
+ * An RS_Ocean material. time: the venue clock (a shared uniform the stage advances); light: ChLight where
+ * its mask has the renderer's layer. The probe and tangent attribute are per renderer (copyOceanMaterial).
+ */
+export async function createOceanMaterial(
+  src: THREE.Material,
+  texture: (index: number) => Promise<THREE.Texture>,
+  time: THREE.IUniform<number>,
+  light?: MainLight,
+): Promise<THREE.ShaderMaterial> {
+  const u = src.userData.unity as UnityMaterial;
+  const textures = u.textures ?? {};
+  const raw = async (slot: string) => {
+    const i = textures[slot];
+    if (i === undefined) return WHITE; // the shader's default for all three
+    const t = (await texture(i)).clone();
+    t.colorSpace = THREE.NoColorSpace; // gamma-space project: sample as stored
+    t.wrapS = t.wrapT = THREE.RepeatWrapping;
+    t.needsUpdate = true;
+    return t;
+  };
+  const f = u.floats, c = u.colors ?? {};
+  const v2 = (v: number[] | undefined, d: number) => new THREE.Vector2(v?.[0] ?? d, v?.[1] ?? d);
+  const m = new THREE.ShaderMaterial({
+    name: src.name,
+    vertexShader: OCEAN_VERT,
+    fragmentShader: OCEAN_FRAG,
+    uniforms: {
+      uEnvTex: { value: await raw("_EnvironmentTexture") },
+      uNormal: { value: await raw("_Nornal") },
+      uSubNormal: { value: await raw("_Sub_Normal") },
+      uTime: time,
+      uNearColor: { value: vec3Of(c._NearColor, 0) },
+      uFarColor: { value: vec3Of(c._FarColor, 1) },
+      uRippleColor: { value: vec3Of(c._RippleColor, 1) },
+      uBrightColor: { value: vec3Of(c._BrightColor, 0) },
+      uSpecColor: { value: vec3Of(c._SpecularColor, 0.2) },
+      uScale: { value: v2(c._scale, 9) },
+      uNormalScale: { value: v2(c._NormalScale, 1) },
+      uNormalSpeed: { value: f._Normal_Speed ?? 1 },
+      uSubNormalSpeed: { value: f._Sub_Normal_Speed ?? 1 },
+      uSmoothness: { value: f._smootheness ?? 0.73 },
+      uRipplePower: { value: f._RipplePower ?? 8 },
+      uRippleRepeat: { value: f._RippleColorRepeat ?? 2048 },
+      uRippleScale: { value: c._RippleScale?.[0] ?? 2 },
+      uRippleTiling: { value: c._RippleTiling?.[0] ?? -2030 },
+      uEnv: { value: null },
+      uEnvIntensity: { value: 0 },
+      uLightDir: { value: new THREE.Vector3(...((light?.direction ?? [0, 1, 0]) as [number, number, number])).normalize() },
+      uLightColor: {
+        value: light ? new THREE.Vector3(light.color[0], light.color[1], light.color[2]).multiplyScalar(light.intensity) : new THREE.Vector3(),
+      },
+    },
+    side: src.side,
+  });
+  m.userData = { ...src.userData, ocean: true };
+  return m;
+}
+
+/** One renderer's sea: its reflection probe and whether its mesh has tangents (else Unity's default). */
+export function copyOceanMaterial(m: THREE.ShaderMaterial, probe: ReflectionProbe | undefined, hasTangent: boolean): THREE.ShaderMaterial {
+  const uniforms: Record<string, THREE.IUniform> = { ...m.uniforms }; // shares textures, colours and the clock
+  uniforms.uEnv = { value: probe?.cube ?? null };
+  uniforms.uEnvIntensity = { value: probe?.intensity ?? 0 };
+  const c = new THREE.ShaderMaterial({
+    name: m.name, vertexShader: m.vertexShader, fragmentShader: m.fragmentShader, uniforms,
+    defines: hasTangent ? { HAS_TANGENT: "" } : {}, side: m.side,
+  });
+  c.userData = m.userData;
+  return c;
+}
+
+export const GLOW_SHADER = "Effect/RS_Glow";
+export const VERTEX_WIND_ALPHA_SHADER = "Shader Graphs/RS_VertexWind_Alpha";
+/** Is this exported venue material RS_Glow (the moons) or RS_VertexWind_Alpha (the beach's sea reflection)? */
+export function isGlow(src: THREE.Material): boolean {
+  return (src.userData.unityShader ?? "") === GLOW_SHADER && hasSlots(src, ["_MainTexture", "_EmitionMap"]);
+}
+export function isVertexWindAlpha(src: THREE.Material): boolean {
+  return (src.userData.unityShader ?? "") === VERTEX_WIND_ALPHA_SHADER && hasSlots(src, ["_MainTexture"]);
+}
+/**
+ * Does the export carry these texture slots wherever the material assigns them? Exports before
+ * 2026-12-10 left _MainTexture and _EmitionMap out (textureNames still lists them), and the white
+ * default would draw those moons as white squares: they stay hidden until re-exported.
+ */
+function hasSlots(src: THREE.Material, slots: string[]): boolean {
+  const u = src.userData.unity as (UnityMaterial & { textureNames?: Record<string, string> }) | undefined;
+  if (!u?.floats) return false;
+  return slots.every((s) => !u.textureNames?.[s] || u.textures?.[s] !== undefined);
+}
+
+/**
+ * The vertex program of both unlit Shader Graphs below. RS_VertexWind_Alpha sways each vertex along
+ * Unity's world x by Shader Graph's gradient noise (Unity_GradientNoise without its + 0.5) of
+ * (world xy + time × _Wind_Movement) × _Wind_Density, × _Wind_Strength × uv2.y; RS_Glow (uWind 0) doesn't.
+ * The export's world is Unity's with x negated, and its UVs have v flipped.
+ */
+const UNLIT_GRAPH_VERT = /* glsl */ `
+attribute vec2 uv2;
+uniform float uWind;
+uniform float uTime;
+uniform vec2 uWindMovement;
+uniform float uWindDensity;
+uniform float uWindStrength;
+varying vec2 vUv0;
+// HLSL fmod(x, 289) as the program computes it
+float fmod289(float x) { float s = x >= 0.0 ? 289.0 : -289.0; return fract(x / s) * s; }
+vec2 gradientDir(vec2 p) {
+  p = vec2(fmod289(p.x), fmod289(p.y));
+  float x = fmod289((34.0 * p.x + 1.0) * p.x) + p.y;
+  x = fmod289((34.0 * x + 1.0) * x);
+  x = fract(x / 41.0) * 2.0 - 1.0;
+  return normalize(vec2(x - floor(x + 0.5), abs(x) - 0.5));
+}
+float gradientNoise(vec2 p) {
+  vec2 ip = floor(p), fp = fract(p);
+  float d00 = dot(gradientDir(ip), fp);
+  float d01 = dot(gradientDir(ip + vec2(0.0, 1.0)), fp - vec2(0.0, 1.0));
+  float d10 = dot(gradientDir(ip + vec2(1.0, 0.0)), fp - vec2(1.0, 0.0));
+  float d11 = dot(gradientDir(ip + vec2(1.0, 1.0)), fp - vec2(1.0, 1.0));
+  fp = fp * fp * fp * (fp * (fp * 6.0 - 15.0) + 10.0);
+  return mix(mix(d00, d01, fp.y), mix(d10, d11, fp.y), fp.x);
+}
+void main() {
+  vUv0 = uv;
+  vec4 wp = modelMatrix * vec4(position, 1.0);
+  if (uWind > 0.5) {
+    vec2 unityXy = vec2(-wp.x, wp.y);
+    float sway = gradientNoise((unityXy + uTime * uWindMovement) * uWindDensity) * uWindStrength * (1.0 - uv2.y);
+    wp.x -= sway; // + along Unity's x
+  }
+  gl_Position = projectionMatrix * viewMatrix * wp;
+}`;
+
+/**
+ * Both programs' colour: _MainTexture × _BaseColor (+ RS_Glow's sRGB(_EmitColor) × _EmitionMap ×
+ * _EmissionPower), alpha = the texture's. Their alpha-to-mask branch is off: URP sets
+ * _AlphaToMaskAvailable only in the opaque pass (DrawObjectsPass, URP 14), and both materials sit in the
+ * transparent queue (3000 and 2952), blended SrcAlpha OneMinusSrcAlpha with ZWrite off.
+ */
+const UNLIT_GRAPH_FRAG = /* glsl */ `
+uniform sampler2D uMain;
+uniform sampler2D uEmit;
+uniform vec3 uBaseColor;
+uniform vec3 uEmitColor;
+uniform float uEmitPower;
+varying vec2 vUv0;
+vec3 toSrgb(vec3 c) {
+  vec3 hi = 1.055 * pow(abs(c), vec3(1.0 / 2.4)) - 0.055;
+  return mix(hi, c * 12.92321, vec3(lessThanEqual(c, vec3(0.0031308))));
+}
+void main() {
+  vec4 base = texture2D(uMain, vUv0);
+  vec3 emit = toSrgb(uEmitColor) * texture2D(uEmit, vUv0).rgb * uEmitPower;
+  gl_FragColor = vec4(base.rgb * uBaseColor + emit, base.a);
+}`;
+
+/** An RS_Glow or RS_VertexWind_Alpha material (time: the venue clock, for the sway). */
+export async function createUnlitGraphMaterial(
+  src: THREE.Material,
+  texture: (index: number) => Promise<THREE.Texture>,
+  time: THREE.IUniform<number>,
+): Promise<THREE.ShaderMaterial> {
+  const u = src.userData.unity as UnityMaterial;
+  const textures = u.textures ?? {};
+  const raw = async (slot: string, fallback: THREE.Texture) => {
+    const i = textures[slot];
+    if (i === undefined) return fallback;
+    const t = (await texture(i)).clone();
+    t.colorSpace = THREE.NoColorSpace; // gamma-space project: sample as stored
+    t.needsUpdate = true;
+    return t;
+  };
+  const f = u.floats, c = u.colors ?? {};
+  const wind = isVertexWindAlpha(src);
+  const m = new THREE.ShaderMaterial({
+    name: src.name,
+    vertexShader: UNLIT_GRAPH_VERT,
+    fragmentShader: UNLIT_GRAPH_FRAG,
+    uniforms: {
+      uMain: { value: await raw("_MainTexture", WHITE) }, // both default to white
+      uEmit: { value: wind ? BLACK : await raw("_EmitionMap", WHITE) },
+      uBaseColor: { value: vec3Of(c._BaseColor, 1) },
+      uEmitColor: { value: vec3Of(c._EmitColor, 0) },
+      uEmitPower: { value: wind ? 0 : (f._EmissionPower ?? 0) },
+      uWind: { value: wind ? 1 : 0 },
+      uTime: time,
+      uWindMovement: { value: new THREE.Vector2(c._Wind_Movement?.[0] ?? 0, c._Wind_Movement?.[1] ?? 0) },
+      uWindDensity: { value: f._Wind_Density ?? 1 },
+      uWindStrength: { value: f._Wind_Strength ?? 0 },
+    },
+    transparent: true,
+    depthWrite: false,
+    side: src.side,
+  });
+  m.userData = { ...src.userData, unlitGraph: true };
+  return m;
+}
+
+export const SKY_DOME_SHADER = "Shader Graphs/RS_SkyDomeRepeat_MultiTex";
+/** Is this exported venue material RS_SkyDomeRepeat_MultiTex (the beach's and stage 38's sky)? */
+export function isSkyDome(src: THREE.Material): boolean {
+  return (src.userData.unityShader ?? "") === SKY_DOME_SHADER && !!(src.userData.unity as UnityMaterial | undefined)?.floats;
+}
+
+/**
+ * RS_SkyDomeRepeat_MultiTex, from its forward program: unlit, min(_Base_color(uv0 × _RepeatTex1.xy +
+ * _RepeatTex1.zw) × _BaseColor, _SubTex(uv1 × _RepeatTex2.xy + _RepeatTex2.zw) × _SubBaseColor), opaque.
+ * Both textures default to white.
+ */
+const SKY_FRAG = /* glsl */ `
+uniform sampler2D uBase;
+uniform sampler2D uSub;
+uniform vec3 uBaseColor;
+uniform vec3 uSubColor;
+uniform vec4 uRepeat1;
+uniform vec4 uRepeat2;
+varying vec2 vUv0;
+varying vec2 vUv1;
+// a Unity v-up UV transform on the export's flipped v (v' = 1 - v)
+vec2 unityUv(vec2 uv, vec4 st) {
+  vec2 t = vec2(uv.x, 1.0 - uv.y) * st.xy + st.zw;
+  return vec2(t.x, 1.0 - t.y);
+}
+void main() {
+  vec3 a = texture2D(uBase, unityUv(vUv0, uRepeat1)).rgb * uBaseColor;
+  vec3 b = texture2D(uSub, unityUv(vUv1, uRepeat2)).rgb * uSubColor;
+  gl_FragColor = vec4(min(a, b), 1.0);
+}`;
+
+export async function createSkyDomeMaterial(
+  src: THREE.Material,
+  texture: (index: number) => Promise<THREE.Texture>,
+): Promise<THREE.ShaderMaterial> {
+  const u = src.userData.unity as UnityMaterial;
+  const textures = u.textures ?? {};
+  const raw = async (slot: string) => {
+    const i = textures[slot];
+    if (i === undefined) return WHITE;
+    const t = (await texture(i)).clone();
+    t.colorSpace = THREE.NoColorSpace; // gamma-space project: sample as stored
+    t.needsUpdate = true;
+    return t;
+  };
+  const c = u.colors ?? {};
+  const st = (v: number[] | undefined) => new THREE.Vector4(...((v ?? [1, 1, 0, 0]) as [number, number, number, number]));
+  const m = new THREE.ShaderMaterial({
+    name: src.name,
+    vertexShader: VERT,
+    fragmentShader: SKY_FRAG,
+    uniforms: {
+      uBase: { value: await raw("_Base_color") },
+      uSub: { value: await raw("_SubTex") },
+      uBaseColor: { value: vec3Of(c._BaseColor, 1) },
+      uSubColor: { value: vec3Of(c._SubBaseColor, 1) },
+      uRepeat1: { value: st(c._RepeatTex1) },
+      uRepeat2: { value: st(c._RepeatTex2) },
+    },
+    side: src.side, // from _Cull (export_live_stage.py)
+  });
+  m.userData = { ...src.userData, skyDome: true };
+  return m;
+}
+
 export async function createLightbakeMaterial(
   src: THREE.MeshStandardMaterial,
   texture: (index: number) => Promise<THREE.Texture>,
   probes: ReflectionProbe[],
+  light?: MainLight,
 ): Promise<THREE.ShaderMaterial> {
   const u = src.userData.unity as UnityMaterial;
+  const textures = u.textures ?? {}; // pygltflib drops an empty dict
   const shader: string = src.userData.unityShader ?? "";
   const raw = async (slot: string, fallback: THREE.Texture) => {
-    const i = u.textures[slot];
+    const i = textures[slot];
     if (i === undefined) return fallback;
     const t = (await texture(i)).clone(); // the loader caches textures; another material may use it differently
     t.colorSpace = THREE.NoColorSpace; // gamma-space project: sample as stored
     t.needsUpdate = true;
     return t;
   };
-  const baseSlot = ["_Base_color", "_BaseMap", "_MainTex", "_Base"].find((s) => u.textures[s] !== undefined);
+  const baseSlot = ["_Base_color", "_BaseMap", "_MainTex", "_Base"].find((s) => textures[s] !== undefined);
   const f = u.floats, c = u.colors;
   // RS_LightMap_Unlit(CutOut): base(uv0 × (_RepeatX, _RepeatY)) × _BaseColor × _Default_LightMap(uv1) ×
   // vertex colour (Unlit) or Overlay(_VertexColor, vertex colour) (CutOut) × _DefaultLightMap_Color, which
@@ -312,6 +752,13 @@ export async function createLightbakeMaterial(
   const seal = shader.includes("RS_FlowerSeal");
   const pbr = seal || shader.includes("RS_LightBake_Ref");
   const probe = probes.find((p) => p.name.includes("Seal") === seal) ?? probes[0];
+  // RS_LightMap_Unlit(CutOut) and RS_LightBake_Add_Both_Simple have no light layers (no _A_Lightmap
+  // property; their materials can keep stale layer colours from another shader). Every other one
+  // defaults an unassigned _A_Lightmap to white (the hall's stage floor and flower seal have none).
+  const layers = !lmUnlit && !shader.includes("Both_Simple");
+  const lightColor = light && pbr
+    ? new THREE.Vector3(light.color[0], light.color[1], light.color[2]).multiplyScalar(light.intensity)
+    : new THREE.Vector3();
   const m = new THREE.ShaderMaterial({
     name: src.name,
     vertexShader: VERT,
@@ -326,7 +773,9 @@ export async function createLightbakeMaterial(
       uSmoothness: { value: (seal ? f._Smoothness : f._Glossiness) ?? 0.5 },
       uBase: { value: baseSlot ? await raw(baseSlot, WHITE) : WHITE },
       uDlm: { value: await raw("_Default_LightMap", WHITE) },
-      uALm: { value: await raw("_A_Lightmap", BLACK) },
+      uALm: { value: layers ? await raw("_A_Lightmap", WHITE) : BLACK },
+      uLightDir: { value: new THREE.Vector3(...((light?.direction ?? [0, 1, 0]) as [number, number, number])).normalize() },
+      uLightColor: { value: lightColor },
       uBaseColor: { value: new THREE.Vector4(...((c._BaseColor ?? [1, 1, 1, 1]) as [number, number, number, number])) },
       uBaseIntensity: { value: f._BaseColor_intensity ?? 1 },
       uSuppress: { value: shader.includes("Both_Flower") ? (f._BaseColorSuppress ?? 1) : 1 },

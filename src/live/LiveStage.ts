@@ -18,8 +18,9 @@ import { FaceRig, LipStore, blinkAt, expressionAt, type ExpressionTrack, type Fa
 import { SubBoneStore } from "./subbones";
 import { InspixBloom } from "./bloom";
 import {
-  StageLighting, copyGlassMaterial, copyLightbakeMaterial, createGlassMaterial, createLightbakeMaterial, createRoomBgMaterial, isGlass, isLightbake,
-  isRoomBg, probeFor, type ReflectionProbe, type RendererTrack,
+  StageLighting, copyGlassMaterial, copyLightbakeMaterial, createGlassMaterial, createLightbakeMaterial, createRoomBgMaterial,
+  copyOceanMaterial, createOceanMaterial, createSkyDomeMaterial, createUnlitGraphMaterial, isGlass, isGlow, isLightbake, isOcean, isRoomBg,
+  isSkyDome, isVertexWindAlpha, lightReaches, probeFor, type MainLight, type ReflectionProbe, type RendererTrack,
   type RenderersJson, type AvatarValues,
 } from "./stageLighting";
 import {
@@ -113,6 +114,8 @@ export interface StageDiagnostics {
   venue: boolean;
   /** Venue renderers drawn by batches (venueBatch.ts), and how many batches. */
   venueBatched: { batched: number; batches: number };
+  /** Venue materials not drawn because their shader isn't ported: shader -> material count. */
+  venueHidden: Record<string, number>;
   /** cullMembers is on, and what it skipped in the last view drawn. */
   culled: { members: number; outlines: number } | null;
 }
@@ -452,6 +455,10 @@ export class LiveStage {
   private venueSources = new WeakMap<THREE.Material, THREE.Material>();
   /** Venue renderers drawn by batches, and how many batches. */
   private venueBatched = { batched: 0, batches: 0 };
+  /** The venue shaders' time (Unity's _TimeParameters.x): the playback time, so a paused frame stays put. */
+  private venueClock: THREE.IUniform<number> = { value: 0 };
+  /** Venue materials left out because the viewer doesn't port their shader: shader -> material count. */
+  private venueHidden: Record<string, number> = {};
   /** The venue's renderer materials by scene path, and the timelines' material lighting on them. */
   private venuePaths = new Map<string, THREE.Material[]>();
   private lighting: StageLighting | null = null;
@@ -1758,8 +1765,12 @@ export class LiveStage {
       if (!mesh.geometry.boundingBox) mesh.geometry.computeBoundingBox();
       return mesh.geometry.boundingBox!.clone().applyMatrix4(mesh.matrixWorld);
     };
-    const convert = async (src: THREE.MeshStandardMaterial): Promise<THREE.Material> => {
+    // ChLight (export_live_stage.py): URP Lit surfaces on a layer its culling mask has are lit by it
+    const light = gltf.scene.userData.mainLight as MainLight | undefined;
+    const hidden = timed ? this.venueHidden : (this.venueHidden = {});
+    const convert = async (src: THREE.MeshStandardMaterial, lit: boolean): Promise<THREE.Material> => {
       src.dispose();
+      const shader: string = src.userData.unityShader ?? "";
       // Every additive material here is a light the show's cues drive (DMX beams and their floor
       // decals, Densyoku string and flower lights, blinders, penlights). At rest they're dimmed to
       // nothing, so the static stage leaves them out; the DMX fixtures' own meshes get their
@@ -1767,47 +1778,64 @@ export class LiveStage {
       if (src.userData.additive) return off;
       // Venue exports with the full Unity material (export_live_stage.py): the game's lightbake
       // shading, which the timelines' renderer tracks drive (stageLighting.ts).
-      if (isLightbake(src)) return createLightbakeMaterial(src, texture, probes);
+      if (isLightbake(src)) return createLightbakeMaterial(src, texture, probes, lit ? light : undefined);
       // With×MEETS rooms: their own background shader (an unlit base × lightmap on uv1)
       if (isRoomBg(src)) return createRoomBgMaterial(src.name, src.userData.unity, texture);
       // RS_Glass (3d_stage_02's dome): its probe's reflection at the glass colour's alpha (the probe is
-      // per renderer, below); without probes it keeps the basic material
+      // per renderer, below)
       if (isGlass(src) && probes.length) return createGlassMaterial(src);
-      // Unity's built-in Unlit/Texture draws its texture alone, whatever colours the material keeps
-      const { r, g, b } = BUILTIN_UNLIT_TEXTURE.test(src.userData.unityShader ?? "") ? { r: 1, g: 1, b: 1 } : src.color;
-      const m = new THREE.MeshBasicMaterial({
-        name: src.name, map: src.map, color: new THREE.Color().setRGB(r, g, b, THREE.SRGBColorSpace),
-        transparent: src.transparent, opacity: src.opacity, alphaTest: src.alphaTest, side: src.side,
-        depthWrite: src.depthWrite,
-      });
-      // Unity alpha-tests the texture alone; the factor's alpha (0 on the flowers) would cut it all.
-      if (src.alphaTest > 0) m.opacity = 1;
-      const lightMap = src.userData.lightMap;
-      if (typeof lightMap === "number") {
-        // RS_LightBake_*: colour × _Default_LightMap on uv1, plus _A_Lightmap channels whose colours
-        // the light cues animate (left out). Three's basic material scales lightmaps by 1/π.
-        // A copy: the loader caches the texture, and another material could use it on uv0.
-        const tex = ((await gltf.parser.getDependency("texture", lightMap)) as THREE.Texture).clone();
-        tex.colorSpace = THREE.SRGBColorSpace;
-        tex.channel = 1;
-        m.lightMap = tex;
-        m.lightMapIntensity = Math.PI;
+      if (isSkyDome(src)) return createSkyDomeMaterial(src, texture);
+      // RS_Ocean (the beach's sea): its probe and tangents are per renderer, below
+      if (isOcean(src)) return createOceanMaterial(src, texture, this.venueClock, lit ? light : undefined);
+      // RS_Glow (moons, glow balls) and RS_VertexWind_Alpha (the sea's reflection band): unlit, alpha-blended
+      if (isGlow(src) || isVertexWindAlpha(src)) return createUnlitGraphMaterial(src, texture, this.venueClock);
+      // URP Unlit (texture × _BaseColor), Unity's built-in Unlit/Texture (its texture alone) and
+      // Unlit/Color (_Color alone): what three's basic material draws
+      const builtin = BUILTIN_UNLIT_TEXTURE.test(shader);
+      const unlitColor = shader === "Unlit/Color";
+      if (shader === "Universal Render Pipeline/Unlit" || builtin || unlitColor) {
+        const c = unlitColor ? (src.userData.unity?.colors?._Color ?? [1, 1, 1, 1]) : builtin ? [1, 1, 1] : src.color.toArray();
+        const m = new THREE.MeshBasicMaterial({
+          name: src.name, map: unlitColor ? null : src.map, color: new THREE.Color().setRGB(c[0], c[1], c[2], THREE.SRGBColorSpace),
+          transparent: src.transparent, opacity: src.opacity, alphaTest: src.alphaTest, side: src.side,
+          depthWrite: src.depthWrite,
+        });
+        // Unity alpha-tests the texture alone; the factor's alpha would cut it all.
+        if (src.alphaTest > 0) m.opacity = 1;
+        return m;
       }
-      return m;
+      // Anything else is a shader the viewer hasn't ported (RS_Ocean, RS_Glow, URP Lit, ...): left out
+      // rather than drawn as a flat texture, like the story reader's prepareGameCostume. Listed in the
+      // diagnostics (scripts/audit_live_shaders.py lists them for every venue).
+      hidden[shader || "(no shader)"] = (hidden[shader || "(no shader)"] ?? 0) + 1;
+      return off;
     };
-    const converted = new Map<THREE.Material, Promise<THREE.Material>>();
+    // a renderer's layer (export_live_stage.py node extras.layer; a multi-primitive node's meshes sit
+    // under it), for the main light's culling mask
+    const layerOf = (mesh: THREE.Mesh): number =>
+      (mesh.userData.layer ?? (mesh.userData.pid === undefined && mesh.userData.renderer === undefined ? mesh.parent?.userData.layer : 0)) ?? 0;
+    const converted = new Map<string, Promise<THREE.Material>>();
     await Promise.all(
       meshes.map(async (mesh) => {
         const srcs = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+        const lit = lightReaches(light, layerOf(mesh));
         const mats = await Promise.all(
           srcs.map(async (s) => {
-            if (!converted.has(s)) converted.set(s, convert(s as THREE.MeshStandardMaterial));
-            const m = await converted.get(s)!;
+            // one conversion per material and light state: batches group renderers by it (batchVenue)
+            const key = `${s.uuid}|${lit}`;
+            if (!converted.has(key)) converted.set(key, convert(s as THREE.MeshStandardMaterial, lit));
+            const m = await converted.get(key)!;
             // one instance per renderer: the timelines set properties per renderer, like Unity's
             // material instances
             if (m === off) return m;
             if (m.userData.glass) return copyGlassMaterial(m as THREE.ShaderMaterial, probeFor(probes, bounds(mesh)));
-            const copy = m.userData.lightbake || m.userData.roomBg ? copyLightbakeMaterial(m as THREE.ShaderMaterial) : m.clone();
+            if (m.userData.ocean) {
+              return copyOceanMaterial(m as THREE.ShaderMaterial, probeFor(probes, bounds(mesh)), !!mesh.geometry.attributes.tangent);
+            }
+            const copy = m.userData.lightbake || m.userData.roomBg || m.userData.skyDome || m.userData.unlitGraph
+              ? copyLightbakeMaterial(m as THREE.ShaderMaterial) : m.clone();
+            // the copy's uniforms are its own: give the swaying ones the stage's clock back
+            if (m.userData.unlitGraph) (copy as THREE.ShaderMaterial).uniforms.uTime = this.venueClock;
             this.venueSources.set(copy, m);
             return copy;
           }),
@@ -2156,6 +2184,7 @@ export class LiveStage {
       canvas: `${canvas.width}×${canvas.height}`,
       venue: this.showStage,
       venueBatched: this.venueBatched,
+      venueHidden: this.venueHidden,
       culled: this.cullMembers ? this.culled : null,
     };
   }
@@ -2569,6 +2598,7 @@ export class LiveStage {
     // each member's active rig). Without the venue the members keep their own material values.
     this.avatarWriter.reset();
     if (this.venue?.visible) {
+      this.venueClock.value = t;
       for (const p of this.roomProps) {
         p.root.visible = placeProp(p.root, p.rest, p.entry, t);
         p.screens?.show(imagesAt(p.entry, t));

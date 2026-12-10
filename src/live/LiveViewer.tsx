@@ -2775,6 +2775,12 @@ function DiagnosticsPanel({ diag, perf, autoStep, history, report, onClose }: {
             {diag.venueBatched.batches ? ` · venue: ${diag.venueBatched.batched} renderers in ${diag.venueBatched.batches} batches` : ""}
             {diag.culled ? ` · members skipped: ${diag.culled.members} out of view, ${diag.culled.outlines} without outlines` : ""}
           </div>
+          {Object.keys(diag.venueHidden).length ? (
+            <div>
+              venue parts not drawn (shader not ported):{" "}
+              {Object.entries(diag.venueHidden).map(([shader, n]) => `${shader.replace(/^Shader Graphs\//, "")} ×${n}`).join(", ")}
+            </div>
+          ) : null}
           <div>
             JS heap: {heap ? `${mb(heap.usedJSHeapSize)} of ${mb(heap.jsHeapSizeLimit)}` : "not exposed by this browser"}
           </div>
