@@ -1,0 +1,18 @@
+{
+  "displayName": "hasu share: browser failures",
+  "documentation": { "content": "More than 10 previews failed in people's browsers within an hour (share-client-failure). Check the admin site's Overview (by step and browser) and Events.", "mimeType": "text/markdown" },
+  "combiner": "OR",
+  "conditions": [{
+    "displayName": "browser failures > 10 / h",
+    "conditionThreshold": {
+      "filter": "metric.type=\"logging.googleapis.com/user/hasu_share_events\" AND resource.type=\"cloud_run_revision\" AND metric.labels.event=\"share-client-failure\"",
+      "aggregations": [{ "alignmentPeriod": "3600s", "perSeriesAligner": "ALIGN_DELTA", "crossSeriesReducer": "REDUCE_SUM" }],
+      "comparison": "COMPARISON_GT",
+      "thresholdValue": 10,
+      "duration": "0s",
+      "trigger": { "count": 1 }
+    }
+  }],
+  "alertStrategy": { "autoClose": "21600s" },
+  "notificationChannels": ["${CHANNEL}"]
+}

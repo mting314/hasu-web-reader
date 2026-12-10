@@ -15,6 +15,7 @@ to download and upload, and how the app loads them. Checked against the live buc
 | `gs://hasu-web-reader-share` | A separate **public** bucket for the choreo viewer's shared clips ("Link with a video preview"): short clips recorded in the sharer's browser, their thumbnails and meta, deleted after 365 days. Only clips the signer has checked get here; see "Shared clips" below. |
 | `gs://hasu-web-reader-share-staging` | **Private** (public access prevention enforced): where those clips are uploaded before the check. Everything is deleted after a day. |
 | Firestore `hasu-share` | A small Firestore database (native mode, us-central1) holding only the share daily cap's counter, `shareQuota/<day>-<n>`, which a TTL policy removes. See "Shared clips" below. |
+| `hasu-admin` | The private monitoring site (`services/admin/`, `https://hasu-admin-278890546984.us-central1.run.app`, Google sign-in with an email allowlist): the signer's traffic and share-link logs, which lives get opened, bucket sizes, and the shared-clip gallery with takedowns. Its service account reads logs and metrics only; it has no access to this bucket. See `docs/monitoring.md`. |
 
 ```
 browser (Pages or localhost)

@@ -13,6 +13,10 @@ setup). This file records what we've learned about how the game's assets work.
   Run service, and how the app loads `/assets/` URLs. Keep it current: when you add or reorganize
   bucket folders, change the signer's config or IAM, or change the upload scripts or
   `src/remoteAssets.ts`, update the doc in the same change.
+- **Monitoring is documented in `docs/monitoring.md`:** the private `hasu-admin` site
+  (`services/admin/`, Google sign-in + email allowlist) and the Cloud Monitoring metrics, dashboard
+  and alerts (`services/monitoring/setup.sh`). When you add log events the signer emits, or change
+  what the site reads, update both.
 - `public/assets/`, `data-inspect/`, `.inspect-tmp/`, `data_cache/jmdict/` and `docs/media/` are
   git-ignored (game data / tens of GB, renders of game models). Never commit them. Images and
   videos for the docs go to the public docs bucket: `scripts/upload_docs_media.sh` uploads
@@ -846,8 +850,28 @@ Believers). From the 5.1.0 code (`Inspix.Timeline.ActiveCameraTrack` / `ActiveCa
   listed in `index.json` `timelineCameras`. Bloom Garden Party has them (and `camera.json`, from
   `alst_export.py --items`; its index only gained `camera` / `cameras` / `timelineCameras`, the original
   is in `.inspect-tmp/live-backups/`). 竜胆祭 and The Buds still have timeline bundles too.
-- Not yet: the player-selectable idol camera (`IdolTargetingCamera : IFesLiveCamera`, `TargetCamera`,
-  `FocusCameraAreaLimit`; switcher CameraType 2), which should replace the viewer's own fan cam.
+
+### Idol camera and the broadcast's Target camera (`src/live/idolCamera.ts`)
+
+The viewer's fan cam is the game's idol camera, and On air plays the switcher's Target shots (5.1.0 code):
+- **Player idol camera** (`LiveCameraType` 4, `IdolTargetingCamera`: `IdolFrontCraneCamera` +
+  `FesLiveManualTargetFieldOfView` on `Inspix2DCamera`, whose parent `AudienceRoot` is turned 180° about y).
+  The tracked point is the member's Head bone (no offset). Every FixedUpdate (0.02 s): the camera's angles to
+  the head, measured in its own frame (so it settles about halfway) and clamped to pitch ±30° / yaw ±90°, are
+  SmoothDamped (0.25 s) into `localRotation = gapRot · Euler(-pitch, yaw, 0)`; the position is
+  `SmoothDamp(head, 0.25) + gapVec + (0, 0, 5)` (5 m audience-side, world); `fov = 2·atan(boundSize /
+  distance)` (`boundSize` 1, so 22.6° at 5 m). Pan (`gapRot`, ≤ 90°), track (`gapVec`, ≤ 2 m) and zoom
+  (`boundSize` 0.1–3) are the player's; a target change snaps back. Not focusable (off stage, or hips outside
+  `focusCameraAreaLimit` x ±5 / z ±10) → the arena view (0, 0.856, 6.223), euler (2, 180, 0), fov 41.781.
+  Values from `FesLiveIdolCameraSetting` "IdolCamera" (APK sharedassets14) and `3d_cameraparam_35…39`.
+  The viewer maps the gestures to drag / right-drag / wheel (game sensitivities, tuned for phone pixels).
+- **Broadcast Target camera** (switcher CameraType 2, id = characterId × 100 + index; `Inspix.TargetCamera`:
+  `CraneCamera` + `ManualTargetFieldOfView`): position `SmoothDamp(head, 0.25) + (0, 0, 2.3)`, fixed
+  rotation Euler(0, 180, 0), fov SmoothDamped (1 s, LateUpdate) to `2·atan(0.3 / distance)`. Matches
+  Bloom Garden Party's Kaho shots (3948 s, 4286 s) frame for frame. The game runs it continuously; the
+  viewer starts it settled when it comes on air. Not decoded yet: the switcher's zoom commands
+  (`CameraSwitchCommandReceiver.ZoomCommand`, RpcId 1) and `CharacterFocusableReceiver` (per-idol focus
+  off), both in the recordings.
 
 ### Live venue and its lighting (`export_live_stage.py`, `export_live_lighting.py`, `export_live_dmx.py`)
 
@@ -1091,6 +1115,20 @@ work, and the traps:
   face her own rig draws for it (`face.ts` `RETIRED_SLOTS`); FaceRig looks slots up by `index`.
 - **Slot reassign** (`source`): the source's muscles, rotation, face, lips and props, at the slot's own
   ground position (its position track).
+- **Head & hair** (`head`, the picker's second tab; token `+<code>`, e.g. `309k1+301d1` = Ceras's
+  training wear with Kaho's head): a viewer composite with no game equivalent (the game only swaps whole
+  costumes). The rig key is `outfit+head` (`rigKey` / `outfitOf` / `faceOf`). `LiveStage.graftHead`
+  drops the outfit's `3d_face_*` subtree and hair meshes (material slot category 1 or `Hair*`), then
+  moves the donor's face rig and `Hair_*` meshes in. Only bones the recording drives (the avatar's
+  humanoid nodes and sub-bones) map to the outfit's by prefix swap; every other bone the hair is
+  weighted to stays the donor's, re-parented under its nearest driven ancestor at its rest offset from
+  it. Don't map hair bones by name: `SP_BackHair_01` exists on Kaho and Ginko at different offsets and
+  parents. The hair skins are rebuilt with the donor's bind inverses, the rest of the donor is freed
+  (`freeParts`), and a head that fails to load or graft leaves the outfit with its own. The
+  FaceBonesCopier pairs are the donor's face bones with the outfit's body bones. Placement and
+  humanScale follow the outfit body; the face JSON and expression remap follow the head
+  (`Rig.faceCostume`). Anything baked into the outfit's `Cos` mesh (hats, hair ornaments modelled on the
+  costume) stays, and nothing of the donor's `Cos` comes along.
 - **Catalog:** `scripts/build_live_costume_catalog.py` → `public/data/live_costumes.json` (committed):
   every costume model in masterdata (`costumemodels.tsv`, 473), which the viewer can load, where each was
   worn. Labels are the masterdata series names ("Live costume 01"): nothing in the data gives a costume
@@ -1100,6 +1138,16 @@ work, and the traps:
   costume folders): rendered by the viewer itself, `scripts/costume_thumbs_driver.js` in the page
   (each costume on one slot at a standing MC moment, fes-20251031 t=900) POSTing to
   `scripts/costume_thumbs_receiver.py`; upload with `upload_assets_gcs.sh live/costume-thumb`.
+- **Preview** (`src/live/costumePreview.ts`): the picker is laid out like a rhythm game's dress-up
+  screen (Project Sekai's: a posing model beside the costume grid). A click previews, and Wear or a
+  double-click applies. The Hasu client has no such screen (nothing in `dump.cs`), so the poses come from
+  the story motions' per-character standing poses, `<name>汎用N` in motions.json: Kaho 30010-12, Sayaka
+  30020-22, Kozue 30030-32, Tsuzuri 30040-42, Rurino 30050/51/54, Megumi 30060-63, Ginko 30080-83, Kosuzu
+  30090-92, Hime 30100-103. Izumi and Ceras have none, so they use the shared `立ち汎用` 30110-30121. The
+  poses are played with storyMotion.ts (from @a, 0.5 s blend, breathing) on the live costume, whose bones
+  have the same names (`retargetMotionClips`). `LiveStage.previewModel` builds the model with the stage's
+  own code (`buildModel`: game looks, grafted head), and the preview draws it with its own renderer and
+  canvas; StrictMode remounts would otherwise reuse a context `forceContextLoss` killed.
 
 ## Bookmarks and reading progress (`src/readerLibrary.ts`)
 

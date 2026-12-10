@@ -1,0 +1,11 @@
+{
+  "displayName": "hasu share: server failure",
+  "documentation": { "content": "The signer logged an ERROR for a share (an ffmpeg mux failure, or GCS / Firestore / reCAPTCHA / signing threw). See the admin site's Events tab or `gcloud logging read 'resource.labels.service_name=\"hasu-asset-signer\" AND jsonPayload.event:\"share\" AND severity>=ERROR'`.", "mimeType": "text/markdown" },
+  "combiner": "OR",
+  "conditions": [{
+    "displayName": "share ERROR logged",
+    "conditionMatchedLog": { "filter": "resource.type=\"cloud_run_revision\" AND resource.labels.service_name=\"hasu-asset-signer\" AND jsonPayload.event:\"share\" AND severity>=ERROR" }
+  }],
+  "alertStrategy": { "notificationRateLimit": { "period": "3600s" }, "autoClose": "86400s" },
+  "notificationChannels": ["${CHANNEL}"]
+}

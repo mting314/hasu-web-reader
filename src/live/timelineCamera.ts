@@ -12,6 +12,7 @@ import * as THREE from "three";
 import { qmul, qrot, type Quat, type Vec3 } from "./humanoid";
 import { unityEuler, type CameraPose } from "./broadcastCamera";
 import { RETRY_MS } from "./chunkCache";
+import { smoothDamp } from "./unityMath";
 
 /** [px, py, pz, qx, qy, qz, qw], a local transform. */
 type Pose7 = [number, number, number, number, number, number, number];
@@ -178,33 +179,6 @@ function lookRotation(d: Vec3): Quat {
   _u.crossVectors(_f, _r);
   _q.setFromRotationMatrix(_m.makeBasis(_r, _u, _f));
   return [_q.x, _q.y, _q.z, _q.w];
-}
-
-/** Unity's Vector3.SmoothDamp with no speed limit, in place on (pos, vel). */
-function smoothDamp(pos: Vec3, vel: Vec3, target: Vec3, smoothTime: number, dt: number) {
-  const st = Math.max(0.0001, smoothTime);
-  const omega = 2 / st;
-  const x = omega * dt;
-  const exp = 1 / (1 + x + 0.48 * x * x + 0.235 * x * x * x);
-  const out: Vec3 = [0, 0, 0];
-  for (let i = 0; i < 3; i++) {
-    const change = pos[i] - target[i];
-    const temp = (vel[i] + omega * change) * dt;
-    vel[i] = (vel[i] - omega * temp) * exp;
-    out[i] = target[i] + (change + temp) * exp;
-  }
-  // don't overshoot the target
-  const a = sub(target, pos);
-  const b = sub(out, target);
-  if (a[0] * b[0] + a[1] * b[1] + a[2] * b[2] > 0) {
-    out[0] = target[0];
-    out[1] = target[1];
-    out[2] = target[2];
-    vel[0] = vel[1] = vel[2] = 0;
-  }
-  pos[0] = out[0];
-  pos[1] = out[1];
-  pos[2] = out[2];
 }
 
 /** Timeline's default mix curve (AnimationCurve.EaseInOut(0, 0, 1, 1)): 3k² − 2k³. */
