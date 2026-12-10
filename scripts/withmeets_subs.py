@@ -24,8 +24,8 @@ time and turns its output into live/<id>/subs.json. Per stream (work files in
      every avatar's mouth is still. Streams with no 3D member keep Gemini's labels.
      → transcript_lip.json, before format so the line grouping and the translator use the result.
   5. autosub format → translate (--llm-provider claude-cli) → postprocess → report (report.html)
-  6. subs.json: {version, source, cues: [{s, e, c, ja, en}]} (seconds of archive video = audio time;
-     c = character id or null), and `"subs": "subs.json"` in index.json
+  6. subs.json: {version, source, cues: [{s, e, c, ja, en, r?}]} (seconds of archive video = audio time;
+     c = character id or null; r = a backchannel such as うん), and `"subs": "subs.json"` in index.json
 
 Stages whose output exists are skipped (Gemini and the translator also resume mid-stage), so a
 failed run is rerun as is; --redo <stage> reruns a stage and everything after it.
@@ -39,6 +39,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import re
 import struct
 import subprocess
 import sys
@@ -297,6 +298,15 @@ def attribute(transcript: Path, out: Path, live_dir: Path, cids: list[int], work
     return stats
 
 
+# Backchannels (うん, はい, うーん …): a third of all cues. Marked "r" in subs.json so the viewer can drop
+# the ones that play under someone else's line; on their own they're often an answer and stay.
+BACKCHANNEL = re.compile(r"(うん|うーん|ううん|ん|はい|ええ|ああ|あ|へえ|へー|ふーん|おお|わあ|あは|は|ね|そう)+")
+
+
+def is_backchannel(ja: str) -> bool:
+    return bool(BACKCHANNEL.fullmatch(re.sub(r"[、。！？!?ー〜…\s]", "", ja)))
+
+
 def write_subs(postprocessed: Path, out: Path, cids: list[int], source: dict) -> int:
     doc = json.loads(postprocessed.read_text())
     cid_of = {CHARACTERS[c][0]: c for c in cids}
@@ -306,8 +316,11 @@ def write_subs(postprocessed: Path, out: Path, cids: list[int], source: dict) ->
         en = (cue.get("final_text") or cue.get("translated_text") or "").strip()
         if not ja and not en:
             continue
-        cues.append({"s": round(cue["start_time"], 2), "e": round(cue["end_time"], 2),
-                     "c": cid_of.get(cue.get("speaker")), "ja": ja, "en": en.replace("\\N", "\n")})
+        item = {"s": round(cue["start_time"], 2), "e": round(cue["end_time"], 2),
+                "c": cid_of.get(cue.get("speaker")), "ja": ja, "en": en.replace("\\N", "\n")}
+        if is_backchannel(ja):
+            item["r"] = True
+        cues.append(item)
     cues.sort(key=lambda c: (c["s"], c["e"]))
     out.write_text(json.dumps({"version": 1, "source": source, "cues": cues}, ensure_ascii=False, separators=(",", ":")))
     return len(cues)

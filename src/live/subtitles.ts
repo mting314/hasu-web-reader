@@ -11,6 +11,8 @@ export interface SubCue {
   c: number | null;
   ja: string;
   en: string;
+  /** A backchannel (うん, はい …): hidden while another member's line is up. */
+  r?: boolean;
 }
 
 export interface Subtitles {
@@ -41,7 +43,10 @@ export async function loadSubtitles(url: string): Promise<Subtitles> {
   return subs;
 }
 
-/** The cues on screen at time t, oldest first, at most `max` (the latest ones when several overlap). */
+/**
+ * The cues on screen at time t, oldest first, at most `max` (the latest when several overlap). A
+ * backchannel under another member's line is left out: it would stack an "Uh-huh." under the sentence.
+ */
 export function activeCues(cues: SubCue[], t: number, max = 2): SubCue[] {
   // last cue starting at or before t
   let lo = 0;
@@ -54,10 +59,11 @@ export function activeCues(cues: SubCue[], t: number, max = 2): SubCue[] {
       lo = mid + 1;
     } else hi = mid - 1;
   }
-  const out: SubCue[] = [];
+  const on: SubCue[] = [];
   // cues are short (a spoken clause), so a few steps back covers every overlap
-  for (let i = last; i >= 0 && i > last - 12 && out.length < max; i--) {
-    if (cues[i].e > t) out.unshift(cues[i]);
+  for (let i = last; i >= 0 && i > last - 12; i--) {
+    if (cues[i].e > t) on.unshift(cues[i]);
   }
-  return out;
+  const shown = on.filter((c) => !c.r || !on.some((o) => !o.r && o.c !== c.c));
+  return shown.slice(-max);
 }
