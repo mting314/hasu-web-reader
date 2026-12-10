@@ -79,8 +79,6 @@ type Settings = {
   volume: number; muted: boolean;
   /** Opacity of everyone but the followed member. */
   othersOpacity: number;
-  /** Fan cam stays in front of the member rather than on the audience side. */
-  fanFacing: boolean;
   /** Seconds of pause before each loop repeat. */
   loopGap: number;
   segments: Segment[];
@@ -175,7 +173,7 @@ const fullscreenElement = () =>
 
 const DEFAULTS: Settings = {
   rate: 1, mirror: false, offsetMs: 0, hidden: [], skeleton: false, volume: 1, muted: false,
-  othersOpacity: 1, fanFacing: false, loopGap: 0, segments: [],
+  othersOpacity: 1, loopGap: 0, segments: [],
   split: false, minimap: true,
   moves: false, stage: false, covers: false,
   ...QUALITY.game.detail,
@@ -186,7 +184,7 @@ const DEFAULTS: Settings = {
  * version reached is kept device-wide, so a tab still on an older build can't make it run again.
  */
 const SETTINGS_RESETS: Record<number, (keyof Settings)[]> = {
-  2: ["moves", "fanFacing"], // the spin & walk cues and the fan cam staying in front start off
+  2: ["moves"], // the spin & walk cues start off
   3: ["covers"], // the stream's still images start off: the 3D room shows through the breaks
 };
 const SETTINGS_VERSION_KEY = "live-viewer:settings-version";
@@ -274,7 +272,6 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
   const { rate, offsetMs, hidden, volume, muted, othersOpacity, plain, loopGap, segments } = settings;
   const mirror = choreo && settings.mirror;
   const skeleton = choreo && settings.skeleton;
-  const fanFacing = choreo && settings.fanFacing;
   const split = choreo && settings.split;
   const minimap = choreo && settings.minimap;
   // a stream nobody was on screen in (an ASMR, a radio show) showed its stills the whole time: they're
@@ -730,8 +727,7 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
     stage.showSkeleton = skeleton;
     stage.othersOpacity = othersOpacity;
     stage.plain = plain;
-    stage.fanCamFacing = fanFacing;
-  }, [hidden, skeleton, othersOpacity, plain, fanFacing, index]);
+  }, [hidden, skeleton, othersOpacity, plain, index]);
 
   useEffect(() => {
     // not before the URL's cast has been read, nor with the stale state of the render that read it
@@ -925,15 +921,22 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
   const setCamera = useCallback((p: CameraPreset) => {
     setCameraState(p);
     setOnAirState(false);
-    stageRef.current?.setCamera(p);
+    const stage = stageRef.current;
+    if (stage?.fanCamActive) {
+      // a preset hands the view back from the fan cam; she stays followed
+      const cid = stage.follow;
+      stage.fanCam(null);
+      stage.follow = cid;
+      setFanCam(false);
+    }
+    stage?.setCamera(p);
   }, []);
 
   const setOnAir = useCallback((on: boolean) => {
     setOnAirState(on);
     const stage = stageRef.current;
     if (on) {
-      // the stream's camera replaces following a member (follow easing and fan-cam occluder hiding
-      // would work against it)
+      // the stream's camera replaces following a member and the fan cam
       setFollow(null);
       setFanCam(false);
       stage?.fanCam(null);
@@ -950,13 +953,13 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
       stage?.setOnAir(false);
     }
     if (stage) {
+      if (stage.fanCamActive) stage.fanCam(null); // hands the view back (orbiting, the viewer's fov)
       stage.follow = cid;
-      stage.fanCamActive = false;
       stage.setCamera(camera);
     }
   }, [camera]);
 
-  /** Fan cam: tight shot of one member from the audience side, tracking her. */
+  /** Fan cam: the game's idol camera on one member (LiveStage.fanCam, idolCamera.ts). */
   const startFanCam = useCallback((cid: number | null) => {
     setFollow(cid);
     setFanCam(cid !== null);
@@ -1681,7 +1684,7 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
         <section className="border-b border-slate-800 px-3 py-2">
           <div className="relative mb-1 flex items-center font-medium text-slate-300">
             Members
-            <Help text="People: replace her with another member (her motion on their body). Shirt: her costume, and whose motion she dances. Eye: show or hide her. S: solo (hide everyone else). Crosshair: follow her with the camera. Camera: fan cam, a close-up that tracks her." />
+            <Help text="People: replace her with another member (her motion on their body). Shirt: her costume, and whose motion she dances. Eye: show or hide her. S: solo (hide everyone else). Crosshair: follow her with the camera. Camera: fan cam, the game's idol camera on her (drag to turn it, right-drag to slide it, wheel to zoom)." />
             {cast.size > 0 && (
               <button onClick={() => setCast(new Map())} className="ml-auto text-xs font-normal text-slate-400 hover:text-white" title="Every member back to her recorded costumes and motion">
                 Reset cast
@@ -1737,7 +1740,7 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
                 <button
                   onClick={() => startFanCam(fanCam && follow === m.characterId ? null : m.characterId)}
                   className={`touch:p-2.5 ${fanCam && follow === m.characterId ? "text-rose-300" : "text-slate-400 hover:text-white"}`}
-                  title="Fan cam: close-up that tracks this member (V)"
+                  title="Fan cam: the game's idol camera on her (V). Drag to turn, right-drag to slide, wheel to zoom"
                 >
                   <Video size={14} />
                 </button>
@@ -1785,14 +1788,6 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
             checked={plain}
             onChange={(v) => updateDetail({ plain: v })}
           />
-          {choreo && (
-            <LabeledCheckbox
-              label="Fan cam stays in front of her"
-              title="The fan cam swings round to stay in front of her, instead of watching from the audience side"
-              checked={fanFacing}
-              onChange={(v) => update({ fanFacing: v })}
-            />
-          )}
           {choreo && (
             <LabeledCheckbox
               label="Split view: front and back (D)"
@@ -1954,9 +1949,9 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
           <div><kbd>[</kbd>/<kbd>]</kbd> speed · hold <kbd>Z</kbd> 0.5× (<kbd>Shift</kbd> 0.25×) · <kbd>A</kbd>/<kbd>B</kbd>/<kbd>L</kbd>/<kbd>C</kbd> loop{choreo && <> · <kbd>S</kbd> save loop</>}</div>
           <div>{choreo && <><kbd>M</kbd> mirror · <kbd>K</kbd> skeleton · </>}<kbd>P</kbd> plain{choreo && <> · <kbd>N</kbd> minimap</>} · <kbd>1</kbd>–<kbd>5</kbd> cameras{hasOnAir ? <> · <kbd>6</kbd> on air</> : null} · <kbd>F</kbd> unfollow · <kbd>V</kbd> fan cam{choreo && <> · <kbd>D</kbd> split</>}</div>
           <div>{choreo && <><kbd>W</kbd> spin &amp; walk cues · </>}{!audioOnly && <><kbd>T</kbd> 3D stage · </>}{index?.covers?.length && !audioOnly ? <><kbd>I</kbd> still images · </> : null}<kbd>R</kbd> record · <kbd>G</kbd> performance</div>
-          <div>Drag to orbit, right-drag to pan, wheel to zoom.</div>
+          <div>Drag to orbit, right-drag to pan, wheel to zoom. Fan cam: drag to turn, right-drag to slide, wheel to zoom.</div>
             </div>
-            <div className="hidden touch:block">Drag to orbit, pinch to zoom, drag with two fingers to pan.</div>
+            <div className="hidden touch:block">Drag to orbit, pinch to zoom, drag with two fingers to pan. Fan cam: drag to turn, pinch to zoom, drag with two fingers to slide.</div>
           <label className="mt-2 flex items-center gap-2">
             Audio sync
             <input

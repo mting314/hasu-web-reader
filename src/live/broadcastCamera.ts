@@ -5,8 +5,9 @@
  * SwitcherPacket.ProgramPassCameraType (5.1.0 dump.cs CameraType): 1 FixedCamera (a director camera the
  * stream created, index.json cameras, matched by its Index), 3 VirtualCamera (VirtualCameraContainer's
  * moving camera), 4 CameraMan (Prefabs/Camera/Cameraman's MoveHandyCameraPacket). 10 Timeline is the
- * song timeline's own camera (timelineCamera.ts, LiveStage.timelinePose). The other types (Target, LookAt,
- * ...) follow members and aren't in camera.json; while one of them is on air the view holds the last pose. In the With×MEETS the switcher stays on the room's fixed camera except
+ * song timeline's own camera (timelineCamera.ts, LiveStage.timelinePose) and 2 Target follows a member
+ * (id = characterId × 100 + index; idolCamera.ts BroadcastTargetCamera). The others (LookAt, ...) aren't
+ * ported; while one of them is on air the view holds the last pose. In the With×MEETS the switcher stays on the room's fixed camera except
  * for a few cuts to the virtual camera; the archive video's other framings were edited outside the game.
  * Field of view: a created fixed camera uses viewSize as the vertical fov (FixedCamera.
  * ConvertPhysicalCameraParamsIfNeeded), the Cameraman sends it, the virtual camera's is a byte in degrees.
@@ -58,10 +59,10 @@ function rowAt<T extends [number, ...unknown[]]>(rows: T[], t: number): number {
   return found;
 }
 
-/** The switcher's program camera type at t (CameraType: 1 Fixed, 3 Virtual, 4 CameraMan, 10 Timeline, ...), or null before its first state. */
-export function programCameraType(cam: CameraJson, t: number): number | null {
+/** The switcher's program camera at t: [CameraType, camera id], or null before its first state. */
+export function programCamera(cam: CameraJson, t: number): [number, number] | null {
   const s = rowAt(cam.switch, t);
-  return s < 0 ? null : cam.switch[s][1];
+  return s < 0 ? null : [cam.switch[s][1], cam.switch[s][2]];
 }
 
 /** The program camera's pose at t, or null while the switcher shows a camera type camera.json doesn't have. */
