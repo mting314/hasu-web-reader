@@ -408,7 +408,10 @@ the tags come from here instead:
    `s/<id>.json` (status `ready`), and the staged files are deleted. For an `addAudio` clip, the signer
    first muxes the live's audio for `[t, t + seconds)` in with ffmpeg: `-ss t -t seconds -i <signed
    GET of live/<id>/audio.m4a>`, read by range rather than downloaded, stream copy both ways,
-   `+faststart`, under a second. It then uploads the result instead of copying the upload. The image
+   `+faststart`, under a second. It then uploads the result instead of copying the upload. The upload
+   is someone else's file, so ffmpeg reads it only as MP4 (`-f mp4`) from local disk
+   (`-protocol_whitelist file`): a playlist or concat list dressed up as `.mp4` fails instead of making
+   ffmpeg fetch URLs such as the metadata server's. Only the audio input may use `https`. The image
    installs `ffmpeg` and `ca-certificates`, and the service has 512 MiB. A refused upload is deleted at
    once. One that's never finished goes with the staging bucket's 1-day lifecycle, and it was never
    downloadable.
@@ -449,6 +452,32 @@ in the order a create checks them:
 
 Nothing stops someone repeatedly downloading a public clip (GCS egress); Discord caches the clips it
 embeds.
+
+**Cost alert.** The billing budget "future-name-201021: above last month (hasu share links)"
+(`gcloud billing budgets list --billing-account=0186E9-54F383-377581 --billing-project=future-name-201021`)
+covers the whole project, ll-bot and ll-predictions included. Its amount is *last month's spend*
+(`--last-period-amount`), so no number needed picking, and it emails the billing account's admins
+and users at 120%, 150% and 200% of it, and when the month is forecast to pass 100%. It was created
+once (needs the Cloud Billing Budget API and billing access, so it isn't in `deploy.sh`) with
+`gcloud billing budgets create --billing-account=0186E9-54F383-377581 --billing-project=future-name-201021
+--filter-projects=projects/future-name-201021 --last-period-amount --threshold-rule=percent=1.2
+--threshold-rule=percent=1.5 --threshold-rule=percent=2.0 --threshold-rule=percent=1.0,basis=forecasted-spend
+--display-name="…"`. The emergency
+brake is `SHARES_PER_DAY=0`: `gcloud run services update hasu-asset-signer --region=us-central1
+--update-env-vars=SHARES_PER_DAY=0`, and every create then gets 429.
+
+**Takedowns.** `services/asset-signer/delete-share.sh [--reason TEXT] <id or link>...` deletes a
+share's clip and thumbnail and replaces its meta with a tombstone (`status: "removed"`, with
+`removedAt`, the reason and where it pointed). The link then shows a plain "This clip was removed" card
+with no video, and `done` answers 410. `--list [N]` shows the most recent shares with their live, time
+and title. To make takedowns stick quickly, caches are short:
+- instances re-read a share's meta after 10 minutes;
+- the share page and oEmbed are `max-age=600`, and the ready meta `max-age=300`;
+- clips and thumbnails are `max-age=3600` (GCS's default for public objects; muxed uploads set it
+  too).
+
+So within about an hour no cache we control serves a removed clip. A copy Discord already made of an
+embed it showed is out of our hands.
 
 `s/<id>.json` also keeps `view` (camera preset, position/target/fov, follow, fan cam, mirror,
 split), so old previews could be re-rendered someday. Re-exporting models doesn't touch existing

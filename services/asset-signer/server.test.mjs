@@ -474,7 +474,33 @@ assert.equal(oe.author_url, "https://mting314.github.io/hasu-web-reader/live.htm
 assert.equal(oe.title, "撫子祭 · 17:42");
 const oeUnknown = JSON.parse((await invokeBody(shareHandler, { method: "GET", url: "/oembed?clip=nope", headers: {} })).body);
 assert.equal(oeUnknown.author_url, "https://mting314.github.io/hasu-web-reader/live.html");
-assert.equal(pageReady.headers["cache-control"], "public, max-age=86400");
+assert.equal(pageReady.headers["cache-control"], "public, max-age=600"); // short: takedowns
+// a takedown (delete-share.sh): the meta becomes a "removed" tombstone. Instances re-read it within
+// 10 minutes, then the page is a plain "removed" card with no video, and done can't revive it
+let fakeNow = Date.now();
+const tdGcs = fakeGcs({ "hasu-web-reader-assets/live/fes-20250629/index.json": "{}" });
+const takedown = createShareHandler({
+  assetBucket: "hasu-web-reader-assets",
+  shareBucket: "hasu-web-reader-share",
+  stagingBucket: "hasu-web-reader-share-staging",
+  siteUrl: "https://mting314.github.io/hasu-web-reader/",
+  signUrl: async (req) => `https://storage.googleapis.com/${req.bucket}/${req.objectKey}?sig`,
+  gcs: tdGcs,
+  checkOrigin: () => true,
+  takeDailyShare: unlimited,
+  clock: () => fakeNow,
+});
+const td = (method, url) => invokeBody((req, res) => takedown(req, res, url.split("?")[0]), { method, url, headers: { host: "x.run.app" } });
+tdGcs.store.set("hasu-web-reader-share/s/takedown01.json", JSON.stringify({ ...goodShare, status: "ready" }));
+assert.match((await td("GET", "/s/takedown01")).body, /og:video/);
+tdGcs.store.set("hasu-web-reader-share/s/takedown01.json", JSON.stringify({ status: "removed", removedAt: "2026-12-10T00:00:00Z" }));
+assert.match((await td("GET", "/s/takedown01")).body, /og:video/); // still cached on this instance
+fakeNow += 11 * 60_000;
+const removedPage = await td("GET", "/s/takedown01");
+assert.doesNotMatch(removedPage.body, /og:video|og:image/);
+assert.match(removedPage.body, /This clip was removed/);
+assert.equal(removedPage.headers["cache-control"], "public, max-age=600");
+assert.equal((await td("POST", "/api/share/takedown01/done")).status, 410);
 const html = renderSharePage({
   meta: { ...goodShare, title: '"><script>alert(1)</script>' },
   id: "abcdefghi0",
@@ -554,6 +580,10 @@ if (haveFfmpeg) {
     run("-f", "lavfi", "-i", "testsrc=size=320x240:rate=30", "-t", "2", "-c:v", "libx264", "-pix_fmt", "yuv420p", join(dir, "v.mp4"));
     run("-f", "lavfi", "-i", "sine=frequency=440:duration=10", "-c:a", "aac", join(dir, "a.m4a"));
     const muxed = await ffmpegMuxAudio(readFileSync(join(dir, "v.mp4")), join(dir, "a.m4a"), 5, 2);
+    // a hostile upload: a playlist pointing at the metadata server, dressed up as an MP4. ffmpeg reads
+    // the upload only as MP4 from local disk, so it fails instead of fetching anything
+    const playlist = Buffer.from("#EXTM3U\n#EXTINF:1,\nhttp://169.254.169.254/computeMetadata/v1/\n");
+    await assert.rejects(ffmpegMuxAudio(playlist, join(dir, "a.m4a"), 5, 2), /ffmpeg/);
     assert.equal(muxed.toString("latin1", 4, 8), "ftyp");
     const probe = join(dir, "m.mp4");
     execFileSync("sh", ["-c", `cat > "${probe}"`], { input: muxed });

@@ -162,7 +162,7 @@ export function createGcs({ getAccessToken, fetchImpl = globalThis.fetch }) {
       if (!res.ok) throw new Error(`GCS read ${key}: HTTP ${res.status}`);
       return Buffer.from(await res.arrayBuffer());
     },
-    async upload(bucket, key, data, contentType, cacheControl = "public, max-age=86400") {
+    async upload(bucket, key, data, contentType, cacheControl = "public, max-age=3600") {
       const boundary = `share${randomBytes(8).toString("hex")}`;
       const meta = JSON.stringify({ name: key, contentType, cacheControl });
       const body = Buffer.concat([
@@ -239,12 +239,12 @@ export function shareOembed({ meta, id, siteUrl }) {
  * ready, and an oEmbed link for the "open in the viewer" line), and a redirect to the viewer at the
  * same live/t/clip for people. selfUrl: the pasted link; selfBase: the signer's origin.
  */
-export function renderSharePage({ meta, id, shareBucket, siteUrl, selfUrl, selfBase }) {
+export function renderSharePage({ meta, id, shareBucket, siteUrl, selfUrl, selfBase, removed = false }) {
   const target = clipUrl(siteUrl, meta, id);
   const tags = [];
   const prop = (p, v) => tags.push(`<meta property="${p}" content="${escapeHtml(v)}">`);
   const name = (n, v) => tags.push(`<meta name="${n}" content="${escapeHtml(v)}">`);
-  const title = meta ? meta.title || `${meta.live} · ${fmtClock(meta.t)}` : "Fes×LIVE 3D Choreo Viewer";
+  const title = meta ? meta.title || `${meta.live} · ${fmtClock(meta.t)}` : removed ? "This clip was removed" : "Fes×LIVE 3D Choreo Viewer";
   prop("og:site_name", SITE_NAME);
   prop("og:title", title);
   prop("og:url", selfUrl);
@@ -309,7 +309,11 @@ export async function ffmpegMuxAudio(video, audioUrl, t, seconds, { ffmpeg = pro
     await writeFile(input, video);
     const args = [
       "-hide_banner", "-loglevel", "error", "-y",
-      "-i", input,
+      // The upload is someone else's file: read it only as MP4, and only from local disk, so a crafted
+      // file (a playlist or concat list dressed up as .mp4) can't make ffmpeg fetch URLs, such as the
+      // metadata server's. Only our own audio input may use the network.
+      "-protocol_whitelist", "file", "-f", "mp4", "-i", input,
+      "-protocol_whitelist", "file,https,tls,tcp",
       "-ss", String(t), "-t", String(seconds), "-i", audioUrl,
       "-map", "0:v:0", "-map", "1:a:0?", // a live without audio just keeps the video
       "-c:v", "copy", "-c:a", "copy", "-shortest", "-movflags", "+faststart",
@@ -462,7 +466,14 @@ export function createShareHandler({
   verifyHuman = null,
 }) {
   const liveExists = new Map(); // live id -> { ok, until }
-  const readyMeta = new Map(); // share id -> meta (ready shares never change)
+  // share id -> { meta, until }: ready or removed shares, re-read every META_TTL_MS so a takedown
+  // (delete-share.sh writes status "removed") reaches every instance within minutes
+  const knownShares = new Map();
+  const META_TTL_MS = 10 * 60_000;
+  const remember = (id, meta) => {
+    if (knownShares.size > 5000) knownShares.clear();
+    knownShares.set(id, { meta, until: clock() + META_TTL_MS });
+  };
   const hits = new Map(); // ip -> { count, resetAt }
 
   async function hasLive(live) {
@@ -538,7 +549,8 @@ export function createShareHandler({
   }
 
   async function done(req, res, id) {
-    const finished = await readyShare(id);
+    const finished = await knownShare(id);
+    if (finished?.status === "removed") return json(res, 410, { error: "this clip was removed" });
     if (finished) return json(res, 200, { id, url: clipUrl(selfBase(req), finished, id) });
     const meta = await gcs.readJson(stagingBucket, `u/${id}.json`);
     if (!meta) return json(res, 404, { error: "unknown share" });
@@ -569,35 +581,41 @@ export function createShareHandler({
     };
     await Promise.all([publishClip(), gcs.copy(stagingBucket, staged[1], shareBucket, `s/${id}.jpg`)]);
     const ready = { ...meta, status: "ready", bytes };
-    await gcs.writeJson(shareBucket, `s/${id}.json`, ready, "public, max-age=86400");
-    readyMeta.set(id, ready);
+    await gcs.writeJson(shareBucket, `s/${id}.json`, ready, "public, max-age=300");
+    remember(id, ready);
     await discard(); // the copies are public now; staging would go after a day anyway
     json(res, 200, { id, url: clipUrl(selfBase(req), ready, id) });
   }
 
-  /** A ready share's meta, or null (unknown, malformed or still uploading). */
+  /** A share's meta if it's ready or removed, else null (unknown, malformed or still uploading). */
+  async function knownShare(id) {
+    const hit = knownShares.get(id);
+    if (hit && clock() < hit.until) return hit.meta;
+    if (!SHARE_ID_RE.test(id)) return null;
+    const m = await gcs.readJson(shareBucket, `s/${id}.json`).catch(() => null);
+    if (m?.status !== "ready" && m?.status !== "removed") return null;
+    remember(id, m);
+    return m;
+  }
+
+  /** A ready share's meta, or null (unknown, still uploading, or taken down). */
   async function readyShare(id) {
-    let meta = readyMeta.get(id) ?? null;
-    if (!meta && SHARE_ID_RE.test(id)) {
-      const m = await gcs.readJson(shareBucket, `s/${id}.json`).catch(() => null);
-      if (m?.status === "ready") {
-        if (readyMeta.size > 5000) readyMeta.clear();
-        readyMeta.set(id, m);
-        meta = m;
-      }
-    }
-    return meta;
+    const m = await knownShare(id);
+    return m?.status === "ready" ? m : null;
   }
 
   async function page(req, res, id) {
-    const meta = await readyShare(id);
+    const known = await knownShare(id);
+    const meta = known?.status === "ready" ? known : null;
     const base = selfBase(req);
     // og:url is always the canonical live.html?…&clip= form, also for the old /s/<id> links
-    const html = renderSharePage({ meta, id, shareBucket, siteUrl, selfUrl: clipUrl(base, meta, id), selfBase: base });
+    const html = renderSharePage({
+      meta, id, shareBucket, siteUrl, selfUrl: clipUrl(base, meta, id), selfBase: base, removed: known?.status === "removed",
+    });
     res.writeHead(200, {
       "Content-Type": "text/html; charset=utf-8",
-      // a share never changes once ready; an unknown id might be one still uploading
-      "Cache-Control": meta ? "public, max-age=86400" : "no-store",
+      // short, so a takedown isn't held in caches: an unknown id might be one still uploading
+      "Cache-Control": known ? "public, max-age=600" : "no-store",
     });
     res.end(req.method === "HEAD" ? "" : html);
   }
@@ -616,7 +634,7 @@ export function createShareHandler({
         res.writeHead(200, {
           "Content-Type": "application/json; charset=utf-8",
           "Access-Control-Allow-Origin": "*",
-          "Cache-Control": "public, max-age=3600",
+          "Cache-Control": "public, max-age=600",
         });
         res.end(JSON.stringify(shareOembed({ meta: await readyShare(id), id, siteUrl })));
         return true;
