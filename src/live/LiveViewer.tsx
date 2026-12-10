@@ -55,6 +55,19 @@ const LOOP_GAPS = [0, 1, 2, 3, 5];
 const skipFor = (shift: boolean) => (shift ? 1 : 5);
 /** A second tap within this of the first is a double tap (Android's ViewConfiguration.DOUBLE_TAP_TIMEOUT). */
 const DOUBLE_TAP_MS = 300;
+/**
+ * Full screen's overlays sit at least 12 px (1 rem at the bottom) in from each edge, and clear of an iPhone's
+ * status bar, notch, rounded corners and home indicator (env(safe-area-inset-*), with viewport-fit=cover):
+ * on phones the camera row's Front button ran off the left edge, and the transport sat on the home indicator.
+ */
+const SAFE_TOP_LEFT = "left-[max(0.75rem,env(safe-area-inset-left))] top-[max(0.75rem,env(safe-area-inset-top))]";
+const SAFE_LEFT = "left-[max(0.75rem,env(safe-area-inset-left))]";
+/** Below the full-screen camera bar (its buttons are about 2.5 rem tall on touch screens). */
+const SAFE_BELOW_BAR = "top-[calc(max(0.75rem,env(safe-area-inset-top))+3rem)]";
+const SAFE_TOP_RIGHT =
+  "left-[max(0.75rem,env(safe-area-inset-left))] right-[max(0.75rem,env(safe-area-inset-right))] top-[max(0.75rem,env(safe-area-inset-top))]";
+const SAFE_BOTTOM =
+  "pb-[max(1rem,env(safe-area-inset-bottom))] pl-[max(0.75rem,env(safe-area-inset-left))] pr-[max(0.75rem,env(safe-area-inset-right))] wide:pl-[max(1rem,env(safe-area-inset-left))] wide:pr-[max(1rem,env(safe-area-inset-right))]";
 
 /** Costumes still being set up: the render loop's "busy" (phones load them as needed). */
 function modelsLoading(stage: LiveStage): boolean {
@@ -436,6 +449,14 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
   const rootRef = useRef<HTMLDivElement>(null);
   const [fs, setFs] = useState<"native" | "fake" | null>(null);
   const [homeTip, setHomeTip] = useState(false);
+  // phones under 430 px wide: the camera row's buttons drop their extra touch padding to fit on one line
+  const [narrow, setNarrow] = useState(() => matchMedia("(max-width: 429px)").matches);
+  useEffect(() => {
+    const mq = matchMedia("(max-width: 429px)");
+    const on = () => setNarrow(mq.matches);
+    mq.addEventListener("change", on);
+    return () => mq.removeEventListener("change", on);
+  }, []);
   const [chromeShown, setChromeShown] = useState(true);
   const chromeTimerRef = useRef(0);
   const pokeChrome = useCallback(() => {
@@ -1422,7 +1443,9 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
       // a finger on the stage shows or hides the controls when it lifts as a tap (tapRef), not here
       onPointerDown={fs ? (e) => (e.pointerType !== "touch" || e.target !== stageRef.current?.renderer.domElement) && pokeChrome() : undefined}
       onPointerMove={fs ? (e) => e.pointerType === "mouse" && pokeChrome() : undefined}
-      className={fs ? `fixed inset-0 z-50 bg-black ${chromeHidden ? "cursor-none" : ""}` : "min-h-dvh wide:grid wide:h-dvh wide:grid-cols-[minmax(0,1fr)_18rem] wide:grid-rows-[auto_minmax(0,1fr)_auto] wide:[grid-template-areas:'header_header'_'stage_panel'_'transport_transport']"}
+      // with viewport-fit=cover the page reaches under an iPhone's notch in landscape: the page is padded
+      // by the safe area, full screen keeps the picture edge to edge and pads its overlays instead
+      className={fs ? `fixed inset-0 z-50 bg-black ${chromeHidden ? "cursor-none" : ""}` : "min-h-dvh pl-[env(safe-area-inset-left)] pr-[env(safe-area-inset-right)] wide:grid wide:h-dvh wide:grid-cols-[minmax(0,1fr)_18rem] wide:grid-rows-[auto_minmax(0,1fr)_auto] wide:[grid-template-areas:'header_header'_'stage_panel'_'transport_transport']"}
     >
       <header className={`${fs ? "hidden" : "flex"} min-w-0 items-center gap-3 border-b border-slate-800 px-3 py-2 text-sm wide:px-4 wide:[grid-area:header]`}>
         <span className="hidden shrink-0 font-semibold text-amber-300 wide:inline">Fes×LIVE Choreo Viewer</span>
@@ -1504,7 +1527,7 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
             </div>
           )}
           {index && !buffering && (loadingStageModels.length > 0 || loadingVenue) && (
-            <div className={`pointer-events-none absolute ${narrowStage ? "bottom-12 left-3" : "left-1/2 top-3 -translate-x-1/2"}`}>
+            <div className={`pointer-events-none absolute ${narrowStage ? (fs ? `${SAFE_LEFT} top-[calc(max(0.75rem,env(safe-area-inset-top))+5.25rem)]` : "bottom-12 left-3") : "left-1/2 top-3 -translate-x-1/2"}`}>
               <div className="flex items-center gap-2 rounded-full border border-slate-700/80 bg-slate-950/85 px-3 py-1 text-xs text-slate-200 shadow-lg backdrop-blur-sm">
                 <span className="h-3 w-3 animate-spin rounded-full border-2 border-amber-400 border-t-transparent" />
                 <span>
@@ -1527,7 +1550,9 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
               </span>
             </>
           )}
-          <div className={`pointer-events-none absolute left-3 flex flex-wrap gap-1.5 text-xs ${narrowStage ? "bottom-3 max-w-[55%]" : "top-3"}`}>
+          {/* full screen: clear of the safe area, and on a narrow stage below the camera bar (the bottom-left corner
+              the page uses is under the transport there) */}
+          <div className={`pointer-events-none absolute flex flex-wrap gap-1.5 text-xs ${fs ? (narrowStage ? `${SAFE_LEFT} ${SAFE_BELOW_BAR} max-w-[70%]` : SAFE_TOP_LEFT) : narrowStage ? "bottom-3 left-3 max-w-[55%]" : "left-3 top-3"}`}>
             {playRate !== 1 && (
               <span className="rounded bg-black/70 px-1.5 py-0.5 text-amber-300">
                 {playRate}×{slowHeld && " (holding Z)"}
@@ -1581,12 +1606,14 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
               stage={stageRef.current}
             />
           )}
-          <div className={`absolute right-3 top-3 flex gap-1 text-xs transition-opacity duration-300 ${chromeHidden ? "pointer-events-none opacity-0" : ""}`}>
+          {/* right-aligned, and kept on screen: bounded on both sides, it wraps rather than spilling off the
+              left edge (it did on phones under ~380 px wide, taking the Front button with it) */}
+          <div className={`absolute flex flex-wrap justify-end gap-1 text-xs transition-opacity duration-300 ${fs ? SAFE_TOP_RIGHT : "left-3 right-3 top-3"} ${chromeHidden ? "pointer-events-none opacity-0" : ""}`}>
             {CAMERAS.map((c, i) => (
               <button
                 key={c}
                 onClick={() => setCamera(c)}
-                className={`rounded px-2 py-0.5 capitalize touch:px-3 touch:py-2 ${camera === c && !onAir ? "bg-amber-500 text-black" : "bg-black/60 text-slate-200 hover:bg-black/80"}`}
+                className={`rounded px-2 py-0.5 capitalize touch:py-2 ${narrow ? "" : "touch:px-3"} ${camera === c && !onAir ? "bg-amber-500 text-black" : "bg-black/60 text-slate-200 hover:bg-black/80"}`}
                 title={`Camera: ${c} (${i + 1})`}
               >
                 {c}
@@ -1595,7 +1622,7 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
             {hasOnAir && (
               <button
                 onClick={() => setOnAir(!onAir)}
-                className={`rounded px-2 py-0.5 touch:px-3 touch:py-2 ${onAir ? "bg-rose-500 text-white" : "bg-black/60 text-slate-200 hover:bg-black/80"}`}
+                className={`rounded px-2 py-0.5 touch:py-2 ${narrow ? "" : "touch:px-3"} ${onAir ? "bg-rose-500 text-white" : "bg-black/60 text-slate-200 hover:bg-black/80"}`}
                 title="The stream's own camera: whichever camera its switcher had on air (6)"
               >
                 On air
@@ -1603,7 +1630,7 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
             )}
             <button
               onClick={toggleFullscreen}
-              className="rounded bg-black/60 px-2 text-slate-200 hover:bg-black/80 touch:px-3"
+              className={`rounded bg-black/60 px-2 text-slate-200 hover:bg-black/80 ${narrow ? "" : "touch:px-3"}`}
               title={fs ? "Exit full screen" : "Full screen"}
               aria-label={fs ? "Exit full screen" : "Full screen"}
             >
@@ -1623,7 +1650,7 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
             />
           )}
           {(autoNote || crashNote || (homeTip && fs === "fake")) && (
-            <div className="absolute left-1/2 top-14 z-10 flex w-max max-w-[90%] -translate-x-1/2 flex-col items-center gap-2 text-xs">
+            <div className={`absolute left-1/2 z-10 flex w-max max-w-[90%] -translate-x-1/2 flex-col items-center gap-2 text-xs ${fs ? "top-[calc(env(safe-area-inset-top)+3.5rem)]" : "top-14"}`}>
               {crashNote && (
                 <div className="flex items-center gap-2 rounded-lg bg-slate-900/95 py-1 pl-3 pr-1 text-slate-200 shadow-lg ring-1 ring-slate-700">
                   <span>
@@ -1696,7 +1723,7 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
         <footer
           className={
             fs
-              ? `absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/90 via-black/60 to-transparent px-3 pb-2 pt-10 transition-opacity duration-300 wide:px-4 ${chromeHidden ? "pointer-events-none opacity-0" : ""}`
+              ? `absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/90 via-black/60 to-transparent pt-10 transition-opacity duration-300 ${SAFE_BOTTOM} ${chromeHidden ? "pointer-events-none opacity-0" : ""}`
               : "border-t border-slate-800 px-3 py-2 wide:px-4 wide:[grid-area:transport]"
           }
         >
@@ -1967,7 +1994,7 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
                 step={0.05}
                 value={othersOpacity}
                 onChange={(e) => update({ othersOpacity: Number(e.target.value) })}
-                className="min-w-0 flex-1 accent-amber-500"
+                className="min-w-0 flex-1 accent-amber-500 touch:h-6"
               />
               <span className="w-8 text-right font-mono text-slate-400">{Math.round(othersOpacity * 100)}%</span>
             </label>
@@ -2489,7 +2516,7 @@ function LabeledCheckbox({ label, title, checked, onChange, disabled }: {
   return (
     <div className="relative flex items-center gap-2" title={title}>
       <label className={`flex min-w-0 flex-1 items-center gap-2 ${disabled ? "opacity-60" : ""}`}>
-        <input type="checkbox" checked={checked} disabled={disabled} onChange={(e) => onChange(e.target.checked)} className="accent-amber-500 touch:h-5 touch:w-5" />
+        <input type="checkbox" checked={checked} disabled={disabled} onChange={(e) => onChange(e.target.checked)} className="accent-amber-500 touch:h-6 touch:w-6" />
         {label}
       </label>
       <Help />
