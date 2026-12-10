@@ -7,7 +7,7 @@
  * isn't available is drawn as a skeleton; the skeleton overlay can also be shown on top of models.
  * Hand props (items.ts) follow their member's bone.
  */
-import type { ChunkCacheStats } from "./chunkCache";
+import { RETRY_MS, type ChunkCacheStats } from "./chunkCache";
 import * as THREE from "three";
 import { GLTFLoader, type GLTF } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { KTX2Loader } from "three/examples/jsm/loaders/KTX2Loader.js";
@@ -887,9 +887,10 @@ export class LiveStage {
     const recorded = this.entryAt(m.costumes, t)?.costume;
     let ground = height;
     if (recorded && recorded !== c.costume) {
+      // setCast loads the recorded costumes' avatars; until then she isn't placed (rather than placed wrong)
       const s = this.humanScales.get(recorded);
-      if (s !== undefined) ground = s;
-      else void this.avatar(recorded).catch(() => undefined); // the worn scale until it arrives
+      if (s === undefined) return null;
+      ground = s;
     }
     let x = pos[0];
     let z = pos[2];
@@ -915,7 +916,8 @@ export class LiveStage {
    */
   positionAt(cid: number, t: number, out: THREE.Vector3): boolean {
     const m = this.members.get(cid);
-    const c = m && this.visibleAt(m, t) ? this.costumeEntryAt(m, t) : null;
+    const src = m && this.members.get(m.source);
+    const c = m && src && this.visibleAt(m, t) && this.visibleAt(src, t) ? this.costumeEntryAt(m, t) : null;
     if (!c || !this.humanScales.has(c.costume) || !this.store.samplePosition(m!.source, t, this.aheadPos)) return false;
     const r = this.stageRoot(m!, c, t, this.aheadPos, this.aheadRoot);
     if (!r) return false;
@@ -929,9 +931,13 @@ export class LiveStage {
     return c ?? periods[0] ?? null;
   }
 
-  /** The costume period she's drawn in at t (the cast's costume, if it gives one). */
+  /**
+   * The costume period she's drawn in at t: the cast's costume if it gives one, or what she wore if that
+   * costume can't be loaded (not exported, a 404).
+   */
   private costumeEntryAt(m: Member, t: number): Member["costumes"][number] | null {
-    return this.entryAt(m.worn, t);
+    const e = this.entryAt(m.worn, t);
+    return e && m.worn !== m.costumes && m.failed.has(e.costume) ? this.entryAt(m.costumes, t) : e;
   }
 
   /**
@@ -944,6 +950,13 @@ export class LiveStage {
       const o = cast.get(m.cid);
       m.worn = o?.costume ? m.costumes.map((c) => ({ ...c, costume: o.costume! })) : m.costumes;
       m.source = o?.source !== undefined && this.members.has(o.source) ? o.source : m.cid;
+      if (o?.costume) {
+        // the recorded costumes' humanScale places her on the recorded formation (stageRoot)
+        for (const c of new Set(m.costumes.map((x) => x.costume))) void this.avatar(c).catch(() => undefined);
+      }
+      // a costume tried and dropped from the cast: free it (the recorded ones stay, as preload loaded them)
+      const keep = new Set([...m.costumes, ...m.worn].map((c) => c.costume));
+      for (const [costume, rig] of m.ready) if (!keep.has(costume) && !rig.loading) this.unloadRig(m, costume, rig);
     }
     this.invalidate();
   }
@@ -961,7 +974,7 @@ export class LiveStage {
           this.humanScales.set(costume, av.scale);
           this.invalidate();
         },
-        () => this.avatars.delete(costume), // retried by the next caller
+        () => setTimeout(() => this.avatars.delete(costume), RETRY_MS), // retried later, not on every frame
       );
       this.avatars.set(costume, p);
     }
@@ -972,11 +985,21 @@ export class LiveStage {
   private faceJson(costume: string): Promise<FaceJson | null> {
     let p = this.faceJsons.get(costume);
     if (!p) {
+      // a 404 means the costume has no face rig; other failures are asked for again later
+      let failed = false;
       p = fetch(`${this.assetBase}/face/${costume}_face.json`)
-        .then((r) => (r.ok ? (r.json() as Promise<FaceJson>) : null))
-        .catch(() => null);
+        .then((r) => {
+          if (r.ok) return r.json() as Promise<FaceJson>;
+          if (r.status !== 404) throw new Error(`HTTP ${r.status}`);
+          return null;
+        })
+        .catch(() => {
+          failed = true;
+          setTimeout(() => this.faceJsons.delete(costume), RETRY_MS);
+          return null;
+        });
       void p.then((f) => {
-        this.faceReady.set(costume, f);
+        if (!failed) this.faceReady.set(costume, f);
         this.invalidate();
       });
       this.faceJsons.set(costume, p);
@@ -1603,7 +1626,8 @@ export class LiveStage {
       const worker = async () => {
         while (!this.disposed && idx < later.length) {
           const item = later[idx++];
-          await this.loadRig(item.m, item.costume);
+          // the cast may have replaced it since this list was made
+          if (item.m.worn.some((c) => c.costume === item.costume)) await this.loadRig(item.m, item.costume);
         }
       };
       await Promise.all([worker(), worker()]);

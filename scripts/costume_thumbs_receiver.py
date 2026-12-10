@@ -12,7 +12,7 @@ their own rather than going beside each costume's model, because asset URLs are 
 costume's model again. Upload with `scripts/upload_assets_gcs.sh live/costume-thumb`, then re-run
 scripts/build_live_costume_catalog.py so the editor knows which costumes have one.
 
-Usage: python3 scripts/costume_thumbs_receiver.py [--port 8799] [--out public/assets/live/costume-thumb]
+Usage: uv run scripts/costume_thumbs_receiver.py [--port 8799] [--out public/assets/live/costume-thumb]
 """
 
 from __future__ import annotations

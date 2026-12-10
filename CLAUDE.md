@@ -1070,8 +1070,10 @@ locked.
 
 Each Members row has a member menu (draw her slot as another character) and a costume picker (a modal
 of thumbnails, plus whose recorded motion drives the slot). `LiveStage.setCast` applies them; the URL
-carries them (`?wear=1031:3001104101` slot:costume without `3d_costume_`, `?motion=1032:1031`
-slot:source), so Share links keep the cast. What makes it work, and the traps:
+carries them in one compact `?cast=` (`wardrobe.ts` has the codec: a token per member in index.json order,
+e.g. `319g1` = series 3019, Ginko, variant 01; `@e` = Sayaka's motion; 11 swaps fit in ~65 characters), so
+Share links keep the cast. A cast costume that can't load falls back to the recorded one. What makes it
+work, and the traps:
 - **Any avatar takes any recording.** Every live costume's avatar has the same humanoid bones and the
   same 16/26 sub-bone order (checked across characters), so the muscles drive any costume. A cast
   costume replaces every recorded period (`Member.worn`, keeping each period's spawn root), so every
@@ -1081,7 +1083,8 @@ slot:source), so Share links keep the cast. What makes it work, and the traps:
   Another character's body keeps its own helper-bone offsets (only the packet's rotations apply).
 - **Expressions don't carry over by index**: each character has her own ExpressionSettings list (Kaho
   20, Kozue 31, Hime 25 with `-02` keys, Kaho's `laught` typo), so `expressionRemap` maps the source's
-  indices onto the worn face by key, label, key words, then the normal face.
+  indices onto the worn face by key, label, key words, then the normal face. A disabled slot maps as the
+  face her own rig draws for it (`face.ts` `RETIRED_SLOTS`); FaceRig looks slots up by `index`.
 - **Slot reassign** (`source`): the source's muscles, rotation, face, lips and props, at the slot's own
   ground position (its position track).
 - **Catalog:** `scripts/build_live_costume_catalog.py` → `public/data/live_costumes.json` (committed):

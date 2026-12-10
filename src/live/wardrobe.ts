@@ -3,13 +3,19 @@
  * ones (any character's: the recorded muscles drive any avatar, which all share the humanoid bones
  * and sub-bone order) and the recorded performer whose motion drives the slot. LiveStage applies them
  * (setCast), CastEditor.tsx edits them, and the URL carries them so a shared link shows the same cast:
- *   ?wear=1031:3020104101,1032:3001104201   slot cid : costume id without "3d_costume_"
- *   ?motion=1032:1031                       slot cid : source cid
+ *   ?cast=.319g1..@d
+ * one token per member in the live's order (index.json members), "." between them, an empty token for a
+ * member left as recorded and trailing ones dropped. A token is a costume code and/or "@" plus the
+ * member letter whose motion drives the slot. Costume code: the series' first and last two digits
+ * (3019 -> 319: every series id has a 0 second digit), the character's letter (a Kozue, b Tsuzuri,
+ * c Megumi, d Kaho, e Sayaka, f Rurino, g Ginko, h Kosuzu, i Hime, j Izumi, k Ceras) and the variant
+ * without its leading zero: 3d_costume_3019104101 -> 319g1. Any other id is written whole after "!".
  *
  * Costume names and availability: public/data/live_costumes.json (scripts/build_live_costume_catalog.py).
  */
 import { dataUrl } from "../remoteAssets";
-import type { FaceJson } from "./face";
+import { RETIRED_SLOTS, type FaceJson } from "./face";
+import { MEMBER_NAMES_EN } from "./memberColors";
 
 export interface CastOverride {
   /** Costume id (`3d_costume_…`) worn for the whole live instead of the recorded periods. */
@@ -59,33 +65,55 @@ export function loadCostumeCatalog(): Promise<CostumeCatalog> {
   return catalogPromise;
 }
 
-function pairs(value: string | null): [number, string][] {
-  if (!value) return [];
-  return value.split(",").flatMap((p) => {
-    const [slot, v] = p.split(":");
-    return /^\d+$/.test(slot ?? "") && v ? [[Number(slot), v] as [number, string]] : [];
-  });
+/** Member character ids in letter order: a = 1021 Kozue … k = 1052 Ceras. */
+const LETTERS = Object.keys(MEMBER_NAMES_EN).map(Number);
+const letterOf = (cid: number) => (LETTERS.indexOf(cid) >= 0 ? String.fromCharCode(97 + LETTERS.indexOf(cid)) : null);
+const cidOf = (letter: string) => LETTERS[letter.charCodeAt(0) - 97];
+
+/** A costume id's URL code (319g1), see the top of the file. */
+export function costumeCode(costume: string): string {
+  const d = costume.slice(PREFIX.length);
+  const letter = letterOf(Number(d.slice(4, 8)));
+  return d[1] === "0" && letter ? `${d[0]}${d.slice(2, 4)}${letter}${Number(d.slice(8))}` : `!${d}`;
 }
 
-/** The cast in the URL's `wear` / `motion` parameters (empty when there are none). */
-export function parseCast(params: URLSearchParams): Cast {
+/** The costume id of a URL code, or null if it isn't one. */
+export function costumeFromCode(code: string): string | null {
+  const m = /^(\d)(\d\d)([a-k])(\d{1,2})$/.exec(code);
+  if (m) return `${PREFIX}${m[1]}0${m[2]}${cidOf(m[3])}${m[4].padStart(2, "0")}`;
+  const whole = /^!(\d{10})$/.exec(code);
+  return whole ? PREFIX + whole[1] : null;
+}
+
+/** The cast in the URL's `cast` parameter, for a live whose members are `members` (in index.json order). */
+export function parseCast(params: URLSearchParams, members: number[]): Cast {
   const cast: Cast = new Map();
-  const get = (cid: number) => cast.get(cid) ?? cast.set(cid, {}).get(cid)!;
-  for (const [cid, v] of pairs(params.get("wear"))) if (/^\d{10}$/.test(v)) get(cid).costume = PREFIX + v;
-  for (const [cid, v] of pairs(params.get("motion"))) if (/^\d+$/.test(v) && Number(v) !== cid) get(cid).source = Number(v);
+  (params.get("cast") ?? "").split(".").forEach((token, i) => {
+    const slot = members[i];
+    if (slot === undefined || !token) return;
+    const [code, src] = token.split("@");
+    const o: CastOverride = {};
+    const costume = code ? costumeFromCode(code) : null;
+    if (costume) o.costume = costume;
+    const source = src ? cidOf(src) : undefined;
+    if (source !== undefined && source !== slot && members.includes(source)) o.source = source;
+    if (o.costume || o.source !== undefined) cast.set(slot, o);
+  });
   return cast;
 }
 
 /** Write the cast into the address bar (replaceState, no history entry), so Share links carry it. */
-export function writeCast(cast: Cast) {
+export function writeCast(cast: Cast, members: number[]) {
   const url = new URL(window.location.href);
-  const wear = [...cast].filter(([, o]) => o.costume).map(([cid, o]) => `${cid}:${o.costume!.slice(PREFIX.length)}`);
-  const motion = [...cast].filter(([, o]) => o.source !== undefined).map(([cid, o]) => `${cid}:${o.source}`);
-  if (wear.length) url.searchParams.set("wear", wear.join(","));
-  else url.searchParams.delete("wear");
-  if (motion.length) url.searchParams.set("motion", motion.join(","));
-  else url.searchParams.delete("motion");
-  url.search = url.search.replace(/%3A/gi, ":").replace(/%2C/gi, ","); // readable in a shared link
+  const tokens = members.map((cid) => {
+    const o = cast.get(cid);
+    const src = o?.source !== undefined ? letterOf(o.source) : null;
+    return `${o?.costume ? costumeCode(o.costume) : ""}${src ? `@${src}` : ""}`;
+  });
+  while (tokens.length && !tokens[tokens.length - 1]) tokens.pop();
+  if (tokens.length) url.searchParams.set("cast", tokens.join("."));
+  else url.searchParams.delete("cast");
+  url.search = url.search.replace(/%40/g, "@").replace(/%21/g, "!"); // readable in a shared link
   if (url.href !== window.location.href) window.history.replaceState(window.history.state, "", url);
 }
 
@@ -147,7 +175,7 @@ function variants(ws: string[]): string[][] {
  * of the key (`cool-wink-l` -> `cool`), else the normal face (eyes shut if they were).
  */
 export function expressionRemap(src: FaceJson, dst: FaceJson): Int16Array {
-  const out = new Int16Array(src.expressions.length);
+  const out = new Int16Array(Math.max(0, ...src.expressions.map((e) => e.index + 1)));
   const targets = dst.expressions.filter((e) => e.enable && dst.face[e.key]).map((e) => ({ e, ws: words(e.key) }));
   const label = (s: string) => s.normalize("NFKC").replace(/(\d+|[AB])$/, "");
   const equal = (ws: string[]) => targets.find((t) => same(t.ws, ws));
@@ -157,16 +185,18 @@ export function expressionRemap(src: FaceJson, dst: FaceJson): Int16Array {
       .filter((t) => ws.every((w) => t.ws.includes(w)) && (ws.includes("close") || !t.ws.includes("close")))
       .sort((a, b) => a.ws.length - b.ws.length)[0];
   const normal = (closed: boolean) => (closed && equal(["close", "normal"])) || equal(["normal"]) || targets[0];
-  src.expressions.forEach((e, i) => {
+  for (const slot of src.expressions) {
+    // what her own face draws for the slot (FaceRig: a disabled slot shows its RETIRED_SLOTS face, else normal)
+    const key = slot.enable ? slot.key : (RETIRED_SLOTS[src.character]?.[slot.index] ?? "expression_normal");
+    const e = src.expressions.find((x) => x.enable && x.key === key) ?? { ...slot, key, label: "" };
     const ws = words(e.key);
-    const hit = !e.enable
-      ? undefined
-      : targets.find((t) => t.e.key === e.key) ??
-        targets.find((t) => label(t.e.label) === label(e.label)) ??
-        variants(ws).map((v) => equal(v) ?? superset(v)).find(Boolean) ??
-        subsets(ws).map(equal).find(Boolean);
+    const hit =
+      targets.find((t) => t.e.key === e.key) ??
+      (e.label ? targets.find((t) => label(t.e.label) === label(e.label)) : undefined) ??
+      variants(ws).map((v) => equal(v) ?? superset(v)).find(Boolean) ??
+      subsets(ws).map(equal).find(Boolean);
     const t = hit ?? normal(ws.includes("close"));
-    out[i] = t ? dst.expressions.indexOf(t.e) : 0; // FaceRig looks expressions up by position
-  });
+    out[slot.index] = t ? t.e.index : 0; // FaceRig looks slots up by their index
+  }
   return out;
 }

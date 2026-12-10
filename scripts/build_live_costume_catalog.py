@@ -117,21 +117,26 @@ def read_tsv(path: Path) -> list[list[str]]:
 
 
 def exported_costumes(local: bool) -> tuple[set[str], set[str]]:
-    """Costume ids with both an avatar and a face export (what LiveStage.loadRig needs to draw one),
-    and those with a thumbnail."""
+    """Costume ids the viewer can draw (model, avatar and face exported: what LiveStage.loadRig needs), and
+    those with a thumbnail."""
     if local:
-        avatars = {p.parent.name for p in (LOCAL_LIVE / "costume").glob("*/*_avatar.json")}
+        costume = LOCAL_LIVE / "costume"
+        models = {p.parent.name for p in costume.glob("*/*.glb") if p.name == f"{p.parent.name}.glb"}
+        avatars = {p.parent.name for p in costume.glob("*/*_avatar.json")}
         faces = {p.name.removesuffix("_face.json") for p in (LOCAL_LIVE / "face").glob("*_face.json")}
         thumbs = {p.stem for p in (LOCAL_LIVE / "costume-thumb").glob("*.webp")}
     else:
         def ls(pattern: str) -> list[str]:
             r = subprocess.run(["gcloud", "storage", "ls", f"{BUCKET}/live/{pattern}"], capture_output=True, text=True)
-            return r.stdout.split()  # no match is an error exit with no output
+            if r.returncode and "matched no objects" not in r.stderr:
+                sys.exit(f"gcloud storage ls {pattern} failed (not writing a catalog without the bucket):\n{r.stderr}")
+            return r.stdout.split()
 
+        models = {url.split("/")[-2] for url in ls("costume/*/*.glb") if url.endswith(f"/{url.split('/')[-2]}.glb")}
         avatars = {url.split("/")[-2] for url in ls("costume/*/*_avatar.json")}
         faces = {url.split("/")[-1].removesuffix("_face.json") for url in ls("face/*_face.json")}
         thumbs = {url.split("/")[-1].removesuffix(".webp") for url in ls("costume-thumb/*.webp")}
-    return avatars & faces, thumbs
+    return models & avatars & faces, thumbs
 
 
 def main() -> None:

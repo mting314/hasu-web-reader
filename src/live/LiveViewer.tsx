@@ -239,9 +239,11 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
   const [loopOn, setLoopOn] = useState(false);
   const [follow, setFollow] = useState<number | null>(null);
   // who each slot is drawn as and whose motion drives it (wardrobe.ts), kept in the URL for sharing
-  const [cast, setCast] = useState<Cast>(() => parseCast(params));
+  const [cast, setCast] = useState<Cast>(() => new Map());
   const castRef = useRef(cast);
   castRef.current = cast;
+  /** The URL's cast has been read (it needs the live's member order, so it waits for index.json). */
+  const castParsed = useRef(false);
   const [wantCatalog, setWantCatalog] = useState(false);
   const catalog = useCostumeCatalog(wantCatalog || cast.size > 0);
   const [fanCam, setFanCam] = useState(false);
@@ -562,6 +564,11 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
     setTime(t0);
     setBuffering(!store.isReady(t0));
     store.prefetch(t0);
+    if (!castParsed.current) {
+      castParsed.current = true;
+      castRef.current = parseCast(params, index.members.map((m) => m.characterId));
+      setCast(castRef.current);
+    }
     stage.setCast(castRef.current); // before preload, so it loads the costumes she'll be drawn in
     stage.preload(t0);
 
@@ -727,8 +734,10 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
   }, [hidden, skeleton, othersOpacity, plain, fanFacing, index]);
 
   useEffect(() => {
+    // not before the URL's cast has been read, nor with the stale state of the render that read it
+    if (!index || !castParsed.current || cast !== castRef.current) return;
     stageRef.current?.setCast(cast);
-    writeCast(cast);
+    writeCast(cast, index.members.map((m) => m.characterId));
   }, [cast, index]);
 
   // Mirror flips only the main (front) view, through its projection, so split halves never swap.

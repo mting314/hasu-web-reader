@@ -76,10 +76,18 @@ export function castDetail(slot: number, o: CastOverride | undefined, catalog: C
   return parts.join(" · ") || null;
 }
 
-/** The costume a character is switched into: her look in this live, else the last one she wore. */
+/** A live id's date (fes-20251031-2 -> "20251031-2"), for ordering lives. */
+const liveDate = (live: string) => live.slice(live.indexOf("-") + 1);
+
+/**
+ * The costume a character is switched into: her look in this live, else the one she wore in the latest
+ * live, else any she can wear. null if none of hers is exported.
+ */
 function defaultCostume(catalog: CostumeCatalog, cid: number, liveId: string): string | null {
   const options = catalog.costumes.filter((c) => c.characterId === cid && c.exported);
-  return (options.find((c) => c.wornIn.includes(liveId)) ?? options[options.length - 1])?.id ?? null;
+  const latest = (c: CatalogCostume) => c.wornIn.map(liveDate).sort().pop() ?? "";
+  const recent = [...options].filter((c) => c.wornIn.length).sort((a, b) => latest(b).localeCompare(latest(a)))[0];
+  return (options.find((c) => c.wornIn.includes(liveId)) ?? recent ?? options[0])?.id ?? null;
 }
 
 /** Closes on Escape and on a pointer down outside `ref`. */
@@ -138,7 +146,8 @@ export function MemberMenu({ slot, override, catalog, liveId, onOpen, onChange }
           {CHARACTERS.map((cid) => (
             <button
               key={cid}
-              disabled={!catalog && cid !== slot}
+              disabled={cid !== slot && (!catalog || !defaultCostume(catalog, cid, liveId))}
+              title={cid !== slot && catalog && !defaultCostume(catalog, cid, liveId) ? "None of her costumes is exported for the viewer yet" : undefined}
               onClick={() => pick(cid)}
               className="flex w-full items-center gap-2 px-3 py-1 text-left hover:bg-slate-800 disabled:opacity-40 touch:py-2"
             >
