@@ -1134,6 +1134,16 @@ work, and the traps:
   costume folders): rendered by the viewer itself, `scripts/costume_thumbs_driver.js` in the page
   (each costume on one slot at a standing MC moment, fes-20251031 t=900) POSTing to
   `scripts/costume_thumbs_receiver.py`; upload with `upload_assets_gcs.sh live/costume-thumb`.
+- **Preview** (`src/live/costumePreview.ts`): the picker is laid out like a rhythm game's dress-up
+  screen (Project Sekai's: a posing model beside the costume grid). A click previews, and Wear or a
+  double-click applies. The Hasu client has no such screen (nothing in `dump.cs`), so the poses come from
+  the story motions' per-character standing poses, `<name>汎用N` in motions.json: Kaho 30010-12, Sayaka
+  30020-22, Kozue 30030-32, Tsuzuri 30040-42, Rurino 30050/51/54, Megumi 30060-63, Ginko 30080-83, Kosuzu
+  30090-92, Hime 30100-103. Izumi and Ceras have none, so they use the shared `立ち汎用` 30110-30121. The
+  poses are played with storyMotion.ts (from @a, 0.5 s blend, breathing) on the live costume, whose bones
+  have the same names (`retargetMotionClips`). `LiveStage.previewModel` builds the model with the stage's
+  own code (`buildModel`: game looks, grafted head), and the preview draws it with its own renderer and
+  canvas; StrictMode remounts would otherwise reuse a context `forceContextLoss` killed.
 
 ## Bookmarks and reading progress (`src/readerLibrary.ts`)
 

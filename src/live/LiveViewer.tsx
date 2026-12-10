@@ -1721,6 +1721,7 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
                   recorded={[...new Set(m.costumes.map((c) => c.costume))]}
                   liveId={liveId}
                   catalog={catalog}
+                  stage={stageRef.current}
                   onOpen={() => setWantCatalog(true)}
                   onChange={setO}
                 />
