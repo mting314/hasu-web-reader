@@ -2343,7 +2343,7 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
           <div><kbd>[</kbd>/<kbd>]</kbd> speed · hold <kbd>Z</kbd> 0.5× (<kbd>Shift</kbd> 0.25×) · <kbd>A</kbd>/<kbd>B</kbd>/<kbd>L</kbd>/<kbd>C</kbd> loop{choreo && <> · <kbd>S</kbd> save loop</>}</div>
           <div>{choreo && <><kbd>M</kbd> mirror · <kbd>K</kbd> skeleton · </>}<kbd>P</kbd> plain{choreo && <> · <kbd>N</kbd> minimap</>} · <kbd>1</kbd>–<kbd>5</kbd> cameras{hasOnAir ? <> · <kbd>6</kbd> on air</> : null}{fixedViews.length ? <> · <kbd>7</kbd> arena · <kbd>8</kbd> stand</> : null} · <kbd>F</kbd> unfollow · <kbd>V</kbd> fan cam{choreo && <> · <kbd>D</kbd> split</>}</div>
           <div>{choreo && <><kbd>W</kbd> spin &amp; walk cues · </>}{!audioOnly && <><kbd>T</kbd> 3D stage · </>}{index?.covers?.length && !audioOnly ? <><kbd>I</kbd> still images · </> : null}<kbd>R</kbd> record · <kbd>G</kbd> performance</div>
-          <div>Drag to orbit, right-drag to pan, wheel to zoom. Fan cam: drag to turn, right-drag to slide, wheel to zoom.</div>
+          <div>Drag to orbit, right-drag to pan, wheel to zoom. Fan cam, Arena and Stand views: drag to turn, right-drag to slide, wheel to zoom.</div>
             </div>
             <div className="hidden touch:block">Drag to orbit, pinch to zoom, drag with two fingers to pan. Fan cam: drag to turn, pinch to zoom, drag with two fingers to slide.</div>
           <label className="mt-2 flex items-center gap-2">
