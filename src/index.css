@@ -121,6 +121,28 @@ ruby > rt {
   margin-top: 1.2cqmin;
 }
 
+/* With×MEETS bilingual subtitles (src/live/LiveSubtitles.tsx): the story reader's side-by-side layout,
+   one row per cue on screen. The container is the picture (16:9 or 9:16), not the window, so an
+   upright stream stays stacked even on a wide screen. */
+.live-subs-grid {
+  display: grid;
+  grid-template-columns: 1fr;
+  column-gap: 4.2cqmin;
+  row-gap: 1.6cqmin;
+}
+
+@container (min-width: 540px) {
+  .live-subs-grid {
+    grid-template-columns: 1fr 1fr;
+  }
+}
+
+.live-line-text {
+  min-height: 0;
+  margin-top: 0.6cqmin;
+  line-height: 1.4;
+}
+
 /* Cleista fullscreen side Prev/Next buttons (.stage-nav-btn) */
 .cleista-stage-nav-btn {
   position: absolute;
