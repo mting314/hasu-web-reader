@@ -1917,7 +1917,10 @@ export default function App() {
 
                     <button
                       type="button"
-                      onClick={() => setDiagnosticsOpen((o) => !o)}
+                      onClick={() => {
+                        setSettingsOpen(false); // the panel opens where this popover is
+                        setDiagnosticsOpen(true);
+                      }}
                       className="inline-flex items-center gap-2 text-slate-300 hover:text-white"
                       title="Why playback is slow on this device: frame timings, GPU, memory (G)"
                     >

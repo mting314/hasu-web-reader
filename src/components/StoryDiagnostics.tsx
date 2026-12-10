@@ -1,8 +1,10 @@
 import { useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { X } from "lucide-react";
 import { deviceLine, perfHints, type PerfAdvice } from "../engine/perfInfo";
 import type { StoryStageDiagnostics } from "./StageCanvas";
 import { Spark } from "./Spark";
+import { copyText } from "./copyText";
 
 /** What to try in the story reader when frames are slow (perfInfo.perfHints). */
 const STORY_ADVICE: PerfAdvice = {
@@ -56,10 +58,11 @@ export function StoryDiagnostics({ sample, context, onClose }: {
       if (!d) return;
       const now = performance.now();
       const prev = last.current;
-      const fps = prev ? ((d.drawn - prev.drawn) * 1000) / Math.max(1, now - prev.at) : 0;
       last.current = { at: now, drawn: d.drawn };
-      const h = heap();
       setDiag(d);
+      if (!prev) return; // the first sample only starts the frame count (a 0 fps point would look like a stall)
+      const fps = ((d.drawn - prev.drawn) * 1000) / Math.max(1, now - prev.at);
+      const h = heap();
       setHistory((xs) =>
         [...xs, {
           at: now,
@@ -81,38 +84,30 @@ export function StoryDiagnostics({ sample, context, onClose }: {
   const hints = diag
     ? perfHints(diag.device, diag.frames, diag.canvas, { textureMB: diag.textureMB, rigs: diag.characters, astcRigs: diag.astcCharacters }, 0, STORY_ADVICE)
     : [];
-  const report = () => ({ ...context(), at: new Date().toISOString(), stage: diag, hints, heap: heap() && { ...heap() } });
-  const copy = () => {
+  const report = () => {
+    const h = heap(); // MemoryInfo's fields are getters: copy them, a spread copies nothing
+    return { ...context(), at: new Date().toISOString(), stage: diag, hints, heap: h && { used: h.usedJSHeapSize, limit: h.jsHeapSizeLimit } };
+  };
+  const copy = async () => {
     const text = JSON.stringify(report(), null, 1);
-    const done = () => {
+    if (await copyText(text)) {
       setCopied(true);
       setTimeout(() => setCopied(false), 2000);
-    };
-    // the clipboard API needs a secure context (not http://192.168.x.x from a phone): try the old way, then show it
-    const fallback = () => {
-      const ta = document.createElement("textarea");
-      ta.value = text;
-      document.body.appendChild(ta);
-      ta.select();
-      const ok = document.execCommand("copy");
-      ta.remove();
-      if (ok) done();
-      else setShown(text);
-    };
-    if (navigator.clipboard) navigator.clipboard.writeText(text).then(done, fallback);
-    else fallback();
+    } else {
+      setShown(text);
+    }
   };
 
   const f = diag?.frames;
   const hasHeap = history.some((s) => s.heapMB !== null);
   const h = heap();
   const mb = (b: number) => `${(b / 1e6).toFixed(1)} MB`;
-  return (
+  const panel = (
     // the stage advances on a click: keep the panel's clicks to itself
     <div
       onClick={(e) => e.stopPropagation()}
       onPointerDown={(e) => e.stopPropagation()}
-      // phones: a sheet along the bottom of the screen (the 16:9 stage is only ~200 px tall in portrait)
+      // touch screens: the sheet (the 16:9 stage is only ~200 px tall on a phone in portrait)
       className="absolute right-2 top-14 z-[40] max-h-[calc(100%-4.5rem)] w-[min(22rem,calc(100%-1rem))] cursor-default overflow-y-auto rounded-lg bg-black/85 p-2.5 font-mono text-[11px] leading-snug text-slate-200 ring-1 ring-slate-700 touch:fixed touch:inset-x-2 touch:bottom-2 touch:top-auto touch:z-[1100] touch:max-h-[55dvh] touch:w-auto touch:bg-black/90"
     >
       <div className="mb-1 flex items-center justify-between font-sans text-xs font-medium text-slate-300">
@@ -180,4 +175,7 @@ export function StoryDiagnostics({ sample, context, onClose }: {
       )}
     </div>
   );
+  // On touch screens it's a sheet along the bottom of the screen, rendered outside the stage so the stage's
+  // containment and overflow can't clip it (into the fullscreen element when the stage is fullscreen).
+  return matchMedia("(pointer: coarse)").matches ? createPortal(panel, document.fullscreenElement ?? document.body) : panel;
 }

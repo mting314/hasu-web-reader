@@ -11,7 +11,7 @@ import {
 } from "../engine/UberToonMaterial";
 import { isGameCostume, prepareGameCostume, setToonLighting, setToonTime } from "../engine/gameToonMaterial";
 import { astcSupported, costumeKtx2Loader } from "../engine/astcSupport";
-import { FrameStats, deviceInfo, materialTextures, texturesBytes, type DeviceInfo, type FrameSummary } from "../engine/perfInfo";
+import { FrameStats, deviceInfo, materialTextures, objectMaterials, texturesBytes, type DeviceInfo, type FrameSummary } from "../engine/perfInfo";
 import { createFaceBonesCopier } from "../engine/faceBonesCopier";
 import { EmotionData, StoryEmotion } from "../engine/storyEmotion";
 import { FaceFlush } from "../engine/faceFlush";
@@ -946,22 +946,26 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
     if (diagnosticsRef) {
       diagnosticsRef.current = () => {
         device ??= deviceInfo(renderer);
+        // one pass over every material: each character's (whether it has ASTC textures), then the rest
         const textures = new Set<THREE.Texture>();
-        scene.traverse((o) => {
-          const mat = (o as THREE.Mesh).isMesh ? (o as THREE.Mesh).material : null;
-          for (const m of Array.isArray(mat) ? mat : mat ? [mat] : []) for (const t of materialTextures(m)) textures.add(t);
-        });
+        const seen = new Set<THREE.Object3D>();
         let astcCharacters = 0;
         for (const c of charactersRef.current.values()) {
           let astc = false;
           c.modelScene.traverse((o) => {
-            const mat = (o as THREE.Mesh).isMesh ? (o as THREE.Mesh).material : null;
-            for (const m of Array.isArray(mat) ? mat : mat ? [mat] : []) {
-              if (materialTextures(m).some((t) => (t as THREE.CompressedTexture).isCompressedTexture)) astc = true;
+            seen.add(o);
+            for (const m of objectMaterials(o)) {
+              for (const t of materialTextures(m)) {
+                textures.add(t);
+                if ((t as THREE.CompressedTexture).isCompressedTexture) astc = true;
+              }
             }
           });
           if (astc) astcCharacters++;
         }
+        scene.traverse((o) => {
+          if (!seen.has(o)) for (const m of objectMaterials(o)) for (const t of materialTextures(m)) textures.add(t);
+        });
         const canvas = renderer.domElement;
         return {
           device,

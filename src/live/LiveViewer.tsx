@@ -25,6 +25,7 @@ import { CrashGuard, clearCrashReports, crashReports, type CrashReport } from ".
 import type { StageDiagnostics } from "./LiveStage";
 import { FrameStats, deviceInfo, deviceLine, perfHints, type DeviceInfo, type PerfSnapshot } from "../engine/perfInfo";
 import { Spark } from "../components/Spark";
+import { copyText } from "../components/copyText";
 import { CostumePicker, MemberMenu, castDetail, castLabel, useCostumeCatalog } from "./CastEditor";
 import { parseCast, setOverride, writeCast, type Cast, type CastOverride } from "./wardrobe";
 
@@ -2439,25 +2440,14 @@ function DiagnosticsPanel({ diag, perf, autoStep, history, report, onClose }: {
   const [copied, setCopied] = useState(false);
   /** The report as text, shown for manual copying when the browser won't copy (plain http, no permission). */
   const [shown, setShown] = useState<string | null>(null);
-  const copy = () => {
+  const copy = async () => {
     const text = JSON.stringify(report(), null, 1);
-    const done = () => {
+    if (await copyText(text)) {
       setCopied(true);
       setTimeout(() => setCopied(false), 2000);
-    };
-    // the clipboard API needs a secure context (not http://192.168.x.x from a phone): try the old way, then show it
-    const fallback = () => {
-      const ta = document.createElement("textarea");
-      ta.value = text;
-      document.body.appendChild(ta);
-      ta.select();
-      const ok = document.execCommand("copy");
-      ta.remove();
-      if (ok) done();
-      else setShown(text);
-    };
-    if (navigator.clipboard) navigator.clipboard.writeText(text).then(done, fallback);
-    else fallback();
+    } else {
+      setShown(text);
+    }
   };
   const f = perf?.frames;
   const hasHeap = history.some((s) => s.heapMB !== null);

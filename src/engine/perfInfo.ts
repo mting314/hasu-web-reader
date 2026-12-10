@@ -52,6 +52,12 @@ export function deviceInfo(renderer: THREE.WebGLRenderer): DeviceInfo {
   };
 }
 
+/** A mesh's materials (one or an array); none for anything that isn't a mesh. */
+export function objectMaterials(o: THREE.Object3D): THREE.Material[] {
+  const mat = (o as THREE.Mesh).isMesh ? (o as THREE.Mesh).material : null;
+  return Array.isArray(mat) ? mat : mat ? [mat] : [];
+}
+
 /** The textures a material uses: its own texture properties and, for shader materials, its uniforms. */
 export function materialTextures(mat: THREE.Material): THREE.Texture[] {
   const out: THREE.Texture[] = [];

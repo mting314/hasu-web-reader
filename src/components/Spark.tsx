@@ -38,7 +38,7 @@ export function Spark<T extends { at: number }>({ label, history, pick, format }
       <svg
         viewBox={`0 0 ${W} ${H}`}
         preserveAspectRatio="none"
-        className="h-[30px] w-full touch-none rounded-sm bg-slate-900/80"
+        className="h-[30px] w-full touch-pan-y rounded-sm bg-slate-900/80"
         onPointerMove={(e) => {
           const r = e.currentTarget.getBoundingClientRect();
           setHover(Math.round(((e.clientX - r.left) / r.width) * (n - 1)));
