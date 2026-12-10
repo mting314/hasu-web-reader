@@ -466,7 +466,7 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
     return () => mq.removeEventListener("change", on);
   }, []);
   const [chromeShown, setChromeShown] = useState(true);
-  /** Phones: the transport's gear panel (speed, loop, mute, mirror, skeleton, record) is open. */
+  /** The transport's gear panel is open (phones: speed, loop, mute, mirror, skeleton, record; With×MEETS on wide screens: speed and loop). */
   const [gearOpen, setGearOpen] = useState(false);
   const gearRef = useRef<HTMLDivElement>(null);
   /** The camera menu (the game's camera-type sidebar: Dynamic / Arena / Stand view, idol camera) is open. */
@@ -1505,6 +1505,7 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
   }
 
   // Speed, loop and the choreo toggles: in the transport row on wide screens, behind the gear on phones
+  // (and speed and loop behind it on wide screens too for With×MEETS)
   // (inPanel: with their labels, which the row shows only on wide screens)
   const label = (text: string, inPanel: boolean) => <span className={inPanel ? "" : "hidden wide:inline"}>{text}</span>;
   const speedButtons = RATES.map((r) => (
@@ -2004,25 +2005,28 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
               <span className="hidden wide:inline"> / {fmt(duration)}</span>
             </span>
             {/* phones: speed, loop, mute and the tools behind a gear, so the row is just playback; its panel
-                opens down over the settings on the page and up in full screen */}
-            <div ref={gearRef} className="ml-auto wide:hidden">
+                opens down over the settings on the page and up in full screen. With×MEETS (talk, not dance
+                practice) keep speed and loop behind it on wide screens too, at the row's right end after the
+                volume, with the panel opening up; the tools and the volume stay in the row there. */}
+            <div ref={gearRef} className={`ml-auto ${choreo ? "wide:hidden" : "wide:order-last wide:ml-0"}`}>
               <button
                 onClick={() => setGearOpen((v) => !v)}
                 aria-label="Speed, loop and tools"
+                title={choreo ? undefined : "Speed and loop"}
                 aria-expanded={gearOpen}
-                className={`flex items-center gap-1 rounded p-2.5 ${gearOpen ? "bg-slate-700 text-white" : "text-slate-300"}`}
+                className={`flex items-center gap-1 rounded p-2.5 wide:p-1.5 ${gearOpen ? "bg-slate-700 text-white" : "text-slate-300 wide:hover:text-white"}`}
               >
                 {/* what the panel has on, so it isn't hidden state: the speed when it isn't 1×, a loop */}
                 {Math.abs(rate - 1) > 1e-6 && <span className="font-mono text-xs text-amber-300">{rate}×</span>}
                 {loopOn && <Repeat size={12} className="text-emerald-400" />}
-                {muted && <VolumeX size={12} className="text-slate-400" />}
+                {muted && <VolumeX size={12} className="text-slate-400 wide:hidden" />}
                 <Settings size={18} />
               </button>
               {gearOpen && (
                 <div
                   role="dialog"
                   aria-label="Speed, loop and tools"
-                  className={`absolute right-0 z-30 w-[min(20rem,calc(100vw-1.5rem))] space-y-3 ${fs ? "bottom-full mb-2" : "top-full mt-2"} rounded-lg bg-slate-900/95 p-3 text-xs text-slate-300 shadow-2xl ring-1 ring-slate-700`}
+                  className={`absolute right-0 z-30 w-[min(20rem,calc(100vw-1.5rem))] space-y-3 ${fs ? "bottom-full mb-2" : "top-full mt-2 wide:top-auto wide:bottom-full wide:mt-0 wide:mb-2"} rounded-lg bg-slate-900/95 p-3 text-xs text-slate-300 shadow-2xl ring-1 ring-slate-700`}
                 >
                   <div>
                     <div className="mb-1.5 font-medium text-slate-400">Speed</div>
@@ -2032,12 +2036,12 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
                     <div className="mb-1.5 font-medium text-slate-400">Loop</div>
                     <div className="flex flex-wrap items-center gap-1">{loopControls(true)}</div>
                   </div>
-                  <div className="flex flex-wrap items-center gap-1">{toolButtons(true)}</div>
+                  <div className="flex flex-wrap items-center gap-1 wide:hidden">{toolButtons(true)}</div>
                 </div>
               )}
             </div>
-            <div className="hidden items-center gap-1 wide:flex">{speedButtons}</div>
-            <div className="hidden items-center gap-1 text-xs wide:flex">{loopControls(false)}</div>
+            {choreo && <div className="hidden items-center gap-1 wide:flex">{speedButtons}</div>}
+            {choreo && <div className="hidden items-center gap-1 text-xs wide:flex">{loopControls(false)}</div>}
             <div className="hidden items-center gap-x-2 wide:flex wide:gap-x-3">{toolButtons(false)}</div>
             {recNote && (
               <span className="flex items-center gap-1 text-xs text-slate-400">
