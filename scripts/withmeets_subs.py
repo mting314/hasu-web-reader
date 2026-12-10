@@ -108,6 +108,13 @@ VAD_MODEL = "silero_vad.onnx"
 VAD_MODEL_URL = "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/silero_vad.onnx"
 NO_SPEECH_PAD = 10.0
 NO_SPEECH_MIN = 0.15
+# Streams nobody appears in 3D in have no lip sync. Their speakers come from a voice bank: the lines
+# the lip sync settles beyond doubt in every other stream (LIP_STRICT, >= VOICE_MIN_SECONDS), at most
+# VOICE_BANK_CAP per member per stream. Leave-one-stream-out on 53 streams with avatars it named 96%
+# of held-out lip-settled lines (98% at p >= 0.7; 98% with 2 members, 92% with 4 or more), where
+# Gemini's labels agreed with it on 39-88% of the avatar-less streams' lines.
+VOICE_BANK = WORK / "voice_bank.npz"
+VOICE_BANK_CAP = 150
 VOICE_MODEL_DIRS = [Path.home() / "github/autosub/subtitling-projects/.cache/voice_models", ROOT / ".inspect-tmp/voice_models"]
 
 
@@ -291,6 +298,55 @@ def speech_mask(audio: Path, cache: Path) -> np.ndarray:
     return speech
 
 
+def build_voice_bank() -> Path:
+    """VOICE_BANK from every stream with 3D members whose speakers step already ran."""
+    index = json.loads((ROOT / "public/data/live_index.json").read_text())["lives"]
+    ids = [v["id"] for v in (x.get("viewer") for x in index) if v and v["id"].startswith("wm-")]
+    X, y, src = [], [], []
+    for sid in ids:
+        work = WORK / sid
+        stats, emb_path = work / "speakers.json", work / "voice_embeddings.npz"
+        if not stats.exists() or json.loads(stats.read_text()).get("note") or not emb_path.exists():
+            continue
+        emb = np.load(emb_path)
+        per: dict[str, int] = {}
+        for seg in json.loads((work / "transcript_lip.json").read_text())["segments"]:
+            if seg["end_time"] - seg["start_time"] < VOICE_MIN_SECONDS or not seg.get("lip"):
+                continue
+            name = lip_pick(seg["lip"], *LIP_STRICT)
+            key = f'{seg["start_time"]:.2f}|{seg["end_time"]:.2f}'
+            if name and key in emb.files and per.get(name, 0) < VOICE_BANK_CAP:
+                per[name] = per.get(name, 0) + 1
+                X.append(emb[key])
+                y.append(name)
+                src.append(sid)
+    np.savez(VOICE_BANK, X=np.array(X), y=np.array(y), src=np.array(src))
+    print(f"voice bank: {len(y)} lines from {len(set(src))} streams", flush=True)
+    return VOICE_BANK
+
+
+def bank_labels(live_id: str, cids: list[int], segs: list[dict], audio: Path, work: Path) -> dict[str, tuple[str, float]]:
+    """Speaker and confidence per >= VOICE_MIN_SECONDS segment ("start|end") from the voice bank, trained
+    on the stream's cast in the other streams; also saved to voice_bank_labels.json."""
+    from sklearn.linear_model import LogisticRegression
+
+    bank = np.load(VOICE_BANK)
+    cast = [CHARACTERS[c][0] for c in cids]
+    use = np.isin(bank["y"], cast) & (bank["src"] != live_id)
+    if len(set(bank["y"][use])) < 2:
+        return {}
+    long = [seg for seg in segs if seg["end_time"] - seg["start_time"] >= VOICE_MIN_SECONDS]
+    if not long:
+        return {}
+    E = fingerprints(audio, [(seg["start_time"], seg["end_time"]) for seg in long], work / "voice_embeddings.npz")
+    clf = LogisticRegression(max_iter=3000, class_weight="balanced").fit(bank["X"][use], bank["y"][use])
+    P = clf.predict_proba(E)
+    labels = {f'{seg["start_time"]:.2f}|{seg["end_time"]:.2f}': (str(clf.classes_[p.argmax()]), round(float(p.max()), 3))
+              for seg, p in zip(long, P)}
+    (work / "voice_bank_labels.json").write_text(json.dumps(labels, ensure_ascii=False))
+    return labels
+
+
 def attribute(transcript: Path, out: Path, live_dir: Path, cids: list[int], work: Path) -> dict:
     """Speaker per transcript segment (lip sync, then voice, then Gemini); returns how each was decided."""
     doc = json.loads(transcript.read_text())
@@ -322,9 +378,27 @@ def attribute(transcript: Path, out: Path, live_dir: Path, cids: list[int], work
     doc["segments"] = segs = kept
     index = json.loads((live_dir / "index.json").read_text())
     if not segs or not index.get("members") or not (live_dir / "lip").exists():
-        doc["words"] = [w for seg in segs for w in seg.get("words") or []]
-        out.write_text(json.dumps(doc, ensure_ascii=False))
         stats["note"] = "no 3D members: Gemini's labels kept"
+        names = [CHARACTERS[c][0] for c in cids]
+        if len(names) == 1:
+            for seg in segs:
+                seg["speaker"] = names[0]
+            stats["note"] = "no 3D members, one speaker"
+        elif VOICE_BANK.exists():
+            labels = bank_labels(live_dir.name, cids, segs, live_dir / "audio.m4a", work)
+            for seg in segs:
+                name, p = labels.get(f'{seg["start_time"]:.2f}|{seg["end_time"]:.2f}', (None, 0.0))
+                by = "voice-bank" if name and p >= VOICE_P else "gemini"
+                stats["by"][by] = stats["by"].get(by, 0) + 1
+                if by == "voice-bank" and name != seg.get("speaker"):
+                    seg["gemini_speaker"] = seg.get("speaker")
+                    seg["speaker"] = name
+            stats["note"] = "no 3D members: voice bank"
+        for seg in segs:
+            for wd in seg.get("words") or []:
+                wd["speaker"] = seg.get("speaker")
+        doc["words"] = [wd for seg in segs for wd in seg.get("words") or []]
+        out.write_text(json.dumps(doc, ensure_ascii=False))
         return stats
     act = lip_activity(read_lip(live_dir), max(s["end_time"] for s in segs) + 1)
     name_of = {cid: CHARACTERS[cid][0] for cid in cids}
@@ -405,11 +479,36 @@ def is_backchannel(ja: str) -> bool:
     return bool(BACKCHANNEL.fullmatch(re.sub(r"[、。！？!?ー〜…\s]", "", ja)))
 
 
-def write_subs(postprocessed: Path, out: Path, cids: list[int], source: dict) -> int:
+def bank_speaker_for(cue: dict, segs: list[tuple[float, float, str]]) -> str | None:
+    """The voice-bank speaker of the labelled segment that is the same line as the cue (overlap at least
+    half their combined span). A short line inside someone else's longer one has no fingerprint of its
+    own and keeps its speaker: it's usually another member reacting."""
+    best, best_iou = None, 0.5
+    for a, b, name in segs:
+        inter = min(cue["end_time"], b) - max(cue["start_time"], a)
+        if inter <= 0:
+            continue
+        iou = inter / (max(cue["end_time"], b) - min(cue["start_time"], a))
+        if iou >= best_iou:
+            best, best_iou = name, iou
+    return best
+
+
+def write_subs(postprocessed: Path, out: Path, cids: list[int], source: dict, work: Path | None = None) -> int:
     doc = json.loads(postprocessed.read_text())
     cid_of = {CHARACTERS[c][0]: c for c in cids}
+    # streams translated before their voice-bank labels existed: take cue speakers from the labels
+    labelled: list[tuple[float, float, str]] = []
+    if work is not None and (work / "voice_bank_labels.json").exists():
+        for key, label in json.loads((work / "voice_bank_labels.json").read_text()).items():
+            name, p = (label["speaker"], label["p"]) if isinstance(label, dict) else label
+            if p >= VOICE_P:
+                a, b = key.split("|")
+                labelled.append((float(a), float(b), name))
     cues = []
     for cue in doc["cues"]:
+        if labelled:
+            cue["speaker"] = bank_speaker_for(cue, labelled) or cue.get("speaker")
         ja = (cue.get("source_text") or "").strip()
         en = (cue.get("final_text") or cue.get("translated_text") or "").strip()
         if not ja and not en:
@@ -512,7 +611,7 @@ def process(live_id: str, a: argparse.Namespace, autosub_dir: Path, log: Path | 
         elif stage == "subs":
             tdoc = json.loads(f["transcribe"].read_text())
             source = {"asr": (tdoc.get("metadata") or {}).get("model"), "mt": a.translator, "auto": True}
-            n = write_subs(f["postprocess"], f["subs"], cids, source)
+            n = write_subs(f["postprocess"], f["subs"], cids, source, work)
             index_path = live_dir / "index.json"
             index = json.loads(index_path.read_text())
             if index.get("subs") != "subs.json":
@@ -543,7 +642,11 @@ def main() -> None:
     ap.add_argument("--redo", choices=STAGES, help="rerun this stage and the ones after it")
     ap.add_argument("--until", choices=STAGES, default="subs", help="stop after this stage")
     ap.add_argument("--upload", action="store_true", help="upload subs.json + index.json, refresh assetVersions.ts")
+    ap.add_argument("--voice-bank", action="store_true",
+                    help="first rebuild the voice bank from the streams with 3D members (for the ones without)")
     a = ap.parse_args()
+    if a.voice_bank:
+        build_voice_bank()
     autosub_dir = a.autosub.expanduser().resolve()
     lives = list(a.lives)
     if a.all:
