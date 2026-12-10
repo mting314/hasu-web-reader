@@ -17,7 +17,7 @@ Generated from `.inspect-tmp/llll-alfa/chocoie/archive.json` (the archive list a
 | **No motion recording**, before 2023-10 (no recording system we know of) | 65 |
 | Recordings with missing segments | 5 |
 | **No stream video** | 1 |
-| **No thumbnail** | 2 |
+| **No thumbnail** (stand-in frames from the video) | 2 |
 
 ## Where we looked
 
@@ -305,9 +305,9 @@ Exported lives whose recording on chocoie lacks segments. The viewer shows these
 
 ## No thumbnail (2)
 
-Not in the MEGA thumbnail archives, and the asset server no longer serves them.
+Not in the MEGA thumbnail archives, and the asset server no longer serves them. The browser shows a stand-in for each: a frame of the archive video at 960×540 with the date drawn in where the official cards have it (`scripts/withmeets_frame_thumbnail.py`), saved under the official thumbnail's name. If an original turns up, delete the stand-in (locally and in the bucket) and re-run `build_live_index.py`, or run it with `--force`, which re-encodes every thumbnail it has a source for and keeps the stand-ins only where it has none.
 
-| Date | Type | Title |
-| --- | --- | --- |
-| 2026-01-29 | With×MEETS | 村野さやかのラジオ 最終回 |
-| 2026-03-12 | With×MEETS | スリーズブーケについて話したい！ |
+| Date | Type | Title | Stand-in frame |
+| --- | --- | --- | --- |
+| 2026-01-29 | With×MEETS | 村野さやかのラジオ 最終回 | `wm-20260129` at 360 s |
+| 2026-03-12 | With×MEETS | スリーズブーケについて話したい！ | `wm-20260312` at 200 s |
