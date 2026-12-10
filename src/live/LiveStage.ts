@@ -35,7 +35,8 @@ import { batchVenue } from "./venueBatch";
 import { humanBoneName, itemAssetId, itemsAt, prepareItem, type ItemTable, type ItemsJson } from "./items";
 import { BUILTIN_UNLIT_TEXTURE, TvScreens, imagesAt, placeProp, prepareProp, propAssetId, type PropEntry, type PropsJson } from "./props";
 import { FootShadow, footShadowOn } from "./footShadow";
-import { broadcastPose, programCameraType, type CameraJson, type CameraPose } from "./broadcastCamera";
+import { broadcastPose, programCamera, type CameraJson, type CameraPose } from "./broadcastCamera";
+import { BroadcastTargetCamera, IdolCamera, IdolCameraInput, type FocusTarget } from "./idolCamera";
 import { TimelineCameraPlayer } from "./timelineCamera";
 import { TimedAssets, wallSecondsAt, type TimedJson } from "./timedAssets";
 
@@ -360,10 +361,13 @@ export class LiveStage {
   readonly members = new Map<number, Member>();
   showSkeleton = false;
   follow: number | null = null;
-  /** In fan cam, members standing between the camera and the target are hidden. */
+  /** Fan cam: the game's idol camera on `follow` (idolCamera.ts), instead of orbiting. */
   fanCamActive = false;
-  /** Fan cam swings round to stay in front of the member instead of on the audience side. */
-  fanCamFacing = false;
+  /** The fan cam (the game's IdolTargetingCamera) and its gestures on the canvas. */
+  private readonly idolCam = new IdolCamera();
+  private idolInput: IdolCameraInput;
+  /** The broadcast switcher's Target cameras by camera id, started when one comes on air. */
+  private targetCams = new Map<number, BroadcastTargetCamera>();
   /** Opacity of everyone except the followed member (1 = no ghosting). */
   othersOpacity = 1;
   /** Draw members in one flat colour each instead of their costume textures. */
@@ -561,6 +565,7 @@ export class LiveStage {
     container.appendChild(this.renderer.domElement);
     this.renderer.domElement.style.display = "block";
     this.controls = new OrbitControls(this.camera, this.renderer.domElement);
+    this.idolInput = new IdolCameraInput(this.renderer.domElement, () => (this.fanCamActive ? this.idolCam : null), () => this.invalidate());
     this.controls.enableDamping = true;
     this.controls.target.set(0, 1.0, 0);
     this.controls.addEventListener("change", () => this.invalidate());
@@ -612,6 +617,7 @@ export class LiveStage {
   }
 
   dispose() {
+    this.idolInput.dispose();
     this.disposed = true;
     this.controls.dispose();
     for (const b of this.bloomViews) b.dispose();
@@ -772,7 +778,7 @@ export class LiveStage {
       if (!model || m.drawnAlpha <= 0) continue;
       const seen = !cull || !m.active!.warm || m.bounds.radius <= 0 || TMP_FRUSTUM.intersectsSphere(m.bounds);
       if (!seen) culled.members++;
-      model.visible = seen && !this.occludesFanCam(m, cam.position);
+      model.visible = seen;
       if (model.visible) m.active!.warm = true;
       // her outlines, unless she's too small in this view for them to show
       const thin = cull && model.visible && m.bounds.radius > 0 && this.pxTall(m.height, m.bounds.center, cam) < OUTLINE_MIN_PX;
@@ -794,20 +800,30 @@ export class LiveStage {
   }
 
   /**
-   * Fan cam: a close, chest-height shot of one member from the audience side that tracks her
-   * across the stage (orbit/zoom still work relative to her). null turns it off.
+   * Fan cam: the game's idol camera on one member (idolCamera.ts IdolCamera, the player's LiveCameraType 4):
+   * 5 m audience-side of her head, trailing her, with the game's drag / right-drag / wheel gestures
+   * instead of orbiting. null turns it off.
    */
-  fanCam(cid: number | null, distance = 3.0) {
+  fanCam(cid: number | null) {
     this.follow = cid;
     this.fanCamActive = cid !== null;
-    if (cid === null) return;
+    this.idolCam.reset(); // SetTargetIdol / Enable: the default framing
+    this.idolInput.enabled = this.fanCamActive;
+    this.controls.enabled = !this.fanCamActive && !this.onAir;
+    if (!this.fanCamActive) {
+      this.camera.fov = DEFAULT_FOV;
+      this.camera.up.set(0, 1, 0);
+      this.camera.updateProjectionMatrix();
+      this.setCamera(this.lastPreset);
+    }
+    this.invalidate();
+  }
+
+  /** A member's head and hips in Unity world space for the game's cameras, or null while she isn't on stage. */
+  private focusTarget(cid: number): FocusTarget | null {
     const m = this.members.get(cid);
-    if (!m) return;
-    const target = new THREE.Vector3(m.hips.x, 1.05, m.hips.z);
-    const a = (this.fanCamFacing ? m.facing : this.audience).clone().setY(0).normalize();
-    this.controls.target.copy(target);
-    this.camera.position.copy(target).addScaledVector(a, distance).add(new THREE.Vector3(0, 0.15, 0));
-    this.controls.update();
+    const head = this.boneWorld(cid, 10); // HumanBodyBones.Head
+    return m?.present && head ? { head, hips: [-m.hips.x, m.hips.y, m.hips.z] } : null;
   }
 
   setCamera(preset: CameraPreset) {
@@ -1662,22 +1678,6 @@ export class LiveStage {
     return (size / (2 * d * Math.tan(THREE.MathUtils.degToRad(cam.fov / 2)))) * this.renderer.getSize(TMP_SIZE).y;
   }
 
-  /** Is member m between the camera at `cam` and the fan-cam target (within ~0.45 m of the sight line)? */
-  private occludesFanCam(m: Member, cam: THREE.Vector3): boolean {
-    if (!this.fanCamActive || this.follow === null || m.cid === this.follow) return false;
-    const target = this.members.get(this.follow);
-    if (!target?.present) return false;
-    const a = new THREE.Vector2(cam.x, cam.z);
-    const b = new THREE.Vector2(target.hips.x, target.hips.z);
-    const p = new THREE.Vector2(m.hips.x, m.hips.z);
-    const ab = b.clone().sub(a);
-    const len2 = ab.lengthSq();
-    if (len2 < 1e-6) return false;
-    const k = p.clone().sub(a).dot(ab) / len2;
-    if (k <= 0 || k >= 0.97) return false; // behind the camera or behind the target
-    return p.distanceTo(a.add(ab.multiplyScalar(k))) < 0.45;
-  }
-
   setVisible(cid: number, visible: boolean) {
     const m = this.members.get(cid);
     if (m) m.visible = visible;
@@ -1982,27 +1982,6 @@ export class LiveStage {
     geom.computeBoundingSphere();
   }
 
-  /**
-   * Orbit the camera round the target towards the member's front. Heavily smoothed (~0.7 s time
-   * constant), so a spin plays out in front of the camera instead of whipping it round.
-   */
-  private swingToFront(m: Member, dt: number): number {
-    const off = this.camera.position.clone().sub(this.controls.target);
-    const r = Math.hypot(off.x, off.z);
-    if (r < 1e-3) return 0;
-    const cur = Math.atan2(off.x, off.z);
-    const want = Math.atan2(m.facing.x, m.facing.z);
-    let d = want - cur;
-    d = Math.atan2(Math.sin(d), Math.cos(d));
-    const yaw = cur + d * (1 - Math.exp(-dt / 0.7));
-    this.camera.position.set(
-      this.controls.target.x + Math.sin(yaw) * r,
-      this.camera.position.y,
-      this.controls.target.z + Math.cos(yaw) * r,
-    );
-    return Math.abs(d); // the turn still to go, in radians
-  }
-
   /** Whether member m's face is animated this frame (the `faces` option). */
   private facesFor(m: Member): boolean {
     if (this.faces === "all") return true;
@@ -2031,7 +2010,7 @@ export class LiveStage {
    */
   private settingsKey(): string {
     return [
-      this.plain, this.split, this.mirror, this.follow, this.fanCamActive, this.fanCamFacing,
+      this.plain, this.split, this.mirror, this.follow, this.fanCamActive,
       this.othersOpacity, this.showSkeleton, this.subBones, this.movingLights, this.faces, this.bloom, this.cullMembers,
       this.store.version, this.lips.version, this.subs.version,
     ].join();
@@ -2163,21 +2142,22 @@ export class LiveStage {
         if (this.timed.animating) this.dirty = true; // the sparkles keep moving
       }
     }
-    if (this.follow !== null) {
+    if (this.follow !== null && !this.fanCamActive) {
       const m = this.members.get(this.follow);
       if (m?.present) {
         const goal = new THREE.Vector3(m.hips.x, this.controls.target.y, m.hips.z);
         const delta = goal.sub(this.controls.target).multiplyScalar(0.15);
         this.controls.target.add(delta);
         this.camera.position.add(delta);
-        const swinging = this.fanCamActive && this.fanCamFacing && this.swingToFront(m, dt) > 1e-3;
-        // the camera eases towards her over many frames: keep drawing until it arrives. The controls'
-        // change event alone isn't enough: it stops below 1 mm of movement per frame, which would
-        // leave a fan-cam swing ~0.8° short at 3 m
-        if (swinging || delta.lengthSq() > 1e-8) this.dirty = true;
+        // the camera eases towards her over many frames: keep drawing until it arrives (the controls'
+        // change event stops below 1 mm of movement per frame)
+        if (delta.lengthSq() > 1e-8) this.dirty = true;
       }
     }
-    if (this.onAir && (this.cameraTrack || this.timelineCams)) this.applyBroadcastCamera(t);
+    if (this.fanCamActive && this.follow !== null) {
+      this.applyCameraPose(this.idolCam.step(this.focusTarget(this.follow), t, dt));
+      if (this.idolCam.settling) this.dirty = true;
+    } else if (this.onAir && (this.cameraTrack || this.timelineCams)) this.applyBroadcastCamera(t);
     else this.controls.update();
     this.render();
   }
@@ -2235,9 +2215,20 @@ export class LiveStage {
     // a live without the switcher's track (camera.json) but with song cameras follows the songs' cameras;
     // one with it holds the view until the track has loaded
     if (this.index.camera && !this.cameraTrack) return;
-    const type = this.cameraTrack ? programCameraType(this.cameraTrack, t) : 10;
-    const pose = type === 10 ? this.timelinePose(t) : broadcastPose(this.cameraTrack!, this.index.cameras ?? [], t);
+    const [type, id] = this.cameraTrack ? (programCamera(this.cameraTrack, t) ?? [0, 0]) : [10, 0];
+    let pose: CameraPose | null;
+    if (type === 10) pose = this.timelinePose(t);
+    else if (type === 2) {
+      let cam = this.targetCams.get(id);
+      if (!cam) this.targetCams.set(id, (cam = new BroadcastTargetCamera()));
+      pose = cam.step(this.focusTarget(Math.floor(id / 100)), t);
+    } else pose = broadcastPose(this.cameraTrack!, this.index.cameras ?? [], t);
     if (!pose) return; // a camera type camera.json doesn't have: hold the last view
+    this.applyCameraPose(pose);
+  }
+
+  /** Point the main camera like a Unity camera pose (position, rotation looking down +z, vertical fov). */
+  private applyCameraPose(pose: CameraPose) {
     const pos = toGltfT(pose.position);
     const fwd = toGltfT(qrot(pose.rotation, [0, 0, 1]));
     const up = toGltfT(qrot(pose.rotation, [0, 1, 0]));
