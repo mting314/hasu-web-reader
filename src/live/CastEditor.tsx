@@ -220,11 +220,30 @@ export function CostumePicker({ slot, name, override, members, recorded, liveId,
   const differs = (d: typeof draft) => (d.costume ?? null) !== (costume ?? null) || (d.head ?? null) !== (head ?? null);
   const changed = differs(draft);
 
-  const list = useMemo(() => {
+  /**
+   * Her costumes, one tile per series with its hairstyles inside (Project Sekai keeps a costume's colours on one
+   * tile and opens a balloon to choose; here the series' variants are its hairstyles): what she can wear first.
+   */
+  const groups = useMemo(() => {
     const out = (catalog?.costumes ?? []).filter((c) => c.characterId === character);
-    // what she can wear first, in series order
-    return out.sort((a, b) => Number(b.exported) - Number(a.exported) || a.seriesId - b.seriesId || a.hair - b.hair);
+    out.sort((a, b) => Number(b.exported) - Number(a.exported) || a.seriesId - b.seriesId || a.hair - b.hair);
+    const bySeries = new Map<number, CatalogCostume[]>();
+    for (const c of out) bySeries.set(c.seriesId, [...(bySeries.get(c.seriesId) ?? []), c]);
+    return [...bySeries.values()].map((g) => g.sort((a, b) => a.hair - b.hair));
   }, [catalog, character]);
+  /**
+   * Her usual hairstyle: the masterdata hairstyle (髪型) most of her costumes have. The numbers are per character
+   * (Sayaka's usual is 09), so a tile is tagged with its hairstyle only when it isn't this one.
+   */
+  const usualHair = useMemo(() => {
+    const count = new Map<number, number>();
+    for (const g of groups) for (const c of g) count.set(c.hair, (count.get(c.hair) ?? 0) + 1);
+    return [...count.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] ?? 1;
+  }, [groups]);
+  /** The series whose hairstyle balloon is open. */
+  const [balloon, setBalloon] = useState<number | null>(null);
+  useEffect(() => setBalloon(null), [character, tab, open]);
+  const tileRefs = useRef(new Map<number, HTMLButtonElement>());
 
   /** The draft with `id` picked on the current tab. */
   const withPick = (d: typeof draft, id: string | undefined) => (tab === "head" ? { ...d, head: id } : { ...d, costume: id });
@@ -301,7 +320,13 @@ export function CostumePicker({ slot, name, override, members, recorded, liveId,
                 </div>
                 <div className="min-h-0 flex-1 overflow-y-auto p-4">
                   {!catalog && <div className="text-sm text-slate-500">Loading costumes…</div>}
-                  <div className="grid grid-cols-[repeat(auto-fill,minmax(7.5rem,1fr))] gap-3">
+                  <div
+                    className="relative grid grid-cols-[repeat(auto-fill,minmax(7.5rem,1fr))] gap-3"
+                    onPointerDown={(e) => {
+                      const el = e.target as HTMLElement;
+                      if (!el.closest("[data-balloon]") && !el.closest("[data-tile]")) setBalloon(null);
+                    }}
+                  >
                     {catalog && (tab === "head" || character === slot) && (
                       <button
                         onClick={() => pick(undefined)}
@@ -314,15 +339,24 @@ export function CostumePicker({ slot, name, override, members, recorded, liveId,
                         </span>
                       </button>
                     )}
-                    {catalog && list.map((c) => {
-                      const { name: label, detail } = costumeName(c, catalog);
-                      const selected = c.id === picked;
-                      const here = recorded.includes(c.id) || c.wornIn.includes(liveId);
+                    {catalog && groups.map((group) => {
+                      const series = group[0].seriesId;
+                      const wearable = group.filter((c) => c.exported);
+                      const c = group.find((x) => x.id === picked) ?? group.find((x) => x.id === worn) ?? wearable[0] ?? group[0];
+                      const { name: label } = costumeName(c, catalog);
+                      const ja = catalog.series[String(series)]?.ja;
+                      const selected = group.some((x) => x.id === picked);
+                      const here = group.some((x) => recorded.includes(x.id) || x.wornIn.includes(liveId));
                       return (
                         <button
-                          key={c.id}
+                          key={series}
+                          ref={(el) => (el ? tileRefs.current.set(series, el) : tileRefs.current.delete(series))}
+                          data-tile
                           disabled={!c.exported}
-                          onClick={() => pick(c.id)}
+                          onClick={() => {
+                            pick(c.id);
+                            setBalloon(wearable.length > 1 && balloon !== series ? series : null);
+                          }}
                           onDoubleClick={() => wear(withPick(draft, c.id))}
                           title={`${c.nameJa} (${c.id})${c.wornIn.length ? `\nWorn in: ${c.wornIn.map((l) => catalog.lives[l] ?? l).join(", ")}` : ""}\nDouble-click to wear`}
                           className={`${card} ${selected ? "bg-amber-500/10 ring-2 ring-amber-400" : c.exported ? "bg-slate-900 ring-slate-800 hover:ring-slate-500" : "cursor-not-allowed bg-slate-900/40 ring-slate-900"}`}
@@ -339,17 +373,60 @@ export function CostumePicker({ slot, name, override, members, recorded, liveId,
                             {c.exported && here && (
                               <span className="absolute left-1 top-1 rounded bg-slate-950/80 px-1 text-[10px] uppercase tracking-wide text-slate-300">this live</span>
                             )}
-                            {c.id === worn && (
+                            {group.some((x) => x.id === worn) && (
                               <span className="absolute right-1 top-1 rounded bg-amber-400 px-1 text-[10px] font-medium uppercase tracking-wide text-slate-950">wearing</span>
+                            )}
+                            {c.hair !== usualHair && (
+                              <span className="absolute bottom-1 left-1 rounded bg-sky-500/85 px-1 text-[10px] font-medium text-white" title="Not her usual hairstyle (masterdata 髪型)">
+                                Hairstyle {c.hair}
+                              </span>
+                            )}
+                            {wearable.length > 1 && (
+                              <span className="absolute bottom-1 right-1 rounded bg-slate-950/85 px-1 text-[10px] text-slate-200">{wearable.length} hairstyles ▾</span>
                             )}
                           </div>
                           <div className="px-2 py-1.5">
                             <div className={`truncate text-xs font-medium ${c.exported ? "" : "text-slate-500"}`}>{label}</div>
-                            {detail && <div className="truncate text-[10px] text-slate-500" title={detail}>{detail}</div>}
+                            {ja && <div className="truncate text-[10px] text-slate-500" title={ja}>{ja}</div>}
                           </div>
                         </button>
                       );
                     })}
+                    {catalog && balloon !== null && (() => {
+                      const group = groups.find((g) => g[0].seriesId === balloon);
+                      const tile = tileRefs.current.get(balloon);
+                      if (!group || !tile) return null;
+                      return (
+                        <div
+                          data-balloon
+                          className="absolute z-10 flex gap-2 rounded-lg bg-slate-800 p-2 shadow-xl ring-1 ring-slate-600"
+                          style={{
+                            top: tile.offsetTop + tile.offsetHeight + 6,
+                            // under the tile, kept inside the grid (each choice is w-20 plus the gap)
+                            left: Math.max(0, Math.min(tile.offsetLeft, ((tile.offsetParent as HTMLElement | null)?.clientWidth ?? 0) - (group.length * 88 + 16))),
+                          }}
+                        >
+                          {group.map((v) => (
+                            <button
+                              key={v.id}
+                              disabled={!v.exported}
+                              onClick={() => {
+                                pick(v.id);
+                                setBalloon(null);
+                              }}
+                              onDoubleClick={() => wear(withPick(draft, v.id))}
+                              title={`${v.nameJa} (${v.id})`}
+                              className={`flex w-20 flex-col overflow-hidden rounded ring-1 ${v.id === picked ? "ring-2 ring-amber-400" : v.exported ? "ring-slate-700 hover:ring-slate-400" : "cursor-not-allowed opacity-40 ring-slate-800"}`}
+                            >
+                              <div className="aspect-[3/4] w-full bg-[#1c2230]">
+                                {v.thumb && <img src={thumbUrl(v.id)} alt="" className="h-full w-full object-cover" />}
+                              </div>
+                              <span className="bg-slate-900 py-0.5 text-center text-[10px]">Hairstyle {v.hair}</span>
+                            </button>
+                          ))}
+                        </div>
+                      );
+                    })()}
                   </div>
                 </div>
               </div>

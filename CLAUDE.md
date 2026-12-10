@@ -1138,16 +1138,30 @@ work, and the traps:
   costume folders): rendered by the viewer itself, `scripts/costume_thumbs_driver.js` in the page
   (each costume on one slot at a standing MC moment, fes-20251031 t=900) POSTing to
   `scripts/costume_thumbs_receiver.py`; upload with `upload_assets_gcs.sh live/costume-thumb`.
-- **Preview** (`src/live/costumePreview.ts`): the picker is laid out like a rhythm game's dress-up
-  screen (Project Sekai's: a posing model beside the costume grid). A click previews, and Wear or a
-  double-click applies. The Hasu client has no such screen (nothing in `dump.cs`), so the poses come from
-  the story motions' per-character standing poses, `<name>汎用N` in motions.json: Kaho 30010-12, Sayaka
-  30020-22, Kozue 30030-32, Tsuzuri 30040-42, Rurino 30050/51/54, Megumi 30060-63, Ginko 30080-83, Kosuzu
-  30090-92, Hime 30100-103. Izumi and Ceras have none, so they use the shared `立ち汎用` 30110-30121. The
-  poses are played with storyMotion.ts (from @a, 0.5 s blend, breathing) on the live costume, whose bones
-  have the same names (`retargetMotionClips`). `LiveStage.previewModel` builds the model with the stage's
-  own code (`buildModel`: game looks, grafted head), and the preview draws it with its own renderer and
-  canvas; StrictMode remounts would otherwise reuse a context `forceContextLoss` killed.
+- **Preview** (`src/live/costumePreview.ts`), modelled on Project Sekai's costume screen as its code shows it.
+  `ScreenLayerLiveCostumeSelect` and `UIParts3DCharacterViewer` were read from the 7.1.1 client's Il2Cpp dump
+  (mting314/sekai-reverse-engineering; that build moved the metadata XOR key to `0x1F3223C`); the Hasu client
+  has no such screen. A click previews, and Wear or a double-click applies. Sekai's behaviour, ported:
+  - **One signature pose per character, looped.** Sekai has one `costume_setting` motion per character unit
+    (masterdata gameCharacterUnit3dMotions). Ours are the poses a story scene lines the nine 102nd–104th term
+    members up in (`mot_00_90170`–`90178`), from the standalone motion of the same `<name>汎用N` pose where
+    there is one: the lineup's own @a is the whole 12 s scene, and Kosuzu's @l there has broken hips. Kaho's
+    「片手をグッとする」 exists only in the lineup, so she starts in its @l. Izumi and Ceras use shared 立ち汎用
+    poses. The map is `SIGNATURE`.
+  - **Costume changes don't restart the pose.** `PlayMotionCore` (RVA `0x640A740`) with `forceUpdate: false`
+    keeps a playing motion. The new costume comes in at the same moment of the pose, and the old one stays up
+    until it's ready.
+  - **A flat silhouette behind her, offset** (the viewer's `shadowTexture` / `shadowColor`): a second pass with
+    an opaque `overrideMaterial` pre-mixed with the backdrop. Object-space binds skip materials without
+    `uObjectToWorld` for this.
+  - **Drag to turn; wheel or pinch to zoom** towards her face, between limits.
+  - **One renderer.** `LiveStage.lendRenderer` moves the stage's canvas into the picker, and the stage stops
+    drawing until release. A costume already on stage is cloned (`cloneRig`: shared geometry and textures; its
+    own skeleton, materials and object-space binds, recorded per mesh by `bindObjectSpace`), so it needs no
+    download or upload. Anything else is built by `buildModel` like a stage rig.
+  - **The grid has one tile per series**, its hairstyles (catalog `hair` = masterdata 髪型) in a balloon, like
+    Sekai's colours. The hairstyle numbers are per character (Sayaka's usual is 09), so a tile is tagged only
+    when its hairstyle isn't her most common one.
 
 ## Bookmarks and reading progress (`src/readerLibrary.ts`)
 

@@ -27,7 +27,8 @@ import {
   type AvatarBinding,
   type GameCostume, type MemberMaterialSlot,
 } from "./memberToon";
-import { bindObjectSpace, toonGlobals } from "../engine/gameToonMaterial";
+import { bindObjectSpace, objectSpaceOf, toonGlobals } from "../engine/gameToonMaterial";
+import { clone as cloneSkinned } from "three/examples/jsm/utils/SkeletonUtils.js";
 import { createFaceBonesCopier, type FaceBonePairs } from "../engine/faceBonesCopier";
 import { DmxEngine, type DmxJson, type DmxTimelineJson } from "./dmx";
 import { DMX_LAYER, DmxRenderer } from "./dmxRender";
@@ -120,13 +121,26 @@ export interface BuiltModel {
   looks: LookMesh[];
   slots: MemberMaterialSlot[];
   copyFaceBones: (() => void) | null;
+  /** The FaceBonesCopier pairs copyFaceBones was made from (a clone makes its own copier from them). */
+  facePairs: FaceBonePairs | null;
   /** The costume whose face it shows: the grafted head's, or the outfit's. */
   faceCostume: string;
   face: FaceJson | null;
 }
 
+/** A worn key's model for the costume picker's preview (LiveStage.previewModel), outside the stage's scene. */
+export interface PreviewModel {
+  model: THREE.Object3D;
+  face: FaceJson | null;
+  copyFaceBones: (() => void) | null;
+  faceCostume: string;
+  /** Release what only the preview uses (a clone of a stage rig shares the rest with it). */
+  free: () => void;
+}
+
 interface Rig {
   costume: string;
+  facePairs: FaceBonePairs | null;
   /** The costume whose face it shows: the grafted head's (wardrobe.faceOf), or the outfit's if that failed. */
   faceCostume: string;
   solver: HumanoidSolver;
@@ -579,7 +593,7 @@ export class LiveStage {
     container.appendChild(this.renderer.domElement);
     this.renderer.domElement.style.display = "block";
     this.controls = new OrbitControls(this.camera, this.renderer.domElement);
-    this.idolInput = new IdolCameraInput(this.renderer.domElement, () => (this.fanCamActive ? this.idolCam : null), () => this.invalidate());
+    this.idolInput = new IdolCameraInput(this.renderer.domElement, () => (this.fanCamActive && !this.lent ? this.idolCam : null), () => this.invalidate());
     this.controls.enableDamping = true;
     this.controls.target.set(0, 1.0, 0);
     this.controls.addEventListener("change", () => this.invalidate());
@@ -656,6 +670,7 @@ export class LiveStage {
   }
 
   resize() {
+    if (this.lent) return; // the costume picker's preview has the canvas; release() resizes it back
     const w = this.container.clientWidth || 1;
     const h = this.container.clientHeight || 1;
     this.renderer.setSize(w, h, false);
@@ -1109,6 +1124,7 @@ export class LiveStage {
         const rig: Rig = {
           costume,
           faceCostume: outfit,
+          facePairs: null,
           solver,
           model: null,
           loading: true,
@@ -1140,6 +1156,7 @@ export class LiveStage {
           rig.slots = built.slots;
           rig.faceCostume = built.faceCostume;
           rig.copyFaceBones = built.copyFaceBones;
+          rig.facePairs = built.facePairs;
           model.visible = false;
           this.scene.add(model);
           const byName = (n: string) => model.getObjectByName(THREE.PropertyBinding.sanitizeNodeName(n)) ?? null;
@@ -1194,16 +1211,20 @@ export class LiveStage {
       astc: loaded.astc,
       looks: game ? this.gameLooks(game, color, loaded.astc) : this.toonify(model, color),
       slots: game?.slots ?? [],
-      copyFaceBones: liveFaceCopier(model, av),
+      copyFaceBones: null,
+      facePairs: null,
       faceCostume: outfit,
       face: null,
     };
+    built.copyFaceBones = liveFaceCopier(model, av);
+    if (built.copyFaceBones) built.facePairs = liveFaceBonePairs(av);
     if (donor && donorAv) {
       const donorLooks = donor.game ? this.gameLooks(donor.game, color, donor.astc) : this.toonify(donor.model, color);
       const grafted = this.graftHead(built, key, av, donor.model, donorLooks, donor.game?.slots ?? [], donorAv);
       if (grafted) {
         built.faceCostume = head!;
         built.copyFaceBones = grafted.copyFaceBones;
+        built.facePairs = grafted.copyFaceBones ? grafted.pairs : null;
       }
     }
     built.face = built.faceCostume === head ? donorFace : await (ownFace ?? this.faceJson(outfit));
@@ -1214,12 +1235,119 @@ export class LiveStage {
    * A worn key's model for the costume picker's preview (costumePreview.ts), built like a stage rig (game looks,
    * grafted head) but not in the stage's scene, with its costume look on. `free` releases what only it uses.
    */
-  async previewModel(key: string): Promise<{ built: BuiltModel; avatar: AvatarJson; free: () => void } | null> {
+  async previewModel(key: string): Promise<PreviewModel | null> {
+    for (const m of this.members.values()) {
+      const rig = m.ready.get(key);
+      if (rig?.model && !rig.loading) return this.cloneRig(rig);
+    }
     const av = await this.avatar(outfitOf(key));
     const built = await this.buildModel(key, av, "preview", "#ffffff");
     if (!built) return null;
     this.applyLook(built.looks, false, 1);
-    return { built, avatar: av, free: () => this.freeParts([built.model], built.looks) };
+    return {
+      model: built.model, face: built.face, copyFaceBones: built.copyFaceBones, faceCostume: built.faceCostume,
+      free: () => this.freeParts([built.model], built.looks),
+    };
+  }
+
+  /**
+   * A costume already on stage, copied for the preview without downloading or uploading anything again: the
+   * clone shares the rig's geometry and textures (one renderer, see lendRenderer) and has its own skeleton,
+   * materials (their object space bound to its own root bones) and morph weights, at rest where the stage
+   * posed the rig (props left out, helper bones at their rest pose).
+   */
+  private cloneRig(rig: Rig): PreviewModel {
+    const src = rig.model!;
+    const holders = new Set(this.itemHolders.values());
+    const held = src.children.filter((c) => holders.has(c));
+    for (const h of held) src.remove(h);
+    const model = cloneSkinned(src);
+    const twin = new Map<THREE.Object3D, THREE.Object3D>();
+    const walk = (a: THREE.Object3D, b: THREE.Object3D) => {
+      twin.set(a, b);
+      a.children.forEach((c, i) => walk(c, b.children[i]));
+    };
+    walk(src, model); // before the props go back: the clone has the same children as the source now
+    for (const h of held) src.add(h);
+    model.position.set(0, 0, 0);
+    model.quaternion.identity();
+    model.scale.set(1, 1, 1);
+    model.visible = true;
+    rig.sub.move.forEach((n, i) => n && rig.subRest.move[i] && twin.get(n)!.position.copy(rig.subRest.move[i]!));
+    rig.sub.rotate.forEach((n, i) => n && rig.subRest.rotate[i] && twin.get(n)!.quaternion.copy(rig.subRest.rotate[i]!));
+    // own materials (ghost alpha, object space), sharing the stage's textures
+    const materials: THREE.Material[] = [];
+    const own = (m: THREE.Material) => {
+      const c = m.clone();
+      const uniforms = (m as THREE.ShaderMaterial).uniforms;
+      if (uniforms) for (const k in uniforms) if ((uniforms[k].value as THREE.Texture | null)?.isTexture) (c as THREE.ShaderMaterial).uniforms[k].value = uniforms[k].value;
+      materials.push(c);
+      return c;
+    };
+    const rebind = (orig: THREE.Mesh, copy: THREE.Mesh) => {
+      const space = objectSpaceOf(orig);
+      if (space) bindObjectSpace(copy, twin.get(space) ?? null);
+    };
+    const looks = rig.looks.map((l): LookMesh => {
+      const mesh = twin.get(l.mesh) as THREE.Mesh;
+      const outline = l.outline ? (twin.get(l.outline) as THREE.Mesh) : null;
+      const costume = l.costume.map(own);
+      if (outline) {
+        outline.material = own(l.outline!.material as THREE.Material);
+        rebind(l.outline!, outline);
+      }
+      if (l.objectSpace) rebind(l.mesh, mesh);
+      return {
+        ...l, mesh, outline, costume, plain: costume, depth: l.depth ? (twin.get(l.depth) as THREE.Mesh) : null,
+        objectSpace: l.objectSpace ? mesh.onBeforeRender : null,
+      };
+    });
+    this.applyLook(looks, false, 1);
+    const skeletons = new Set<THREE.Skeleton>();
+    model.traverse((o) => {
+      const sk = (o as THREE.SkinnedMesh).skeleton;
+      if (sk) skeletons.add(sk);
+    });
+    return {
+      model,
+      face: rig.face?.face ?? null,
+      copyFaceBones: rig.facePairs ? createFaceBonesCopier(model, rig.facePairs) : null,
+      faceCostume: rig.faceCostume,
+      free: () => {
+        for (const m of materials) m.dispose();
+        for (const sk of skeletons) sk.dispose(); // its bone texture; geometry and textures are the rig's
+      },
+    };
+  }
+
+  /** The costume picker's preview has the renderer (lendRenderer): the stage neither draws nor takes input. */
+  private lent = false;
+
+  /**
+   * Lend the renderer, canvas and all, to the costume picker's preview (costumePreview.ts), like the game's
+   * render studio drawing into the same GPU: costumes already on stage are drawn from the textures they have
+   * uploaded instead of a second WebGL context holding copies. The canvas moves into `container`; the stage
+   * stops drawing and taking gestures until release() puts it back. The modal covers the stage meanwhile.
+   */
+  lendRenderer(container: HTMLElement): { renderer: THREE.WebGLRenderer; release: () => void } {
+    this.lent = true;
+    this.controls.enabled = false;
+    const canvas = this.renderer.domElement;
+    const home = { parent: canvas.parentElement ?? this.container, next: canvas.nextSibling };
+    container.appendChild(canvas);
+    return {
+      renderer: this.renderer,
+      release: () => {
+        if (!this.lent) return;
+        this.lent = false;
+        if (this.disposed) return; // dispose() took the canvas out; don't put a dead one back
+        this.controls.enabled = true;
+        home.parent.insertBefore(canvas, home.next);
+        this.renderer.setScissorTest(false);
+        this.renderer.autoClear = true;
+        this.resize();
+      },
+    };
   }
 
   /**
@@ -1237,7 +1365,7 @@ export class LiveStage {
   private graftHead(
     built: BuiltModel, key: string, av: AvatarJson,
     donor: THREE.Object3D, donorLooks: LookMesh[], donorSlots: MemberMaterialSlot[], donorAv: AvatarJson,
-  ): { copyFaceBones: (() => void) | null } | null {
+  ): { copyFaceBones: (() => void) | null; pairs: FaceBonePairs } | null {
     const model = built.model;
     const name = THREE.PropertyBinding.sanitizeNodeName;
     const prefix = av.nodes[av.hips].name.replace(/Hips$/, ""); // e.g. CerTrA_
@@ -1359,7 +1487,7 @@ export class LiveStage {
     }
     const spine = pairs.spine03;
     const ok = spine && model.getObjectByName(spine[0]) && model.getObjectByName(spine[1]);
-    return { copyFaceBones: ok ? createFaceBonesCopier(model, pairs) : null };
+    return { copyFaceBones: ok ? createFaceBonesCopier(model, pairs) : null, pairs };
   }
 
   /**
@@ -2243,6 +2371,7 @@ export class LiveStage {
     this.store.prefetch(t);
     this.lips.prefetch(t);
     if (this.subBones) this.subs.prefetch(t);
+    if (this.lent) return false;
     return this.dirty || t !== this.drawnT || this.settingsKey() !== this.drawnKey;
   }
 
@@ -2260,7 +2389,7 @@ export class LiveStage {
 
   /** Pose everyone for time t and render. */
   update(t: number) {
-    if (this.disposed) return;
+    if (this.disposed || this.lent) return;
     if (this.lowMemory) this.sweepRigs(t);
     // before the work, so anything it sets off (controls' change, a load) asks for the next frame
     this.dirty = false;
