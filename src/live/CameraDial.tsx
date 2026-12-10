@@ -21,6 +21,7 @@
  * member).
  */
 import { useState } from "react";
+import { assetUrl } from "../remoteAssets";
 import { MEMBER_COLORS } from "./LiveStage";
 import type { FixedView } from "./fixedCamera";
 
@@ -60,7 +61,7 @@ function MemberIcon({ src, srcSet, size, color, frame }: { src: string; srcSet: 
 export function ViewButton({ uiBase, onClick, active }: { uiBase: string; onClick: () => void; active: boolean }) {
   return (
     <button onClick={onClick} className="flex flex-col items-center drop-shadow-[0_1px_3px_rgba(0,0,0,0.8)]" aria-label="Camera views" title="Camera: Dynamic / Arena / Stand views and the idol camera">
-      <img src={`${uiBase}/ic_view.png`} alt="" className={`h-7 w-7 ${active ? "" : "opacity-90"}`} />
+      <img src={assetUrl(`${uiBase}/ic_view.png`)} alt="" className={`h-7 w-7 ${active ? "" : "opacity-90"}`} />
       <span className="font-['Poppins'] text-[11px] font-medium leading-tight text-white">View</span>
     </button>
   );
@@ -105,7 +106,7 @@ export function CameraDial(props: {
         <>
           {/* the View icon in the middle closes the menu */}
           <button key="view" className="absolute flex flex-col items-center justify-end" style={{ left: cx - px(60), top: cy - px(113) - px(110), width: px(120), height: px(110) }} onClick={props.onClose} aria-label="Close camera views">
-            <img src={`${uiBase}/ic_view.png`} alt="" style={{ width: px(70), height: px(70) }} />
+            <img src={assetUrl(`${uiBase}/ic_view.png`)} alt="" style={{ width: px(70), height: px(70) }} />
             <span className="font-['Poppins'] font-medium text-white" style={{ fontSize: Math.max(10, px(24)) }}>View</span>
           </button>
           {ORDER.map((v, i) => {
@@ -127,13 +128,13 @@ export function CameraDial(props: {
                   <MemberIcon src={props.iconUrl(focused!)} srcSet={props.iconSrcSet(focused!)} size={Math.round(px(NODE))} color={MEMBER_COLORS[focused!]} frame={2} />
                 ) : (
                   <>
-                    <img src={`${uiBase}/${SPRITES[v]}.png`} alt="" className="object-contain" style={{ width: px(56), height: px(42), marginTop: px(20), opacity: ok ? 1 : 0.35 }} />
+                    <img src={assetUrl(`${uiBase}/${SPRITES[v]}.png`)} alt="" className="object-contain" style={{ width: px(56), height: px(42), marginTop: px(20), opacity: ok ? 1 : 0.35 }} />
                     <span className="font-['Poppins'] font-medium leading-none" style={{ fontSize: px(18), marginTop: px(6), opacity: ok ? 1 : 0.35 }}>
                       {LABELS[v]}
                     </span>
                   </>
                 )}
-                {!ok && <img src={`${uiBase}/ic_not_allowed.png`} alt="" className="absolute opacity-50" style={{ ...at(0, 0, 36), left: px(32), top: px(32) }} />}
+                {!ok && <img src={assetUrl(`${uiBase}/ic_not_allowed.png`)} alt="" className="absolute opacity-50" style={{ ...at(0, 0, 36), left: px(32), top: px(32) }} />}
               </button>
             );
           })}
@@ -141,14 +142,14 @@ export function CameraDial(props: {
       ) : (
         <>
           <button key="back" className="absolute flex flex-col items-center justify-end" style={{ left: cx - px(60), top: cy - px(152) - px(110), width: px(120), height: px(110) }} onClick={() => setPage("types")} aria-label="Back to camera views">
-            <img src={`${uiBase}/ic_close.png`} alt="" style={{ width: px(70), height: px(70) }} />
+            <img src={assetUrl(`${uiBase}/ic_close.png`)} alt="" style={{ width: px(70), height: px(70) }} />
             <span className="font-['Noto_Sans_JP'] font-medium text-white" style={{ fontSize: Math.max(10, px(24)) }}>Back</span>
           </button>
           {chosen >= 0 && (() => {
             // the scroll point on the ring, under the chosen member
             const p = FOCUS_ARC.offset + FOCUS_ARC.interval * chosen;
             const [x, y] = onArc(p, RING / 2);
-            return <img src={`${uiBase}/sellect.png`} alt="" className="pointer-events-none absolute" style={{ ...at(x, y, 30), transform: `rotate(${90 - (180 - p * 180)}deg)` }} />;
+            return <img src={assetUrl(`${uiBase}/sellect.png`)} alt="" className="pointer-events-none absolute" style={{ ...at(x, y, 30), transform: `rotate(${90 - (180 - p * 180)}deg)` }} />;
           })()}
           {members.map((m, i) => {
             const [x, y] = onArc(FOCUS_ARC.offset + FOCUS_ARC.interval * i);
