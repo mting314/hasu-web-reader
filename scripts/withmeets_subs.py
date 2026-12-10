@@ -439,6 +439,10 @@ def account(live_id: str, transcript: Path, live_dir: Path, a: argparse.Namespac
     them) or the total reaches a.budget."""
     usage = (json.loads(transcript.read_text()).get("metadata") or {}).get("usage") or {}
     hours = float(json.loads((live_dir / "index.json").read_text()).get("duration") or 0) / 3600
+    # chunks loaded from older checkpoints carry no token counts: price only the share that was billed
+    # (chunks are ~60 s, so a stream has about duration/60 of them)
+    if usage.get("uncounted_chunks"):
+        hours *= max(0.0, 1 - usage["uncounted_chunks"] / max(1.0, hours * 60))
     cost = (usage.get("prompt", 0) * a.price_in + (usage.get("output", 0) + usage.get("thoughts", 0)) * a.price_out) / 1e6
     with _cost_lock:
         entry = {"live": live_id, "model": a.gemini_model, "hours": round(hours, 3), "usd": round(cost, 4), **usage}
