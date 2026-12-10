@@ -15,8 +15,10 @@
  *   the centre.
  *
  * Units are the canvas's (CanvasScaler reference 1920 × 1080, so 1080 across the screen's short side),
- * scaled to the stage. The members' icons are our chibi face icons in a ring of their colour
- * (CommonCharaIcon's ImageFrame, which the game tints per member).
+ * scaled to the stage. The members' icons are the game's normal face icons (CameraFocusTargetSelectNodeView
+ * calls CommonCharaIcon.UpdateIconNormal → GetIconFaceAddress, icon_face_<id>_01, not the chibi
+ * icon_face_sd), cropped to a circle in a ring of their colour (CommonCharaIcon's ImageFrame, tinted per
+ * member).
  */
 import { useState } from "react";
 import { MEMBER_COLORS } from "./LiveStage";

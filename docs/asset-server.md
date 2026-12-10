@@ -122,6 +122,8 @@ live/
   ui/<sprite>.png          the game's live-screen UI sprites the viewer reuses (the camera menu's ic_dynamic,
                            ic_arena, ic_sky, ic_focus, ic_view, ic_close, ic_not_allowed, sellect), from the APK's built-in
                            data (data.unity3d resources.assets); 8 files, ~6 KB
+    face/icon_face_<id>_01.webp  the members' normal face icons the camera dial's idol list shows
+                           (the icon_face_* atlas bundle; 11 members, ~230 KB)
   stage/3d_stage_02_timed.json, _timed.glb, _timed_<texture>.webp
                                             stage 02's fountain clocks (and their particle texture) and
                                             Shinkansen, run on the index.json dateTime
