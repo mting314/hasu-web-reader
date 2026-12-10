@@ -15,9 +15,16 @@ import { MEMBER_COLORS, MEMBER_NAMES_EN } from "./memberColors";
  *    (`SchoolText.ToTimeSpanString`). Tapping a cell enters the live.
  *  - the filter popup (`ArchiveFilterPopup`): live type, the With×MEETS AFTER (only selectable with
  *    With×MEETS chosen, as `UpdateAfterFilterInteractables` does) and, per member,
- *    unspecified / appearing / not appearing, with OK / reset / cancel, kept (`SaveDataStorage`).
+ *    unspecified / appearing / not appearing, with cancel / reset / OK, kept (`SaveDataStorage`).
+ *    Ours on top: data rows (3D viewer, motion recording, video: 指定なし / あり / なし). The look follows
+ *    the prefab: a gradient header, pill section labels, radio rings with a gradient dot.
  *    The game's sort popup (`ArchiveSortPopup`) isn't reproduced: of the server's two fields only
  *    the date applies here (the other is the player's own With Stars), so the button just shows it.
+ *  - type tabs above the list (ours): the game shows Fes×LIVE and With×MEETS together under its
+ *    ARCHIVES tab, with nothing on a cell to tell them apart, and splits them only in the popup's
+ *    LIVE種類 row. The tabs set that same value.
+ * The UI isn't in the asset bundles; it ships in the APK's data.unity3d: the screen is scene level28
+ * (`SchoolIdolMeetUI`, sprites in sharedassets28), the popups are prefabs in resources.assets.
  * Data: public/data/live_index.json (scripts/build_live_index.py). Archives without an export in
  * the viewer are listed locked, the way the story selector shows parts the reader doesn't have.
  */
@@ -25,6 +32,7 @@ import { MEMBER_COLORS, MEMBER_NAMES_EN } from "./memberColors";
 type Casting = 0 | 1 | 2; // FilterCharacterCasting: None, Casting, NotCasting
 type LiveType = 0 | 1 | 2; // FilterLiveType: None, FesLive, WithMeets
 type AfterExist = 0 | 1 | 2; // FilterAfterExist: None, AfterExist, AfterNothing
+type Have = 0 | 1 | 2; // the data filters, laid out like FilterAfterExist: any, has it, lacks it
 
 export interface LiveIndexEntry {
   archiveId: string | null;
@@ -57,8 +65,10 @@ interface FilterState {
   /** With×MEETS only (the game's other AFTER row, admission, is per player) */
   after: AfterExist;
   characters: Record<number, Casting>;
-  /** reader-only: hide archives the viewer doesn't have */
-  viewerOnly: boolean;
+  /** ours (not in the game): what survives of an archive, each 指定なし / あり / なし like the AFTER row */
+  viewer: Have;
+  motion: Have;
+  video: Have;
 }
 
 const STORAGE_KEY = "live-browser:list";
@@ -86,8 +96,9 @@ const STRINGS = {
     reset: "リセット",
     cancel: "キャンセル",
     ok: "OK",
-    liveType: "ライブ種別",
-    type: "種別",
+    liveType: "LIVE種類",
+    type: "種類",
+    tabAll: "すべて",
     any: "指定なし",
     afterRow: "AFTER",
     afterYes: "あり",
@@ -97,8 +108,15 @@ const STRINGS = {
     members: "出演メンバー",
     appears: "出演",
     absent: "非出演",
-    viewerSection: "3Dビューア",
-    viewerOnly: "3Dビューア対応のみ",
+    dataSection: "データ",
+    have: "あり",
+    haveNot: "なし",
+    dataViewer: "3Dビューア",
+    dataMotion: "モーション",
+    dataVideo: "映像",
+    dataViewerTip: "3Dビューアで見られるか",
+    dataMotionTip: "モーション記録（ALST・MRS）が残っているか。3Dビューア対応のものはすべてあり",
+    dataVideoTip: "配信の映像が残っているか（不明なものはどちらにも入りません）",
     stage: (venue: string) => `ステージ: ${venue}`,
     badge: { viewer: "3D", motion: "モーションあり", video: "映像のみ", none: "視聴不可", unknown: "状況不明" },
     tipViewer: (songs: number, members: number) =>
@@ -133,6 +151,7 @@ const STRINGS = {
     ok: "OK",
     liveType: "Live type",
     type: "Type",
+    tabAll: "All",
     any: "Any",
     afterRow: "AFTER",
     afterYes: "Has one",
@@ -142,8 +161,15 @@ const STRINGS = {
     members: "Members",
     appears: "Appears",
     absent: "Doesn't",
-    viewerSection: "3D viewer",
-    viewerOnly: "Only lives in the 3D viewer",
+    dataSection: "Data",
+    have: "Yes",
+    haveNot: "No",
+    dataViewer: "3D viewer",
+    dataMotion: "Motion",
+    dataVideo: "Video",
+    dataViewerTip: "Whether it's in the 3D viewer",
+    dataMotionTip: "Whether a motion recording (ALST or MRS) survives; everything in the 3D viewer has one",
+    dataVideoTip: "Whether the stream video survives (lives where that isn't known match neither)",
     stage: (venue: string) => `Stage: ${venue}`,
     badge: { viewer: "3D", motion: "Motion", video: "Video only", none: "Not available", unknown: "Status unknown" },
     tipViewer: (songs: number, members: number) =>
@@ -169,7 +195,16 @@ function loadLang(): Lang {
     return "ja";
   }
 }
-const EMPTY_FILTER: FilterState = { liveType: 0, after: 0, characters: {}, viewerOnly: false };
+const EMPTY_FILTER: FilterState = { liveType: 0, after: 0, characters: {}, viewer: 0, motion: 0, video: 0 };
+
+/** The list's type tabs, in the popup's order (LiveTypeFilterItem: 指定なし, With×MEETS, Fes×LIVE). */
+const LIVE_TYPE_TABS: LiveType[] = [0, 2, 1];
+const LIVE_TYPE_NAMES = ["", "Fes×LIVE", "With×MEETS"];
+
+/** The AFTER row only applies to With×MEETS (UpdateAfterFilterInteractables), so other types clear it. */
+function withLiveType(f: FilterState, liveType: LiveType): FilterState {
+  return { ...f, liveType, after: liveType === 2 ? f.after : 0 };
+}
 
 type Stored = { filter: FilterState; descending: boolean };
 /** The saved choice, field by field over the defaults, so an older or hand-edited value can't break the page. */
@@ -178,12 +213,16 @@ function loadStored(): Stored {
     const s = JSON.parse(localStorage.getItem(STORAGE_KEY) ?? "{}") ?? {};
     const f = typeof s.filter === "object" && s.filter ? s.filter : {};
     const characters = typeof f.characters === "object" && f.characters ? f.characters : {};
+    const tri = (v: unknown) => ([0, 1, 2].includes(v as number) ? (v as 0 | 1 | 2) : 0);
     return {
       filter: {
-        liveType: [0, 1, 2].includes(f.liveType) ? f.liveType : 0,
-        after: [0, 1, 2].includes(f.after) ? f.after : 0,
+        liveType: tri(f.liveType),
+        after: tri(f.after),
         characters,
-        viewerOnly: f.viewerOnly === true,
+        // `viewerOnly: true` is how the 3D viewer filter was saved before the data rows
+        viewer: f.viewerOnly === true ? 1 : tri(f.viewer),
+        motion: tri(f.motion),
+        video: tri(f.video),
       },
       descending: s.descending !== false,
     };
@@ -222,11 +261,18 @@ function jstDate(iso: string | null): string {
 }
 
 function isFiltering(f: FilterState): boolean {
-  return f.viewerOnly || f.liveType !== 0 || Object.values(f.characters).some((c) => c !== 0);
+  return f.liveType !== 0 || f.viewer !== 0 || f.motion !== 0 || f.video !== 0 || Object.values(f.characters).some((c) => c !== 0);
+}
+
+/** 1 = must have it, 2 = must lack it; `has` undefined (not known) fails both. */
+function haveMatches(want: Have, has: boolean | undefined): boolean {
+  return want === 0 || (has !== undefined && has === (want === 1));
 }
 
 function matches(live: LiveIndexEntry, f: FilterState): boolean {
-  if (f.viewerOnly && !live.viewer) return false;
+  if (!haveMatches(f.viewer, !!live.viewer)) return false;
+  if (!haveMatches(f.motion, !!live.recording || !!live.viewer)) return false;
+  if (!haveMatches(f.video, live.video)) return false;
   if (f.liveType !== 0 && (live.liveType ?? 1) !== f.liveType) return false;
   if (f.liveType === 2 && f.after !== 0 && !!live.hasAfter !== (f.after === 1)) return false;
   for (const [cid, casting] of Object.entries(f.characters)) {
@@ -439,7 +485,18 @@ function ArchiveCell({ live, current, onReturn, t }: { live: LiveIndexEntry; cur
   );
 }
 
-/** CommonRadioButton row: label + options. */
+/**
+ * The game's accent: every GradientColor in the archive list and its popups runs left #65defc to
+ * right #938aff (filter button when set, popup header, OK button, the radio buttons' dot).
+ */
+const GAME_GRADIENT = "bg-gradient-to-r from-[#65defc] to-[#938aff]";
+
+/** The popup's section labels (スクコネ, 出演者): a #73a1ff pill with white text. */
+function SectionLabel({ children }: { children: ReactNode }) {
+  return <div className="mb-1.5 mt-3 inline-block rounded-full bg-[#73a1ff] px-3 py-0.5 font-jp text-[11px] font-bold text-white first:mt-1">{children}</div>;
+}
+
+/** CommonRadioButton row: label + options, each a ring (#e7e9ea) holding a gradient dot when on. */
 function RadioRow<T extends string | number>({
   label,
   value,
@@ -459,24 +516,31 @@ function RadioRow<T extends string | number>({
         {label}
       </div>
       <div className="flex flex-1 gap-1" role="radiogroup">
-        {options.map((o) => (
-          <button
-            key={String(o.value)}
-            type="button"
-            role="radio"
-            aria-checked={value === o.value}
-            disabled={o.disabled}
-            title={o.title}
-            onClick={() => onChange(o.value)}
-            className={`flex-1 rounded-full border px-2 py-1 font-jp text-[11px] transition disabled:cursor-not-allowed disabled:opacity-35 ${
-              value === o.value
-                ? "border-amber-400 bg-amber-500 font-bold text-black"
-                : "border-slate-700 text-slate-300 enabled:hover:border-slate-500 enabled:hover:text-white"
-            }`}
-          >
-            {o.label}
-          </button>
-        ))}
+        {options.map((o) => {
+          const on = value === o.value;
+          return (
+            <button
+              key={String(o.value)}
+              type="button"
+              role="radio"
+              aria-checked={on}
+              disabled={o.disabled}
+              title={o.title}
+              onClick={() => onChange(o.value)}
+              className={`group/radio flex flex-1 items-center gap-1.5 rounded-full px-1 py-1 text-left font-jp text-[11px] transition disabled:cursor-not-allowed disabled:opacity-35 ${
+                on ? "text-white" : "text-slate-300 enabled:hover:text-white"
+              }`}
+            >
+              <span
+                className={`flex h-4 w-4 shrink-0 items-center justify-center rounded-full border-2 transition ${
+                  on ? "border-slate-200" : "border-slate-600 group-enabled/radio:group-hover/radio:border-slate-400"                }`}
+              >
+                {on && <span className={`h-2 w-2 rounded-full ${GAME_GRADIENT}`} />}
+              </span>
+              {o.label}
+            </button>
+          );
+        })}
       </div>
     </div>
   );
@@ -510,18 +574,23 @@ function Popup({
         onClick={(e) => e.stopPropagation()}
         className="flex max-h-full w-full max-w-md flex-col overflow-hidden rounded-2xl border border-slate-700 bg-[#111723] shadow-2xl outline-none"
       >
-        <div className="flex items-baseline gap-2 border-b border-slate-800 px-4 py-2.5">
-          <span className="font-jp text-sm font-bold text-white">{title}</span>
+        {/* HeaderArea: the gradient, with title_deco_01's faint white diamonds on the left */}
+        <div className={`relative flex items-center justify-center overflow-hidden py-2.5 ${GAME_GRADIENT}`}>
+          <span aria-hidden className="absolute -left-4 top-1/2 h-12 w-12 -translate-y-1/2 rotate-45 bg-white/10" />
+          <span aria-hidden className="absolute left-5 top-1/2 h-12 w-12 -translate-y-1/2 rotate-45 bg-white/10" />
+          <span aria-hidden className="absolute left-14 -top-7 h-12 w-12 rotate-45 bg-white/[0.07]" />
+          <span className="relative font-jp text-sm font-bold text-white drop-shadow-sm">{title}</span>
         </div>
         <div className="flex-1 overflow-y-auto px-4 py-2">{children}</div>
         <div className="grid grid-cols-3 gap-2 border-t border-slate-800 px-4 py-2.5 font-jp text-xs">
-          <button type="button" onClick={onReset} className="rounded-full border border-slate-600 py-1.5 text-slate-200 hover:bg-slate-800">
-            {t.reset}
-          </button>
+          {/* ButtonArea, in the game's order */}
           <button type="button" onClick={onCancel} className="rounded-full border border-slate-600 py-1.5 text-slate-200 hover:bg-slate-800">
             {t.cancel}
           </button>
-          <button type="button" onClick={onOk} className="rounded-full bg-amber-500 py-1.5 font-bold text-black hover:bg-amber-400">
+          <button type="button" onClick={onReset} className="rounded-full border border-slate-600 py-1.5 text-slate-200 hover:bg-slate-800">
+            {t.reset}
+          </button>
+          <button type="button" onClick={onOk} className={`rounded-full py-1.5 font-bold text-white shadow hover:brightness-110 ${GAME_GRADIENT}`}>
             {t.ok}
           </button>
         </div>
@@ -582,6 +651,12 @@ export default function LiveBrowser({ open, currentLiveId, onClose }: LiveBrowse
     list.sort((a, b) => (descending ? startMs(b) - startMs(a) : startMs(a) - startMs(b)));
     return list;
   }, [index, filter, descending]);
+  // each type tab's count under the rest of the filter
+  const typeCounts = useMemo(
+    () =>
+      LIVE_TYPE_TABS.map((liveType) => (index ? index.lives.filter((l) => matches(l, { ...filter, liveType })).length : 0)),
+    [index, filter],
+  );
   const viewerCount = index?.lives.filter((l) => l.viewer).length ?? 0;
 
   // Focus moves into the browser while it's open and goes back to the opener when it closes.
@@ -696,19 +771,41 @@ export default function LiveBrowser({ open, currentLiveId, onClose }: LiveBrowse
         </header>
 
         <div ref={listRef} className="flex-1 overflow-y-auto overscroll-contain px-3 pb-6 sm:px-4">
+          {/* The viewer's own: the game lists both types together and splits them only in the filter
+              popup's LIVE種類. These tabs set that same value, styled after its CommonTabButtons. */}
+          <div role="tablist" aria-label={t.liveType} className="sticky top-0 z-10 -mx-3 flex bg-[#0b0e14] px-3 sm:-mx-4 sm:px-4">
+            {LIVE_TYPE_TABS.map((liveType, i) => {
+              const active = filter.liveType === liveType;
+              return (
+                <button
+                  key={liveType}
+                  type="button"
+                  role="tab"
+                  aria-selected={active}
+                  onClick={() => setStored((s) => ({ ...s, filter: withLiveType(s.filter, liveType) }))}
+                  className={`relative flex flex-1 items-baseline justify-center gap-1.5 border-b px-2 pb-2 pt-2.5 font-jp text-sm transition sm:flex-none sm:px-4 ${
+                    active ? "border-transparent font-bold text-white" : "border-slate-800 text-slate-400 hover:text-slate-200"
+                  }`}
+                >
+                  {LIVE_TYPE_NAMES[liveType] || t.tabAll}
+                  {index && <span className={`text-[11px] font-normal ${active ? "text-slate-300" : "text-slate-500"}`}>{typeCounts[i]}</span>}
+                  {active && <span className={`absolute inset-x-0 bottom-[-1px] h-0.5 rounded-full ${GAME_GRADIENT}`} />}
+                </button>
+              );
+            })}
+            <div className="hidden flex-1 border-b border-slate-800 sm:block" />
+          </div>
           {/* archiveHeaderNode: the list's first row */}
           <div className="flex items-center gap-2 py-2.5">
-            <span className="font-jp text-xs text-slate-400">
-              {["", "Fes×LIVE · ", "With×MEETS · "][filter.liveType]}
-              {index ? t.count(shown.length) : ""}
-            </span>
+            <span className="font-jp text-xs text-slate-400">{index ? t.count(shown.length) : ""}</span>
             <div className="ml-auto flex items-center gap-1.5">
               <button
                 type="button"
                 onClick={openFilter}
                 disabled={!index}
                 className={`flex items-center gap-1 rounded-full border px-2.5 py-1 font-jp text-xs transition ${
-                  filtering ? "border-amber-400 bg-amber-500/15 text-amber-200" : "border-slate-700 text-slate-300 hover:border-slate-500 hover:text-white"
+                  // FilterBackgroundImage (gradient) while a filter is set, NoneFilterBackgroundImage (grey) otherwise
+                  filtering ? `border-transparent font-bold text-white shadow ${GAME_GRADIENT}` : "border-slate-700 text-slate-300 hover:border-slate-500 hover:text-white"
                 }`}
                 title={t.filter}
               >
@@ -758,16 +855,12 @@ export default function LiveBrowser({ open, currentLiveId, onClose }: LiveBrowse
               setPopup(null);
             }}
           >
-            <div className="mb-1 mt-1 font-jp text-[11px] font-semibold text-slate-400">{t.liveType}</div>
+            <SectionLabel>{t.liveType}</SectionLabel>
             <RadioRow
               label={t.type}
               value={draftFilter.liveType}
-              onChange={(v) => setDraftFilter((f) => ({ ...f, liveType: v, after: v === 2 ? f.after : 0 }))}
-              options={[
-                { value: 0 as LiveType, label: t.any },
-                { value: 1 as LiveType, label: "Fes×LIVE" },
-                { value: 2 as LiveType, label: "With×MEETS" },
-              ]}
+              onChange={(v) => setDraftFilter((f) => withLiveType(f, v))}
+              options={LIVE_TYPE_TABS.map((value) => ({ value, label: LIVE_TYPE_NAMES[value] || t.any }))}
             />
             <RadioRow
               label={t.afterRow}
@@ -777,7 +870,23 @@ export default function LiveBrowser({ open, currentLiveId, onClose }: LiveBrowse
                 value, label, disabled: draftFilter.liveType !== 2, title: draftFilter.liveType !== 2 ? t.afterTip : undefined,
               }))}
             />
-            <div className="mb-1 mt-3 font-jp text-[11px] font-semibold text-slate-400">{t.members}</div>
+            <SectionLabel>{t.dataSection}</SectionLabel>
+            {(
+              [
+                ["viewer", t.dataViewer, t.dataViewerTip],
+                ["motion", t.dataMotion, t.dataMotionTip],
+                ["video", t.dataVideo, t.dataVideoTip],
+              ] as const
+            ).map(([key, label, tip]) => (
+              <RadioRow
+                key={key}
+                label={<span title={tip}>{label}</span>}
+                value={draftFilter[key]}
+                onChange={(v) => setDraftFilter((f) => ({ ...f, [key]: v }))}
+                options={([[0, t.any], [1, t.have], [2, t.haveNot]] as [Have, string][]).map(([value, label]) => ({ value, label, title: tip }))}
+              />
+            ))}
+            <SectionLabel>{t.members}</SectionLabel>
             {index.filterableCharacters.map((c) => (
               <RadioRow
                 key={c.characterId}
@@ -796,16 +905,6 @@ export default function LiveBrowser({ open, currentLiveId, onClose }: LiveBrowse
                 ]}
               />
             ))}
-            <div className="mb-1 mt-3 font-jp text-[11px] font-semibold text-slate-400">{t.viewerSection}</div>
-            <label className="flex items-center gap-2 py-1 font-jp text-xs text-slate-300">
-              <input
-                type="checkbox"
-                checked={draftFilter.viewerOnly}
-                onChange={(e) => setDraftFilter((f) => ({ ...f, viewerOnly: e.target.checked }))}
-                className="accent-amber-500"
-              />
-              {t.viewerOnly}
-            </label>
           </Popup>
         )}
 
