@@ -953,8 +953,8 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
       stage?.setOnAir(false);
     }
     if (stage) {
+      if (stage.fanCamActive) stage.fanCam(null); // hands the view back (orbiting, the viewer's fov)
       stage.follow = cid;
-      stage.fanCamActive = false;
       stage.setCamera(camera);
     }
   }, [camera]);

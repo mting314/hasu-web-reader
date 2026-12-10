@@ -59,11 +59,6 @@ function rowAt<T extends [number, ...unknown[]]>(rows: T[], t: number): number {
   return found;
 }
 
-/** The switcher's program camera type at t (CameraType: 1 Fixed, 3 Virtual, 4 CameraMan, 10 Timeline, ...), or null before its first state. */
-export function programCameraType(cam: CameraJson, t: number): number | null {
-  return programCamera(cam, t)?.[0] ?? null;
-}
-
 /** The switcher's program camera at t: [CameraType, camera id], or null before its first state. */
 export function programCamera(cam: CameraJson, t: number): [number, number] | null {
   const s = rowAt(cam.switch, t);

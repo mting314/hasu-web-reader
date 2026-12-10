@@ -14,8 +14,9 @@
  *   1 s (LateUpdate).
  */
 import * as THREE from "three";
-import { qmul, qrot, type Quat, type Vec3 } from "./humanoid";
-import type { CameraPose } from "./broadcastCamera";
+import { qconj, qmul, qrot, type Quat, type Vec3 } from "./humanoid";
+import { unityEuler, type CameraPose } from "./broadcastCamera";
+import { deltaAngle, smoothDamp } from "./unityMath";
 
 const R2D = 180 / Math.PI;
 const FIXED_DT = 0.02; // TimeManager's fixed step
@@ -37,8 +38,11 @@ export const IDOL_CAMERA = {
   nonTrace: { position: [0, 0.856, 6.223] as Vec3, euler: [2, 180, 0] as Vec3, fov: 41.781 },
 };
 
-/** 3d_cameraparam_35…39 focusCameraAreaLimit (IsFocusableChecker.IsInFocusableArea, strict). */
-const FOCUS_AREA = { min: [-5, -0.01, -10], max: [5, 10, 10] };
+/**
+ * 3d_cameraparam_35…39 focusCameraAreaLimit on the hips' x and z (IsFocusableChecker.IsInFocusableArea,
+ * strict). Its y bounds (−0.01, 10) test the avatar root's height, which stays at the floor here.
+ */
+const FOCUS_AREA = { min: [-5, -10], max: [5, 10] };
 
 /** AudienceRoot's rotation (0, 1, 0, 0): the idol camera's parent turns 180° about y. */
 const AUDIENCE_ROOT: Quat = [0, 1, 0, 0];
@@ -46,11 +50,8 @@ const AUDIENCE_ROOT: Quat = [0, 1, 0, 0];
 const _e = new THREE.Euler(0, 0, 0, "YXZ");
 const _q = new THREE.Quaternion();
 
-/** Unity's Quaternion.Euler(x, y, z) in degrees (q = qy · qx · qz, three's "YXZ"). */
-function euler(x: number, y: number, z: number): Quat {
-  _q.setFromEuler(_e.set(x / R2D, y / R2D, z / R2D, "YXZ"));
-  return [_q.x, _q.y, _q.z, _q.w];
-}
+/** Unity's Quaternion.Euler(x, y, z) in degrees. */
+const euler = (x: number, y: number, z: number): Quat => unityEuler([x, y, z]);
 
 /** Unity's quaternion.eulerAngles (degrees, ZXY decomposition). */
 function eulerAngles(q: Quat): Vec3 {
@@ -58,19 +59,10 @@ function eulerAngles(q: Quat): Vec3 {
   return [_e.x * R2D, _e.y * R2D, _e.z * R2D];
 }
 
-const conj = (q: Quat): Quat => [-q[0], -q[1], -q[2], q[3]];
 const sub = (a: Vec3, b: Vec3): Vec3 => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
 const add = (a: Vec3, b: Vec3): Vec3 => [a[0] + b[0], a[1] + b[1], a[2] + b[2]];
 const len = (a: Vec3) => Math.hypot(a[0], a[1], a[2]);
 const clamp = (x: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, x));
-
-/** Unity's Mathf.DeltaAngle: the shortest signed difference target − current, in degrees. */
-function deltaAngle(current: number, target: number): number {
-  let d = (target - current) % 360;
-  if (d > 180) d -= 360;
-  if (d < -180) d += 360;
-  return d;
-}
 
 /** Unity's quaternion nlerp(identity, q, t) (Quaternion.Lerp: normalized, along the shorter way). */
 function nlerpFromIdentity(q: Quat, t: number): Quat {
@@ -83,29 +75,6 @@ function nlerpFromIdentity(q: Quat, t: number): Quat {
 /** Quaternion.Angle(identity, q) in degrees. */
 const angleFromIdentity = (q: Quat) => 2 * Math.acos(Math.min(1, Math.abs(q[3]))) * R2D;
 
-/** Unity's SmoothDamp (no speed limit) on any number of components, in place, with its overshoot clamp. */
-function smoothDamp(cur: number[], vel: number[], target: number[], smoothTime: number, dt: number) {
-  const st = Math.max(0.0001, smoothTime);
-  const omega = 2 / st;
-  const x = omega * dt;
-  const exp = 1 / (1 + x + 0.48 * x * x + 0.235 * x * x * x);
-  const out = cur.map((c, i) => {
-    const change = c - target[i];
-    const temp = (vel[i] + omega * change) * dt;
-    vel[i] = (vel[i] - omega * temp) * exp;
-    return target[i] + (change + temp) * exp;
-  });
-  let dot = 0;
-  for (let i = 0; i < cur.length; i++) dot += (target[i] - cur[i]) * (out[i] - target[i]);
-  if (dot > 0) {
-    for (let i = 0; i < cur.length; i++) {
-      out[i] = target[i];
-      vel[i] = 0;
-    }
-  }
-  for (let i = 0; i < cur.length; i++) cur[i] = out[i];
-}
-
 /** A member's head and hips (Unity world), or null while she isn't drawn. */
 export interface FocusTarget {
   head: Vec3;
@@ -116,7 +85,7 @@ export interface FocusTarget {
 export function focusable(t: FocusTarget | null): t is FocusTarget {
   if (!t) return false;
   const p = t.hips;
-  return p[0] > FOCUS_AREA.min[0] && p[0] < FOCUS_AREA.max[0] && p[2] > FOCUS_AREA.min[2] && p[2] < FOCUS_AREA.max[2];
+  return p[0] > FOCUS_AREA.min[0] && p[0] < FOCUS_AREA.max[0] && p[2] > FOCUS_AREA.min[1] && p[2] < FOCUS_AREA.max[1];
 }
 
 /**
@@ -154,28 +123,43 @@ export class IdolCamera {
 
   /** CalculateDefaultLocalRotation: the head's pitch and yaw in the camera's own frame, clamped. */
   private angles(head: Vec3): [number, number] {
-    const v = qrot(this.gapRot, qrot(conj(this.worldRot()), sub(head, this.camPos))); // gapRot · InverseTransformPoint
+    const v = qrot(this.gapRot, qrot(qconj(this.worldRot()), sub(head, this.camPos))); // gapRot · InverseTransformPoint
     const pitch = clamp(Math.atan2(v[1], v[2]) * R2D, -IDOL_CAMERA.rotationRange[0] / 2, IDOL_CAMERA.rotationRange[0] / 2);
     const yaw = clamp(Math.atan2(v[0], v[2]) * R2D, -IDOL_CAMERA.rotationRange[1] / 2, IDOL_CAMERA.rotationRange[1] / 2);
     return [this.f[0] + deltaAngle(this.f[0], pitch), this.f[1] + deltaAngle(this.f[1], yaw)];
   }
 
-  /** IdolFrontCraneCamera.Reset: the gaps cleared, the camera straight out from the head, no damping. */
-  private snap(head: Vec3) {
-    this.gapRot = [0, 0, 0, 1];
-    this.gapVec = [0, 0, 0];
-    this.camPos = add(head, [0, 0, IDOL_CAMERA.distance]);
+  /**
+   * IdolFrontCraneCamera.Reset: the camera straight out from the head, no damping, the player's gaps
+   * cleared. A jump of the viewer's clock (a seek, a loop wrap, a step back) snaps the same way but keeps
+   * the player's pan and track, which the game has no reason to drop.
+   */
+  private snap(head: Vec3, clearGaps: boolean) {
+    if (clearGaps) {
+      this.gapRot = [0, 0, 0, 1];
+      this.gapVec = [0, 0, 0];
+    }
+    this.localRot = [0, 0, 0, 1]; // measure from straight on, not from the old rotation
+    this.f = [0, 0];
+    this.camPos = add(add(head, this.gapVec), [0, 0, IDOL_CAMERA.distance]);
     this.fp = [...head];
     this.fpVel = [0, 0, 0];
     const a = this.angles(head);
-    this.localRot = euler(-a[0], a[1], 0);
+    this.localRot = qmul(this.gapRot, euler(-a[0], a[1], 0));
     this.f = [...a];
     this.fVel = [0, 0];
   }
 
   private follow(head: Vec3, dt: number) {
     const a = this.angles(head);
-    smoothDamp(this.f, this.fVel, a, IDOL_CAMERA.followSpeed, dt);
+    // Mathf.SmoothDampAngle per axis (angles() already unwrapped the target next to the current value)
+    for (const i of [0, 1]) {
+      const f = [this.f[i]];
+      const v = [this.fVel[i]];
+      smoothDamp(f, v, [a[i]], IDOL_CAMERA.followSpeed, dt);
+      this.f[i] = f[0];
+      this.fVel[i] = v[0];
+    }
     this.localRot = qmul(this.gapRot, euler(-this.f[0], this.f[1], 0));
     smoothDamp(this.fp, this.fpVel, head, IDOL_CAMERA.followSpeed, dt);
     this.camPos = add(add(this.fp, this.gapVec), [0, 0, IDOL_CAMERA.distance]);
@@ -202,10 +186,10 @@ export class IdolCamera {
     const dt = t === this.lastT ? Math.min(realDt, 0.1) : t - this.lastT;
     this.lastT = t;
     if (!this.tracing || !(dt >= 0 && dt < 0.5)) {
-      // the target became focusable (ResetPositionImmediately), or the clock jumped
-      this.tracing = true;
+      // the target became focusable (ResetPositionImmediately: a full reset), or the clock jumped
       this.acc = 0;
-      this.snap(target.head);
+      this.snap(target.head, !this.tracing);
+      this.tracing = true;
     } else {
       this.acc += dt;
       for (; this.acc >= FIXED_DT; this.acc -= FIXED_DT) this.follow(target.head, FIXED_DT);
@@ -255,11 +239,13 @@ export class BroadcastTargetCamera {
   private lastT = NaN;
   private started = false;
 
-  step(target: FocusTarget | null, t: number): CameraPose {
+  /** The camera at time t, or null (hold the last view) if it comes on air before its member can be focused. */
+  step(target: FocusTarget | null, t: number): CameraPose | null {
     const rotation = euler(0, 180, 0);
     const dt = t - this.lastT;
     this.lastT = t;
     if (!focusable(target)) {
+      if (!this.started) return null;
       // followers off: the position stays where it was, the fov goes back to the default
       this.fov = TARGET_CAMERA.hiddenFov;
       return { position: add(this.pos, TARGET_CAMERA.offset), rotation, fov: this.fov };
@@ -354,7 +340,8 @@ export class IdolCameraInput {
     const cam = this.cam();
     if (!this.enabled || !cam) return;
     e.preventDefault();
-    cam.zoom(-e.deltaY); // scrolling up = fingers apart = in
+    const px = e.deltaMode === 1 ? 33 : e.deltaMode === 2 ? 800 : 1; // lines / pages to pixels
+    cam.zoom(-e.deltaY * px); // scrolling up = fingers apart = in
     this.changed();
   };
 

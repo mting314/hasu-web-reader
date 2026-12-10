@@ -2074,7 +2074,7 @@ export class LiveStage {
         const alpha = this.follow !== null && m.cid !== this.follow ? this.othersOpacity : 1;
         const shown = m.visible && alpha > 0.01;
         rig.model.visible = shown;
-        m.drawnAlpha = shown ? alpha : 0; // fan-cam occluders are hidden per view, in prepareView
+        m.drawnAlpha = shown ? alpha : 0;
         if (shown) {
           this.setLook(rig, this.plain, alpha);
           this.applyPose(rig, pose);
@@ -2154,8 +2154,12 @@ export class LiveStage {
         if (delta.lengthSq() > 1e-8) this.dirty = true;
       }
     }
+    this.boneCache.clear(); // the members are posed: bone positions for this frame's cameras
     if (this.fanCamActive && this.follow !== null) {
-      this.applyCameraPose(this.idolCam.step(this.focusTarget(this.follow), t, dt));
+      const target = this.focusTarget(this.follow);
+      this.applyCameraPose(this.idolCam.step(target, t, dt));
+      // split view mirrors the main camera through the orbit target: keep it on her head
+      if (target) this.controls.target.set(-target.head[0], target.head[1], target.head[2]);
       if (this.idolCam.settling) this.dirty = true;
     } else if (this.onAir && (this.cameraTrack || this.timelineCams)) this.applyBroadcastCamera(t);
     else this.controls.update();
@@ -2196,7 +2200,6 @@ export class LiveStage {
     const current = seg && list.includes(seg.timeline) ? seg.timeline : null;
     cams.keep(current, next && list.includes(next.timeline) && next.start - t < 30 ? next.timeline : null);
     if (!current) return null;
-    this.boneCache.clear();
     return cams.pose(current, t - seg.start, (cid, bone) => this.boneWorld(cid, bone));
   }
 
