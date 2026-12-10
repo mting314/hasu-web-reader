@@ -534,6 +534,22 @@ class CostumeExporter:
             self.notes.append(f"SMR {go.m_Name}: no node or mesh, skipped")
             return
         mesh = mesh_r.read()
+        # Material slots, resolved before anything is written. A few bodies keep a template's face meshes
+        # under the head with every slot empty (Tsuzuri's 3005102203); exported, they drew in glTF's default
+        # white over her face. They have nothing to draw with, so they're left out (what the game shows for them
+        # is unchecked: that costume isn't in any recording). Empty slots among filled ones would shift the
+        # primitives off their Unity slot indices, which tracks address, and a slot whose material won't load is
+        # a broken export, not an empty slot: both stop the export.
+        slots = []
+        for k in range(len(mesh.m_SubMeshes)):
+            pptr = r.m_Materials[k] if k < len(r.m_Materials) else None
+            slots.append(pptr.deref() if pptr is not None and pptr.m_PathID else None)
+        if not any(slots):
+            self.notes.append(f"SMR {go.m_Name}: no materials, skipped")
+            return
+        if not all(slots):
+            empty = [k for k, s in enumerate(slots) if s is None]
+            raise ValueError(f"SMR {go.m_Name}: material slots {empty} empty among filled ones")
         h = MeshHandler(mesh)
         h.process()
         V = h.m_VertexCount
@@ -631,9 +647,7 @@ class CostumeExporter:
             tri = tri[:, [0, 2, 1]]
             idx_acc = self.out.accessor(tri.reshape(-1, 1), USHORT if V <= 65535 else UINT, "SCALAR", 34963)
             p = G.Primitive(attributes=G.Attributes(**attrs), indices=idx_acc, mode=4)
-            mr = try_deref(mats[k]) if k < len(mats) else None
-            if mr is not None:
-                p.material = self.material(mr)
+            p.material = self.material(slots[k])
             if targets:
                 p.targets = [G.Attributes(**t) for t in targets]
             prims.append(p)
@@ -659,7 +673,7 @@ class CostumeExporter:
             "unity_triangles": int(sum(s.indexCount for s in mesh.m_SubMeshes) // 3), "vertices": int(V),
             "triangles": int(tri_total), "submeshes": len(mesh.m_SubMeshes), "bones": len(joints_nodes),
             "morphs": len(targets), "enabled": bool(r.m_Enabled),
-            "materials": [self.out.g.materials[p.material].name for p in prims if p.material is not None],
+            "materials": [self.out.g.materials[p.material].name for p in prims],
         })
 
     # -- main --------------------------------------------------------------
@@ -712,9 +726,10 @@ def check(glb: Path, report: list[dict]) -> list[str]:
     """Counts in the written GLB vs. the Unity Mesh objects, and bind matrices vs. the rest pose."""
     problems = []
     j = glb_json(glb)
-    by_name = {m["name"]: m for m in j["meshes"]}
+    # by renderer node: mesh names repeat (a template's face meshes beside the costume's own: two `Brow`s)
+    by_node = {n["name"]: j["meshes"][n["mesh"]] for n in j["nodes"] if "mesh" in n}
     for r in report:
-        m = by_name.get(r["mesh"])
+        m = by_node.get(r["node"])
         if m is None:
             problems.append(f"{r['mesh']}: missing from GLB")
             continue
