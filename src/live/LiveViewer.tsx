@@ -1,6 +1,6 @@
-import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent, type ReactNode } from "react";
 import {
-  Bone, BookmarkPlus, ChevronLeft, ChevronRight, Circle, Crosshair, Eye, EyeOff, FlipHorizontal2, Gauge, Info, LayoutGrid, Maximize2, Minimize2, Minus, Pause, Play, Plus, Repeat,
+  Bone, BookmarkPlus, ChevronLeft, ChevronRight, Circle, Crosshair, Eye, EyeOff, FlipHorizontal2, Gauge, Info, Keyboard, LayoutGrid, Maximize2, Minimize2, Minus, Pause, Play, Plus, Repeat,
   RotateCcw, RotateCw, Settings, Shirt, Square, StepBack, StepForward, Users, Video, Volume2, VolumeX, X,
 } from "lucide-react";
 import { ChunkStore, type LiveIndex } from "./motion";
@@ -8,6 +8,7 @@ import { LiveStage, MEMBER_COLORS, isTouch, type CameraPreset } from "./LiveStag
 import { PlaybackClock } from "./clock";
 import Minimap from "./Minimap";
 import ShareButton from "./ShareButton";
+import { ShortcutsDialog, type MouseHint, type ShortcutGroup } from "./ShortcutsDialog";
 import { fmt, fmtSec } from "./format";
 import { MoveArrows, cueMemberFor, leadFor } from "./moves";
 import { MoveCue, MoveTicks, useMoves } from "./MoveCues";
@@ -471,6 +472,13 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
     return () => mq.removeEventListener("change", on);
   }, []);
   const [chromeShown, setChromeShown] = useState(true);
+  /** The keyboard shortcuts dialog (? or the keyboard button) is open. */
+  const [shortcutsOpen, setShortcutsOpen] = useState(false);
+  const closeShortcuts = useCallback(() => setShortcutsOpen(false), []);
+  const openShortcuts = (e: ReactMouseEvent<HTMLButtonElement>) => {
+    e.currentTarget.blur(); // Space next is play/pause, not this button
+    setShortcutsOpen(true);
+  };
   /** The transport's gear panel is open (phones: speed, loop, mute, mirror, skeleton, record; With×MEETS on wide screens: speed and loop). */
   const [gearOpen, setGearOpen] = useState(false);
   const gearRef = useRef<HTMLDivElement>(null);
@@ -1490,6 +1498,13 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
       if (el && (el.tagName === "INPUT" || el.tagName === "TEXTAREA" || el.tagName === "SELECT")) return;
       if (e.metaKey || e.ctrlKey || e.altKey) return;
       const k = e.key.toLowerCase();
+      if (k === "?") {
+        e.preventDefault();
+        // not over another modal (the costume picker): a click in this one would dismiss it
+        if (!e.repeat && (shortcutsOpen || !document.querySelector('[aria-modal="true"]'))) setShortcutsOpen((v) => !v);
+        return;
+      }
+      if (shortcutsOpen) return; // the dialog is in front (it closes on Escape)
       let handled = true;
       if (k === " ") togglePlay();
       else if (k === ",") step(-1);
@@ -1567,6 +1582,74 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
   // Speed, loop and the choreo toggles: in the transport row on wide screens, behind the gear on phones
   // (and speed and loop behind it on wide screens too for With×MEETS)
   // (inPanel: with their labels, which the row shows only on wide screens)
+  // The shortcuts dialog's rows: the keyboard handler's keys, with the same conditions (no mirror on a talk
+  // stream, no on-air key without a broadcast camera, …)
+  const shortcutGroups = (): ShortcutGroup[] => [
+    {
+      title: "Playback",
+      rows: [
+        { what: "Play / pause", keys: [["Space"]] },
+        { what: "Back / forward 5 s", keys: [["←"], ["→"]] },
+        { what: "Back / forward 1 s", keys: [["Shift", "←"], ["Shift", "→"]] },
+        { what: "Previous / next frame", keys: [[","], ["."]] },
+        { what: "Slower / faster", keys: [["["], ["]"]] },
+        { what: "Half speed while held", keys: [["Z"]] },
+        { what: "Quarter speed while held", keys: [["Shift", "Z"]] },
+      ],
+    },
+    {
+      title: "Loop",
+      rows: [
+        { what: "Set loop start", keys: [["A"]] },
+        { what: "Set loop end", keys: [["B"]] },
+        { what: "Loop on / off", keys: [["L"]] },
+        // C is the subtitles where the stream has them (the keyboard handler's order)
+        ...(subs ? [] : [{ what: "Clear the loop", keys: [["C"]] }]),
+        ...(choreo ? [{ what: "Save the loop to Practice loops", keys: [["S"]] }] : []),
+      ],
+    },
+    {
+      title: "Camera",
+      rows: [
+        { what: "Front, back, left, right, top", keys: [["1"], ["5"]], range: true },
+        ...(hasOnAir ? [{ what: "On air (the broadcast's cameras)", keys: [["6"]] }] : []),
+        ...(fixedViews.length ? [{ what: "Arena view", keys: [["7"]] }, { what: "Stand view", keys: [["8"]] }] : []),
+        { what: "Stop following", keys: [["F"]] },
+        { what: "Fan cam on the member you follow", keys: [["V"]] },
+      ],
+    },
+    {
+      title: "View",
+      rows: [
+        ...(subs ? [{ what: "Subtitles on / off", keys: [["C"]] }] : []),
+        { what: "Plain colours (no costume detail)", keys: [["P"]] },
+        ...(choreo
+          ? [
+              { what: "Mirror", keys: [["M"]] },
+              { what: "Skeleton", keys: [["K"]] },
+              { what: "Formation minimap", keys: [["N"]] },
+              { what: "Split view: front and back", keys: [["D"]] },
+              { what: "Spin & walk cues", keys: [["W"]] },
+            ]
+          : []),
+        ...(index?.stage && !audioOnly ? [{ what: "3D stage", keys: [["T"]] }] : []),
+        ...(index?.covers?.length && !audioOnly ? [{ what: "The stream's still images", keys: [["I"]] }] : []),
+      ],
+    },
+    {
+      title: "General",
+      rows: [
+        ...(recSupported ? [{ what: "Record a clip", keys: [["R"]] }] : []),
+        { what: "Performance & diagnostics", keys: [["G"]] },
+        { what: "Keyboard shortcuts", keys: [["?"]] },
+      ],
+    },
+  ];
+  const mouseHints = (): MouseHint[] => [
+    { view: "Camera presets", gestures: "Drag to orbit, right-drag to pan, wheel to zoom" },
+    { view: fixedViews.length ? "Fan cam, Arena and Stand views" : "Fan cam", gestures: "Drag to turn, right-drag to slide, wheel to zoom" },
+  ];
+
   const label = (text: string, inPanel: boolean) => <span className={inPanel ? "" : "hidden wide:inline"}>{text}</span>;
   const speedButtons = RATES.map((r) => (
     <button
@@ -1791,6 +1874,15 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
           {/* full screen: clear of the safe area, and on a narrow stage below the camera bar (the bottom-left corner
               the page uses is under the transport there) */}
           <div className={`pointer-events-none absolute flex flex-wrap gap-1.5 text-xs ${fs ? (narrowStage ? `${SAFE_LEFT} ${SAFE_BELOW_BAR} max-w-[70%]` : SAFE_TOP_LEFT) : narrowStage ? "bottom-3 left-3 max-w-[55%]" : "left-3 top-3"}`}>
+            {/* keyboard shortcuts (?), ahead of the status pills; in full screen it hides with the other controls */}
+            <button
+              onClick={openShortcuts}
+              className={`rounded bg-black/60 px-1.5 py-0.5 text-slate-200 transition-opacity duration-300 hover:bg-black/80 touch:hidden ${chromeHidden ? "opacity-0" : "pointer-events-auto"}`}
+              aria-label="Keyboard shortcuts"
+              title="Keyboard shortcuts (?)"
+            >
+              <Keyboard size={14} />
+            </button>
             {playRate !== 1 && (
               <span className="rounded bg-black/70 px-1.5 py-0.5 text-amber-300">
                 {playRate}×{slowHeld && " (holding Z)"}
@@ -2115,6 +2207,14 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
             )}
             {/* the right end, as on YouTube: subtitles, then the volume */}
             <div className="ml-auto flex items-center gap-2">
+              <button
+                onClick={openShortcuts}
+                className="text-slate-400 hover:text-white touch:hidden"
+                aria-label="Keyboard shortcuts"
+                title="Keyboard shortcuts (?)"
+              >
+                <Keyboard size={17} />
+              </button>
               {subs && (
                 // where YouTube has it: the play bar's right end, next to the volume
                 <button
@@ -2448,14 +2548,14 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
           </section>
         )}
         <section className="px-3 py-2 text-xs leading-5 text-slate-500">
-          <div className="touch:hidden">
-            <div><kbd>Space</kbd> play · <kbd>,</kbd>/<kbd>.</kbd> frame · <kbd>←</kbd>/<kbd>→</kbd> ±5s (<kbd>Shift</kbd> ±1s)</div>
-          <div><kbd>[</kbd>/<kbd>]</kbd> speed · hold <kbd>Z</kbd> 0.5× (<kbd>Shift</kbd> 0.25×) · {subs ? <><kbd>A</kbd>/<kbd>B</kbd>/<kbd>L</kbd> loop · <kbd>C</kbd> subtitles</> : <><kbd>A</kbd>/<kbd>B</kbd>/<kbd>L</kbd>/<kbd>C</kbd> loop</>}{choreo && <> · <kbd>S</kbd> save loop</>}</div>
-          <div>{choreo && <><kbd>M</kbd> mirror · <kbd>K</kbd> skeleton · </>}<kbd>P</kbd> plain{choreo && <> · <kbd>N</kbd> minimap</>} · <kbd>1</kbd>–<kbd>5</kbd> cameras{hasOnAir ? <> · <kbd>6</kbd> on air</> : null}{fixedViews.length ? <> · <kbd>7</kbd> arena · <kbd>8</kbd> stand</> : null} · <kbd>F</kbd> unfollow · <kbd>V</kbd> fan cam{choreo && <> · <kbd>D</kbd> split</>}</div>
-          <div>{choreo && <><kbd>W</kbd> spin &amp; walk cues · </>}{!audioOnly && <><kbd>T</kbd> 3D stage · </>}{index?.covers?.length && !audioOnly ? <><kbd>I</kbd> still images · </> : null}<kbd>R</kbd> record · <kbd>G</kbd> performance</div>
-          <div>Drag to orbit, right-drag to pan, wheel to zoom. Fan cam, Arena and Stand views: drag to turn, right-drag to slide, wheel to zoom.</div>
-            </div>
-            <div className="hidden touch:block">Drag to orbit, pinch to zoom, drag with two fingers to pan. Fan cam: drag to turn, pinch to zoom, drag with two fingers to slide.</div>
+          <button
+            onClick={openShortcuts}
+            className="flex items-center gap-1.5 text-slate-400 hover:text-white touch:hidden"
+          >
+            <Keyboard size={13} />
+            Keyboard shortcuts <kbd>?</kbd>
+          </button>
+          <div className="hidden touch:block">Drag to orbit, pinch to zoom, drag with two fingers to pan. Fan cam: drag to turn, pinch to zoom, drag with two fingers to slide.</div>
           <label className="mt-2 flex items-center gap-2">
             Audio sync
             <input
@@ -2491,6 +2591,7 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
       </aside>
 
       <LiveBrowser open={browserOpen} currentLiveId={liveId} onClose={() => setBrowserOpen(false)} />
+      {shortcutsOpen && <ShortcutsDialog groups={shortcutGroups()} mouse={mouseHints()} onClose={closeShortcuts} />}
 
       <audio
         ref={audioRef}

@@ -278,7 +278,7 @@ export function CostumePicker({ slot, name, override, members, recorded, liveId,
       </button>
       {open && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-3 backdrop-blur-sm">
-          <div ref={panelRef} className="flex h-[min(52rem,100%)] w-full max-w-6xl flex-col rounded-lg border border-slate-700 bg-slate-950 text-slate-200 shadow-2xl">
+          <div ref={panelRef} role="dialog" aria-modal="true" aria-label="Costume picker" className="flex h-[min(52rem,100%)] w-full max-w-6xl flex-col rounded-lg border border-slate-700 bg-slate-950 text-slate-200 shadow-2xl">
             <div className="flex items-center gap-2 border-b border-slate-800 px-4 py-2.5">
               <Shirt size={16} className="text-amber-300" />
               <div className="flex-1 font-medium">{castLabel(slot, name, override)}: {tab === "head" ? "head & hair" : "costume"}</div>
