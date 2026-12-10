@@ -123,7 +123,9 @@ live/
                            ic_arena, ic_sky, ic_focus, ic_view, ic_close, ic_not_allowed, sellect), from the APK's built-in
                            data (data.unity3d resources.assets); 8 files, ~6 KB
     face/icon_face_<id>_01.webp  the members' normal face icons the camera dial's idol list shows
-                           (the icon_face_* atlas bundle; 11 members, ~230 KB)
+                           (the icon_face_* atlas bundle, each sprite on its full 256 px canvas), plus
+                           icon_face_<id>_01_{64,96,128,192}.webp: Lanczos-shrunk copies for the dial's
+                           srcset; 11 members, 55 files, ~700 KB
   stage/3d_stage_02_timed.json, _timed.glb, _timed_<texture>.webp
                                             stage 02's fountain clocks (and their particle texture) and
                                             Shinkansen, run on the index.json dateTime

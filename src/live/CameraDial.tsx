@@ -21,6 +21,7 @@
  * member).
  */
 import { useState } from "react";
+import { assetUrl } from "../remoteAssets";
 import { MEMBER_COLORS } from "./LiveStage";
 import type { FixedView } from "./fixedCamera";
 
@@ -41,10 +42,26 @@ const ORDER: DialView[] = ["dynamic", "arena", "stand", "focus"];
 /** A cell's centre for scroll position p, relative to the disc's centre (y up), in canvas units. */
 const onArc = (p: number, r = RADIUS) => [r * Math.cos(Math.PI - p * Math.PI), r * Math.sin(Math.PI - p * Math.PI)];
 
+/**
+ * A member's icon as the game's CommonCharaIcon draws it: a white back, the face icon masked to the circle and a
+ * frame in her colour, all on one element's round edge (separate circles stacked on top of each other
+ * anti-alias their edges separately, leaving a light seam round the face). frame: the ring's width and size the
+ * icon's outer width, in pixels.
+ */
+function MemberIcon({ src, srcSet, size, color, frame }: { src: string; srcSet: string; size: number; color: string; frame: number }) {
+  return (
+    <span className="block h-full w-full overflow-hidden rounded-full bg-white" style={{ border: `${frame}px solid ${color}` }}>
+      {/* srcSet: copies already shrunk with Lanczos, so the browser picks one near the drawn size instead of
+          shrinking the 256 px icon itself (its filtering speckles the line art: hair, lashes) */}
+      <img src={src} srcSet={srcSet} sizes={`${size - 2 * frame}px`} alt="" className="h-full w-full object-cover" draggable={false} />
+    </span>
+  );
+}
+
 export function ViewButton({ uiBase, onClick, active }: { uiBase: string; onClick: () => void; active: boolean }) {
   return (
     <button onClick={onClick} className="flex flex-col items-center drop-shadow-[0_1px_3px_rgba(0,0,0,0.8)]" aria-label="Camera views" title="Camera: Dynamic / Arena / Stand views and the idol camera">
-      <img src={`${uiBase}/ic_view.png`} alt="" className={`h-7 w-7 ${active ? "" : "opacity-90"}`} />
+      <img src={assetUrl(`${uiBase}/ic_view.png`)} alt="" className={`h-7 w-7 ${active ? "" : "opacity-90"}`} />
       <span className="font-['Poppins'] text-[11px] font-medium leading-tight text-white">View</span>
     </button>
   );
@@ -55,6 +72,8 @@ export function CameraDial(props: {
   height: number;
   uiBase: string;
   iconUrl: (cid: number) => string;
+  /** The icon's copies at several widths, for srcSet ("url 64w, …"). */
+  iconSrcSet: (cid: number) => string;
   allowed: Record<DialView, boolean>;
   current: DialView | null;
   members: { characterId: number; name: string }[];
@@ -71,12 +90,11 @@ export function CameraDial(props: {
   const cx = w / 2;
   const cy = h + BELOW * s;
   const px = (v: number) => v * s;
-  const at = (dx: number, dy: number, size: number): React.CSSProperties => ({
-    left: cx + px(dx) - px(size) / 2,
-    top: cy - px(dy) - px(size) / 2,
-    width: px(size),
-    height: px(size),
-  });
+  // whole pixels: circles at fractional positions and sizes anti-alias their edges into a soft, uneven rim
+  const at = (dx: number, dy: number, size: number): React.CSSProperties => {
+    const d = Math.round(px(size));
+    return { left: Math.round(cx + px(dx) - d / 2), top: Math.round(cy - px(dy) - d / 2), width: d, height: d };
+  };
   const chosen = members.findIndex((m) => m.characterId === focused);
 
   return (
@@ -87,8 +105,8 @@ export function CameraDial(props: {
       {page === "types" ? (
         <>
           {/* the View icon in the middle closes the menu */}
-          <button className="absolute flex flex-col items-center justify-end" style={{ left: cx - px(60), top: cy - px(113) - px(110), width: px(120), height: px(110) }} onClick={props.onClose} aria-label="Close camera views">
-            <img src={`${uiBase}/ic_view.png`} alt="" style={{ width: px(70), height: px(70) }} />
+          <button key="view" className="absolute flex flex-col items-center justify-end" style={{ left: cx - px(60), top: cy - px(113) - px(110), width: px(120), height: px(110) }} onClick={props.onClose} aria-label="Close camera views">
+            <img src={assetUrl(`${uiBase}/ic_view.png`)} alt="" style={{ width: px(70), height: px(70) }} />
             <span className="font-['Poppins'] font-medium text-white" style={{ fontSize: Math.max(10, px(24)) }}>View</span>
           </button>
           {ORDER.map((v, i) => {
@@ -107,31 +125,31 @@ export function CameraDial(props: {
                 aria-pressed={on}
               >
                 {face ? (
-                  <img src={props.iconUrl(focused!)} alt="" className="h-full w-full rounded-full object-cover" style={{ boxShadow: `inset 0 0 0 ${px(6)}px ${MEMBER_COLORS[focused!]}` }} />
+                  <MemberIcon src={props.iconUrl(focused!)} srcSet={props.iconSrcSet(focused!)} size={Math.round(px(NODE))} color={MEMBER_COLORS[focused!]} frame={2} />
                 ) : (
                   <>
-                    <img src={`${uiBase}/${SPRITES[v]}.png`} alt="" className="object-contain" style={{ width: px(56), height: px(42), marginTop: px(20), opacity: ok ? 1 : 0.35 }} />
+                    <img src={assetUrl(`${uiBase}/${SPRITES[v]}.png`)} alt="" className="object-contain" style={{ width: px(56), height: px(42), marginTop: px(20), opacity: ok ? 1 : 0.35 }} />
                     <span className="font-['Poppins'] font-medium leading-none" style={{ fontSize: px(18), marginTop: px(6), opacity: ok ? 1 : 0.35 }}>
                       {LABELS[v]}
                     </span>
                   </>
                 )}
-                {!ok && <img src={`${uiBase}/ic_not_allowed.png`} alt="" className="absolute opacity-50" style={{ ...at(0, 0, 36), left: px(32), top: px(32) }} />}
+                {!ok && <img src={assetUrl(`${uiBase}/ic_not_allowed.png`)} alt="" className="absolute opacity-50" style={{ ...at(0, 0, 36), left: px(32), top: px(32) }} />}
               </button>
             );
           })}
         </>
       ) : (
         <>
-          <button className="absolute flex flex-col items-center justify-end" style={{ left: cx - px(60), top: cy - px(152) - px(110), width: px(120), height: px(110) }} onClick={() => setPage("types")} aria-label="Back to camera views">
-            <img src={`${uiBase}/ic_close.png`} alt="" style={{ width: px(70), height: px(70) }} />
+          <button key="back" className="absolute flex flex-col items-center justify-end" style={{ left: cx - px(60), top: cy - px(152) - px(110), width: px(120), height: px(110) }} onClick={() => setPage("types")} aria-label="Back to camera views">
+            <img src={assetUrl(`${uiBase}/ic_close.png`)} alt="" style={{ width: px(70), height: px(70) }} />
             <span className="font-['Noto_Sans_JP'] font-medium text-white" style={{ fontSize: Math.max(10, px(24)) }}>Back</span>
           </button>
           {chosen >= 0 && (() => {
             // the scroll point on the ring, under the chosen member
             const p = FOCUS_ARC.offset + FOCUS_ARC.interval * chosen;
             const [x, y] = onArc(p, RING / 2);
-            return <img src={`${uiBase}/sellect.png`} alt="" className="pointer-events-none absolute" style={{ ...at(x, y, 30), transform: `rotate(${90 - (180 - p * 180)}deg)` }} />;
+            return <img src={assetUrl(`${uiBase}/sellect.png`)} alt="" className="pointer-events-none absolute" style={{ ...at(x, y, 30), transform: `rotate(${90 - (180 - p * 180)}deg)` }} />;
           })()}
           {members.map((m, i) => {
             const [x, y] = onArc(FOCUS_ARC.offset + FOCUS_ARC.interval * i);
@@ -140,13 +158,13 @@ export function CameraDial(props: {
               <button
                 key={m.characterId}
                 onClick={() => props.onFocus(m.characterId)}
-                className={`absolute rounded-full bg-white ${props.onStage.has(m.characterId) ? "" : "opacity-50"}`}
-                style={{ ...at(x, y, MEMBER_ICON), boxShadow: `0 0 0 ${on ? px(5) : px(3)}px ${MEMBER_COLORS[m.characterId]}, 0 ${px(2)}px ${px(6)}px rgba(0,0,0,0.6)` }}
+                className={`absolute rounded-full shadow-[0_2px_6px_rgba(0,0,0,0.6)] ${props.onStage.has(m.characterId) ? "" : "opacity-50"}`}
+                style={at(x, y, MEMBER_ICON)}
                 aria-label={`Idol camera: ${m.name}`}
                 aria-pressed={on}
                 title={m.name}
               >
-                <img src={props.iconUrl(m.characterId)} alt="" className="h-full w-full rounded-full object-cover" />
+                <MemberIcon src={props.iconUrl(m.characterId)} srcSet={props.iconSrcSet(m.characterId)} size={Math.round(px(MEMBER_ICON))} color={MEMBER_COLORS[m.characterId]} frame={on ? 3 : 2} />
               </button>
             );
           })}
