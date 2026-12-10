@@ -19,6 +19,7 @@ Inputs (all git-ignored):
   the feslive thumbnails: MEGA `Assets/llll-assets-feslive.7z` (the asset server's
   /feslive/thumbnail_image/, 29 JPEGs), as the .7z or an extracted folder (--thumbs), and the
   With×MEETS ones: `Assets/llll-assets-with_meets.7z` (/with_meets/thumbnail_image/, 368; --wm-thumbs)
+  (the two neither archive has get a stand-in frame from the archive video: withmeets_frame_thumbnail.py)
   the exported lives: gs://hasu-web-reader-assets/live/*/index.json (or public/assets/live with
                                                 --local); each is matched to its archive by
                                                 `liveStart` = the archive's live_start_time
