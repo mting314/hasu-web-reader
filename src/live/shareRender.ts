@@ -21,6 +21,8 @@ const BITRATE = 2_500_000;
 
 export interface RenderStats {
   frames: number;
+  /** Frames drawn before the clip (not encoded) so the camera starts settled. */
+  prerollFrames: number;
   totalMs: number;
   /** Clip seconds per wall second: 2 = twice as fast as real time. */
   speed: number;
@@ -92,6 +94,12 @@ export async function renderClip(
   opts: {
     from: number;
     seconds: number;
+    /**
+     * Seconds drawn before `from` and not encoded, so a camera that eases (the On air timeline
+     * cameras' SmoothDamp, which snaps after a jump; follow and fan cam) starts the clip settled, as it
+     * would be in playback, instead of snapping on its first frame.
+     */
+    preroll?: number;
     ready: (t: number) => boolean;
     onProgress?: (done: number) => void;
     cancelled?: () => boolean;
@@ -121,6 +129,14 @@ export async function renderClip(
   await output.start();
 
   const frames = Math.round(opts.seconds * FPS);
+  // the pre-roll: drawn under the frozen frame at the clip's own frame rate, never encoded
+  const prerollFrames = Math.round(Math.max(0, Math.min(opts.preroll ?? 0, opts.from)) * FPS);
+  for (let k = prerollFrames; k > 0; k--) {
+    const t = opts.from - k / FPS;
+    while (!opts.ready(t)) await new Promise((r) => setTimeout(r, 50));
+    stage.update(t);
+    if (k % 4 === 0) await nextFrame(); // keep the page responsive
+  }
   const frameMs: number[] = [];
   let waitedMs = 0;
   let encodeWaitMs = 0;
@@ -165,6 +181,7 @@ export async function renderClip(
   const sorted = [...frameMs].sort((a, b) => a - b);
   const stats: RenderStats = {
     frames,
+    prerollFrames,
     totalMs: Math.round(totalMs),
     speed: +((opts.seconds * 1000) / totalMs).toFixed(2),
     frameMs: {

@@ -133,8 +133,15 @@ instances with dim 0 on the CPU (most fixtures are dark most of the time) and cu
 **Measured, set aside (2026-12-09).** In 竜胆祭 at 69:45 (92 beams, 73 pools) all their draws cost
 ~0.6 ms (front view: lights off 2.05 ms, beams only 2.30, full 2.64), so instancing would save ~0.4 ms.
 The pools' depth pass was the real cost (+3.1 ms per camera move for 37 draws), and that was the
-repeated matrix updates: fixed by #71 (K). Now that the pass is cheap, redrawing it when the moving
-lights move (their housings keep a stale pose in it today, a #64 follow-up) is affordable.
+repeated matrix updates: fixed by #71 (K).
+
+**Stale housings in the pools' depth: measured, left as is (2026-12-09).** The depth is redrawn only
+when a view's camera moves, so the 89 moving heads (of 156 fixtures in 竜胆祭) whose housings are
+receivers keep the pose they had then (a #64 follow-up). Redrawing it whenever one of them pans or
+tilts (tried on a branch, not merged) redraws it every frame during a song, +0.26–0.40 ms per frame,
+and changed nothing on screen: a second of playback with a still camera, stale depth vs a fresh
+redraw, was 0 px different in all 17 samples (BLAST!! front/back/top, then 14 moments across eight
+songs in four views). The housings hang at each light's source, where no floor pool lands.
 
 ### E. Bake the members' bone rotations offline
 
@@ -176,6 +183,16 @@ tell us on the CPU whether anything can exceed 1 this frame (no lit fixture, no 
 intensity over 1, no member highlight over 1). If not, render straight to the canvas like
 today's `bloom = false` path. Same image, no HDR target that frame.
 
+**Measured, skipped (2026-12-09).** 竜胆祭, 13 moments across the live, front view, Game: bloom's
+thresholded downsample was empty at 7 (nothing over 1, so bloom added nothing) and nearly empty at 5
+more; only the lit BLAST!! frame was really bright (1.6% of it). Bloom's own cost measured −0.12 to
++0.56 ms, mostly 0.1–0.25 ms (noise level), so G saves ~0.15 ms on about half the frames. Not worth it:
+detecting "nothing bright" on the CPU has to cover every source (DMX, lighting tracks, member
+highlights) or glow silently disappears, and a GPU readback lags a frame; and the no-bloom path isn't
+pixel-identical to the bloom path even where bloom adds nothing (34k–988k px differ, often a fixed
+~238k, probably the half-float 2× MSAA target vs drawing straight to the canvas; not looked into), so
+skipped frames would look slightly different. Phones and weak devices default to Light (bloom off).
+
 ### H. Move CPU work off the main thread
 
 The DMX engine (`dmx.ts`), motion chunk decoding and, if E isn't done, the humanoid solve are pure
@@ -196,7 +213,14 @@ states) back each frame, double-buffered, so input and rendering never wait on t
 ### J. Smaller things
 
 - Upload uniforms only when values change (lighting tracks and DMX write ~300 materials per frame;
-  most values are constant between cues).
+  most values are constant between cues). **Measured (2026-12-09):** the venue's renderer tracks are
+  only ~0.07 ms (reset + apply, 竜胆祭 and BGP), and three already skips GL uploads of unchanged values.
+  The cost was the members' avatar tracks (CharacterLighting): `AvatarTrackWriter` looked each
+  property up by name per track, member slot and material every frame and cloned every saved
+  original. **Done (#76):** a track's uniforms on a rig are bound once (`bindAvatarTrack`) and the
+  originals reuse one copy per uniform: BGP 47:32, 11 members, `lighting.update` 0.42 → 0.34 ms per
+  frame (median of three alternating runs), pixel-identical. A small win; most of the rest is the
+  per-frame clip mixing and the save/restore of every written uniform.
 - Share programs: give equal material configurations the same `customProgramCacheKey` so three
   doesn't compile duplicates (55 programs live at 47:32).
 - Split view renders the scene twice. In Light/Minimal, render the back view at half resolution.
@@ -265,9 +289,9 @@ autoload small; Cache API layer medium. Depends on the Quality presets (PR #30).
 | 5 | ~~K. World matrices once per frame~~ **done (#71)** | high (camera moves, split view) | low | none |
 | 6 | ~~L. Posing without whole-model matrix updates~~ **done (#72, #73)** | medium (every frame, scales with members) | low | none |
 | 7 | ~~F. Skip unseen members, tiny members' outlines~~ **done in Light/Minimal (#67)** | high in close-ups | low–medium | outlines only |
-| 8 | Redraw the pools' depth when the moving lights move (#64 follow-up, affordable after K) | correctness | low | none (fixes a stale pose) |
-| 9 | G. Skip bloom when nothing is bright | low–medium | low | none |
-| 10 | Lighting tracks: write only changed values (J) | low (0.4 ms) | low | none |
+| 8 | ~~Redraw the pools' depth when the moving lights move~~ measured: invisible (0 px in 17 samples) for +0.3 ms per frame, left as is (D) | | | |
+| 9 | ~~G. Skip bloom when nothing is bright~~ measured: ~0.15 ms on half the frames, not pixel-identical, skipped (G) | | | |
+| 10 | ~~Lighting tracks (J)~~ **done for the avatar tracks (#76)**: 0.42 → 0.34 ms; the venue's renderer tracks are ~0.07 ms | low | low | none |
 | — | ~~E. Baked bone rotations~~ measured, not worth it; ~~D. Instanced beams/pools~~ measured, ~0.4 ms, set aside | | | |
 | 11 | H, I, rest of J | varies | varies | none |
 

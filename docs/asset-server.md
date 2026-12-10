@@ -49,7 +49,7 @@ Counts and sizes as of 2026-12-09 (`live/` and `archive/alst/`; the rest 2026-12
 | `sound/effects/` | 172 | < 0.1 GB | yes |
 | `bgm/` | 58 | 0.2 GB | yes |
 | `assets/charaicon/` | 11 | < 0.1 GB | yes |
-| `live/` | 13,705 | 18.5 GB | yes |
+| `live/` | 13,916 | 18.5 GB | yes |
 | `pjsk/` | 27 | < 0.1 GB | dev key only |
 | `archive/hls/` | 2,417 | 503 GB | no |
 | `archive/alst/` | 24,257 | 17.2 GB | no |
@@ -103,12 +103,18 @@ live/
     lip/chunk_NNNN.bin       lip sync           ┘
     expressions.json, items.json, moves.json (live_moves.py)
     Fes×LIVE only, when the venue's timeline bundles exist:
-      renderers.json + renderers/ (lightmaps), dmx.json + dmx/ (per-timeline lighting)
-    With×MEETS only: props.json (room props, screen pictures), camera.json (the switcher's cameras)
+      renderers.json + renderers/ (lightmaps), dmx.json + dmx/ (per-timeline lighting),
+      camera/<timeline>.json (each song's own camera work, export_live_timeline_camera.py; listed in
+      index.json timelineCameras; so far fes-20260330)
+    camera.json (the switcher's cameras, alst_export.py): the With×MEETS, and fes-20260330
+    With×MEETS only: props.json (room props, screen pictures)
   costume/<costumeId>/     203 live costumes shared by every live:
     <costumeId>.glb, <costumeId>_avatar.json, <costumeId>_materials.json
     <costumeId>_astc.glb     the same model with the game's own ASTC 6x6 textures as KTX2
                              (export_astc.py), loaded where the GPU has ASTC
+  costume-thumb/<costumeId>.webp the cast editor's costume pictures, 300×400, rendered by the viewer
+                                 (scripts/costume_thumbs_driver.js + costume_thumbs_receiver.py); a
+                                 folder of their own so adding them doesn't re-version costume/<id>/
   face/<costumeId>_face.json     face rig data (export_live_face.py)
   cloth/<costumeId>_cloth.json   MagicaCloth parameters
   stage/3d_stage_NN.glb (+ _report.json)   venue models and With×MEETS rooms (export_live_stage.py)
@@ -134,6 +140,9 @@ and falls back to `<costumeId>.glb` on a 404; `?astc=0` forces the plain one. Th
 the same with `3d/costume/` (astcSupport.ts). `export_live_costume.py` and `export_costume.py` write
 the `_astc.glb` next to each costume they export (`--no-astc` skips it), so upload both files; for a
 `.glb` exported some other way, run `export_astc.py <costumeId> --src <dir with <id>/<id>.glb>`.
+The cast editor (pick any costume or character for a member) lists costumes from the committed
+`public/data/live_costumes.json` (`scripts/build_live_costume_catalog.py`, which reads which costumes
+have an avatar, a face and a thumbnail here): re-run it after exporting costumes or rendering thumbnails.
 Bloom Garden Party (`fes-20260330`) has extra files from older work
 (`lighting/`, `beats.json`, `keyposes.json`); keep them (see CLAUDE.md, Bucket section).
 
@@ -435,7 +444,7 @@ in the order a create checks them:
    script loads only when someone makes a preview, and its badge is hidden behind the notice in the
    Share popover). The signer asks reCAPTCHA for an assessment and needs: a valid token, for `share`,
    from an `ALLOWED_HOSTS` page, scoring at least `RECAPTCHA_MIN_SCORE` (0.5). Failures get 403 and
-   are logged as `share-bot-check` with the score. It runs after the per-caller limit, so a bot can't
+   are logged as a refused `share-create` with the reason and score (see "Logs" below). It runs after the per-caller limit, so a bot can't
    spend our assessments (free up to 10k a month), and fails closed if reCAPTCHA is unreachable.
    Site key `6Ldpr0MuAAAAAPn0AEWdDUIkFOSeME8HicQWR7T-` (score type; domains `mting314.github.io`,
    `localhost`, `127.0.0.1`).
@@ -478,6 +487,33 @@ and title. To make takedowns stick quickly, caches are short:
 
 So within about an hour no cache we control serves a removed clip. A copy Discord already made of an
 embed it showed is out of our hands.
+
+**Logs.** The clip is rendered and encoded in the sharer's browser; the signer only signs uploads,
+checks them and (for offline renders) muxes the audio in with ffmpeg. Every step that can fail writes
+one JSON line to Cloud Logging (`severity`, `message`, the rest in `jsonPayload`, tied to the request's
+trace):
+
+| `jsonPayload.event` | Logged when |
+| --- | --- |
+| `share-create` | every create: `outcome` `ok` (INFO: id, live, t, seconds, mime, declared bytes, reCAPTCHA `score`, ms) or `refused` (WARNING: `status` and `reason`: validation, `per-caller hourly limit`, `bot check: …`, `unknown live`, `daily cap`) |
+| `share-done` | every done: `ok` (INFO: published `bytes`, `uploadedBytes`, `muxMs`, ms) or `refused` (WARNING: `upload missing` with which file, `upload too large`, `not a video` with the file's first 16 bytes in hex, `this clip was removed`, `unknown share`) |
+| `share-mux` | ffmpeg failed (ERROR, with its stderr). The caller gets 502; the staged upload `u/<id>.*` stays until staging's one-day lifecycle, so it can be looked at or muxed by hand. |
+| `share-create` / `share-done` / `share-report` with `outcome: failed` | anything else threw (GCS, Firestore, reCAPTCHA, signing): ERROR with the message and stack, 502 to the caller |
+| `share-client-failure` | a preview that failed **in the browser** (rendering, encoding, the bot-check script, the PUT to staging, the network): WARNING with `which` (preview or replay), the `stage` it was at, the `error`, live, t, seconds and the user agent |
+
+The browser reports its failures to `POST /api/share/report` (`reportShareFailure` in
+`src/live/shareClip.ts`, fire and forget): origin-checked like the other API routes, at most 20 an
+hour per caller per instance, a body of at most 4 KB of which only those short fields are kept
+(`validateFailureReport`). Failures the signer itself refused aren't reported again.
+
+```sh
+# failures and refusals in the last day
+gcloud logging read 'resource.labels.service_name="hasu-asset-signer" AND jsonPayload.event:"share" AND severity>=WARNING' \
+  --project=future-name-201021 --freshness=1d --format='table(timestamp, severity, jsonPayload.event, jsonPayload.status, jsonPayload.message)'
+# browser-side failures only
+gcloud logging read 'resource.labels.service_name="hasu-asset-signer" AND jsonPayload.event="share-client-failure"' \
+  --project=future-name-201021 --freshness=7d --format=json
+```
 
 `s/<id>.json` also keeps `view` (camera preset, position/target/fov, follow, fan cam, mirror,
 split), so old previews could be re-rendered someday. Re-exporting models doesn't touch existing

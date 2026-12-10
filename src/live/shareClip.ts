@@ -76,7 +76,12 @@ export interface ShareRequest {
   view: Record<string, unknown>;
   /** The clip is video only (rendered offline): the signer adds the live's audio for [t, t + seconds). */
   addAudio?: boolean;
+  /** The cast as in the page's `cast` parameter (wardrobe.ts), so the link opens the same members. */
+  cast?: string;
 }
+
+/** The cast the page is showing (wardrobe.writeCast keeps it in the address bar), or undefined. */
+export const currentCast = (): string | undefined => new URLSearchParams(window.location.search).get("cast") || undefined;
 
 /**
  * A JPEG of the clip's first moments for the embed's still: the recorded clip is decoded in a detached
@@ -137,8 +142,32 @@ async function postJson<T>(path: string, body?: unknown): Promise<T> {
     body: body === undefined ? undefined : JSON.stringify(body),
   });
   const data = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error(data.error ?? `HTTP ${res.status}`);
+  // the signer logged its refusal already (reportShareFailure skips these)
+  if (!res.ok) throw Object.assign(new Error(data.error ?? `HTTP ${res.status}`), { fromSigner: true });
   return data as T;
+}
+
+/**
+ * Tell the signer a preview failed on this side (rendering, encoding, the upload to the bucket, the bot
+ * check, the network), so it shows up in its logs beside the server's own failures. Fire and forget.
+ */
+export function reportShareFailure(report: {
+  which: "replay" | "preview";
+  stage?: string | null;
+  error: unknown;
+  live: string;
+  t: number;
+  seconds?: number;
+}): void {
+  if (!shareSupported() || (report.error as { fromSigner?: boolean })?.fromSigner) return;
+  const e = report.error;
+  const message = e instanceof Error ? `${e.name === "Error" ? "" : `${e.name}: `}${e.message}` : String(e);
+  fetch(`${SHARE_BASE}/api/share/report`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ which: report.which, stage: report.stage ?? undefined, message, live: report.live, t: report.t, seconds: report.seconds }),
+    keepalive: true,
+  }).catch(() => {});
 }
 
 async function put(target: { url: string; headers: Record<string, string> }, blob: Blob) {

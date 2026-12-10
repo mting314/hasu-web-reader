@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
-  Bone, BookmarkPlus, ChevronLeft, ChevronRight, Circle, Crosshair, Eye, EyeOff, FlipHorizontal2, Info, LayoutGrid, Maximize2, Minimize2, Pause, Play, Repeat,
+  Bone, BookmarkPlus, ChevronLeft, ChevronRight, Circle, Crosshair, Eye, EyeOff, FlipHorizontal2, Gauge, Info, LayoutGrid, Maximize2, Minimize2, Pause, Play, Repeat,
   RotateCcw, RotateCw, Square, StepBack, StepForward, Video, Volume2, VolumeX, X,
 } from "lucide-react";
 import { ChunkStore, type LiveIndex } from "./motion";
@@ -14,12 +14,16 @@ import { MoveCue, MoveTicks, useMoves } from "./MoveCues";
 import { assetUrl } from "../remoteAssets";
 import { ReloadLatestFilesButton } from "../components/ReloadLatestFilesButton";
 import { ClipRecorder, downloadBlob, recordingSupported } from "./recorder";
-import { PREVIEW_BITRATE, shareSupported, uploadShare, type PreviewClip } from "./shareClip";
+import { PREVIEW_BITRATE, currentCast, shareSupported, uploadShare, type PreviewClip } from "./shareClip";
 import { freezeFrame, offlineRenderSupported, renderClip } from "./shareRender";
 import { ReplayBuffer } from "./replayBuffer";
+import { StageTaps } from "./stageTaps";
 import LiveBrowser from "./LiveBrowser";
 import { CrashGuard, clearCrashReports, crashReports, type CrashReport } from "./diagnostics";
 import type { StageDiagnostics } from "./LiveStage";
+import { FrameStats, deviceInfo, deviceLine, perfHints, type DeviceInfo, type PerfSnapshot } from "./perfInfo";
+import { CostumePicker, MemberMenu, castDetail, castLabel, useCostumeCatalog } from "./CastEditor";
+import { parseCast, setOverride, writeCast, type Cast, type CastOverride } from "./wardrobe";
 
 /**
  * Fes×LIVE 3D choreo viewer: the decoded live motion of every member on a free-camera stage,
@@ -49,6 +53,8 @@ const FRAME = 1 / 30;
 const LOOP_GAPS = [0, 1, 2, 3, 5];
 /** The skip buttons' and arrow keys' step in seconds: 5, or 1 with Shift. */
 const skipFor = (shift: boolean) => (shift ? 1 : 5);
+/** A second tap within this of the first is a double tap (Android's ViewConfiguration.DOUBLE_TAP_TIMEOUT). */
+const DOUBLE_TAP_MS = 300;
 
 /** Costumes still being set up: the render loop's "busy" (phones load them as needed). */
 function modelsLoading(stage: LiveStage): boolean {
@@ -232,6 +238,8 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
   const storeRef = useRef<ChunkStore | null>(null);
 
   const [index, setIndex] = useState<LiveIndex | null>(null);
+  /** The stream's own camera can be shown: its switcher's track (camera.json) or the songs' timeline cameras. */
+  const hasOnAir = !!(index?.camera || index?.timelineCameras?.length);
   const [error, setError] = useState<string | null>(null);
   const [playing, setPlaying] = useState(false);
   const [time, setTime] = useState(0);
@@ -244,6 +252,14 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
   const [loopB, setLoopB] = useState<number | null>(null);
   const [loopOn, setLoopOn] = useState(false);
   const [follow, setFollow] = useState<number | null>(null);
+  // who each slot is drawn as and whose motion drives it (wardrobe.ts), kept in the URL for sharing
+  const [cast, setCast] = useState<Cast>(() => new Map());
+  const castRef = useRef(cast);
+  castRef.current = cast;
+  /** The URL's cast has been read (it needs the live's member order, so it waits for index.json). */
+  const castParsed = useRef(false);
+  const [wantCatalog, setWantCatalog] = useState(false);
+  const catalog = useCostumeCatalog(wantCatalog || cast.size > 0);
   const [fanCam, setFanCam] = useState(false);
   const [camera, setCameraState] = useState<CameraPreset>("front");
   /** Showing the stream's own camera (camera.json), instead of a preset or orbiting. */
@@ -281,6 +297,9 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
   const audioOnly = !!index && index.members.length === 0 && !!index.covers?.length;
   const showCovers = settings.covers || audioOnly;
   const showStage = settings.stage && !audioOnly;
+  // an upright stream (a 1080×1920 video): its cameras kept their vertical fov on that screen, so the
+  // stage is a 9:16 frame and the On air view matches the broadcast's framing
+  const portrait = !!index?.portrait;
   const { lights, bloom, faces, secondary, resolution, fpsCap, cull } = settings;
   const quality = qualityOf(settings);
   /** Wall-clock time (performance.now) when a paused loop repeat resumes, during a loop gap. */
@@ -323,7 +342,8 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
   const [autoNote, setAutoNote] = useState<{ from: Quality; to: Quality } | null>(null);
 
   // On-device crash detection (diagnostics.ts): if the last visit died on screen (an iPhone out of
-  // memory), say so and drop to Light. `?debug=1` (or the notice's Details) shows the live counters.
+  // memory), say so and drop to Light. The diagnostics panel (?debug=1, the sidebar's Performance &
+  // diagnostics button, G, or the notices' Details / Why?) shows the live counters.
   const crashGuardRef = useRef<CrashGuard | null>(null);
   const [crashNote, setCrashNote] = useState<{ report: CrashReport; lightened: boolean } | null>(null);
   const [showDiag, setShowDiag] = useState(() => params.get("debug") === "1");
@@ -333,7 +353,48 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
   /** The diagnostics timeline (DiagnosticsPanel's graphs): a sample every 500 ms, the last 2 minutes. */
   const historyRef = useRef<DiagSample[]>([]);
   const [history, setHistory] = useState<DiagSample[]>([]);
+  // why it's slow (perfInfo.ts): the GPU, frame timings split into the viewer's work and the rest, hints
+  const deviceRef = useRef<DeviceInfo | null>(null);
+  const framesRef = useRef(new FrameStats());
+  const [perf, setPerf] = useState<PerfSnapshot | null>(null);
+  const perfSnapshot = (d: StageDiagnostics): PerfSnapshot => {
+    // the window can be rotated or resized after load: its size and DPR as they are now
+    const device = deviceRef.current && { ...deviceRef.current, screen: `${innerWidth}×${innerHeight}`, devicePixelRatio: Math.round(devicePixelRatio * 1000) / 1000 };
+    const frames = framesRef.current.summary();
+    const [w, h] = d.canvas.split("×").map(Number);
+    const pixelRatio = Math.round((stageRef.current?.renderer.getPixelRatio() ?? 1) * 100) / 100;
+    return { device, frames, hints: device ? perfHints(device, frames, { width: w, height: h, pixelRatio }, d, fpsCapRef.current) : [] };
+  };
+  const fpsCapRef = useRef(0);
+  /** The last Auto quality step and the frames behind it, kept for the panel ("Why?" after the window moved on). */
+  const autoStepRef = useRef<AutoStep | null>(null);
+  /** Opening the panel: fill it now rather than at the next 500 ms sample, which could be minutes old. */
+  const openDiag = (open: boolean) => {
+    const stage = stageRef.current;
+    if (open && stage) {
+      const d = stage.diagnostics();
+      setDiag(d);
+      setPerf(perfSnapshot(d));
+      setHistory(historyRef.current.slice());
+    }
+    setShowDiag(open);
+  };
+  /** Everything about this visit's performance, for "Copy report" and window.__liveReport(). */
+  const reportRef = useRef(() => ({}) as object);
   const qualityRef = useRef(quality);
+  reportRef.current = () => {
+    const d = stageRef.current?.diagnostics() ?? null;
+    return {
+      at: new Date().toISOString(),
+      url: location.href,
+      quality: quality ?? "custom",
+      autoQuality: autoQualityRef.current,
+      lastAutoStep: autoStepRef.current,
+      settings,
+      ...(d ? perfSnapshot(d) : { device: deviceRef.current, frames: framesRef.current.summary(), hints: [] }),
+      stats: d,
+    };
+  };
   qualityRef.current = quality;
   useEffect(() => {
     const guard = new CrashGuard(liveId, qualityRef.current ?? "custom", (report) => {
@@ -351,6 +412,11 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
   stepDownRef.current = () => {
     const to = quality && AUTO_STEPS[quality];
     if (!quality || !to) return;
+    const f = framesRef.current.summary();
+    const why = f ? `${f.fps} fps; frame ${f.intervalP50} ms, viewer work ${f.workP50} ms` : "slow frames";
+    console.info(`[live] auto quality: ${quality} → ${to} (${why})`);
+    autoStepRef.current = { at: Date.now(), from: quality, to, why };
+    crashGuardRef.current?.note(`auto quality ${quality} → ${to} (${why})`);
     update(QUALITY[to].detail);
     // a second step while the notice is up: Undo still goes back to where Auto started
     setAutoNote((n) => ({ from: n?.from ?? quality, to }));
@@ -375,6 +441,15 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
     window.clearTimeout(chromeTimerRef.current);
     chromeTimerRef.current = window.setTimeout(() => setChromeShown(false), 3000);
   }, []);
+  const hideChrome = useCallback(() => {
+    window.clearTimeout(chromeTimerRef.current);
+    setChromeShown(false);
+  }, []);
+  /** A finger's tap on the stage (stageTaps.ts), at client x, y, lifted at t; set below, once seekBy exists. */
+  const tapRef = useRef<(x: number, y: number, t: number) => void>(() => {});
+  /** The last tap: when, which third of the stage (-1 left, 0 middle, 1 right), whether the controls were
+   * hidden before it, and whether it skipped. */
+  const lastTapRef = useRef<{ t: number; side: -1 | 0 | 1; wasHidden: boolean; skipped: boolean } | null>(null);
   useEffect(() => {
     const sync = () => setFs((f) => (fullscreenElement() ? "native" : f === "native" ? null : f));
     document.addEventListener("fullscreenchange", sync);
@@ -416,11 +491,12 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
     const req = el.requestFullscreen ?? el.webkitRequestFullscreen;
     if (!req) return fake();
     const done = req.call(el);
-    // phones turn sideways like a video app (Android; browsers that can't lock refuse quietly)
-    const landscape = () => {
-      if (isTouch()) (screen.orientation as { lock?: (o: string) => Promise<void> }).lock?.("landscape").catch(() => {});
+    // phones turn to the stream's shape like a video app: sideways, or upright for an upright stream
+    // (Android; browsers that can't lock refuse quietly)
+    const lock = () => {
+      if (isTouch()) (screen.orientation as { lock?: (o: string) => Promise<void> }).lock?.(portrait ? "portrait" : "landscape").catch(() => {});
     };
-    if (done) done.then(landscape, fake);
+    if (done) done.then(lock, fake);
     else window.setTimeout(() => !fullscreenElement() && fake(), 150); // old WebKit returns nothing
   };
   const chromeHidden = fs !== null && !chromeShown && playing;
@@ -485,12 +561,18 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
     if (params.get("astc") === "0") stage.useAstc = false;
     stageRef.current = stage;
     (window as unknown as { __liveStage?: LiveStage }).__liveStage = stage; // for debugging in devtools
+    deviceRef.current = deviceInfo(stage.renderer);
+    framesRef.current = new FrameStats();
+    console.info(`[live] device: ${deviceLine(deviceRef.current)}`);
+    // the same report as the panel's Copy button, from devtools
+    (window as unknown as { __liveReport?: () => object }).__liveReport = () => reportRef.current();
     stage.onPosed = (t) =>
       arrowsRef.current.update(stage, t, cueRef.current.events, cueRef.current.cid, cueRef.current.lead);
     const onResize = () => stage.resize();
     window.addEventListener("resize", onResize);
     const ro = new ResizeObserver(onResize);
     ro.observe(containerRef.current);
+    const taps = new StageTaps(containerRef.current, stage.renderer.domElement, stage.controls, (x, y, t) => tapRef.current(x, y, t));
 
     const song = params.get("song");
     const startT = Number(params.get("t") ?? NaN);
@@ -501,11 +583,18 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
     setTime(t0);
     setBuffering(!store.isReady(t0));
     store.prefetch(t0);
+    if (!castParsed.current) {
+      castParsed.current = true;
+      castRef.current = parseCast(params, index.members.map((m) => m.characterId));
+      setCast(castRef.current);
+    }
+    stage.setCast(castRef.current); // before preload, so it loads the costumes she'll be drawn in
     stage.preload(t0);
 
     return () => {
       window.removeEventListener("resize", onResize);
       ro.disconnect();
+      taps.dispose();
       // a recording of this canvas would go on capturing a dead one: end it with what it has
       void stopRecordingRef.current("The stage was reloaded, so the recording stopped");
       stage.dispose();
@@ -524,6 +613,8 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
     let slowStart = 0;
     let slowFrames = 0;
     const tick = (now: number) => {
+      const tickStart = performance.now();
+      let drewPlayback = false;
       const clock = clockRef.current;
       const stage = stageRef.current;
       // nothing to draw under the Fes×LIVE browser (it covers the stage); the clock is paused
@@ -569,6 +660,10 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
           if (replayRef.current && !clock.paused && clock.rate === 1 && !r) {
             replayRef.current.capture(stage.renderer.domElement, clock.time);
           }
+          // playback frames only: a paused view draws on demand, and loading frames (costume setup, a
+          // chunk not there yet) aren't what playback costs; recorded at the end of the tick
+          drewPlayback = !clock.paused && !busyRef.current && !!storeRef.current?.isReady(t);
+          if (!drewPlayback) framesRef.current.gap();
           drawsSinceDiag++;
         }
         // Auto quality counts animation frames while playing (not draws, so a frame cap isn't slow);
@@ -614,7 +709,8 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
           setOnStage((prev) => (prev.size === staged.size && [...staged].every((c) => prev.has(c)) ? prev : staged));
           if (now - lastDiag > 500) {
             const d = stage.diagnostics();
-            crashGuardRef.current?.beat(d, qualityRef.current ?? "custom");
+            const perf = perfSnapshot(d);
+            crashGuardRef.current?.beat(d, qualityRef.current ?? "custom", perf);
             const heap = (performance as Performance & { memory?: { usedJSHeapSize: number } }).memory;
             const h = historyRef.current;
             h.push({
@@ -632,11 +728,15 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
             lastDiag = now;
             if (showDiagRef.current) {
               setDiag(d);
+              setPerf(perf);
               setHistory(h.slice());
             }
           }
         }
       }
+      // the viewer's main-thread work for the frame: the whole tick (update, UI state, diagnostics). React
+      // renders the state set here later, outside it, so slow re-renders show in the interval instead
+      if (drewPlayback) framesRef.current.record(now, performance.now() - tickStart);
       raf = requestAnimationFrame(tick);
     };
     raf = requestAnimationFrame(tick);
@@ -660,6 +760,13 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
     stage.fanCamFacing = fanFacing;
   }, [hidden, skeleton, othersOpacity, plain, fanFacing, index]);
 
+  useEffect(() => {
+    // not before the URL's cast has been read, nor with the stale state of the render that read it
+    if (!index || !castParsed.current || cast !== castRef.current) return;
+    stageRef.current?.setCast(cast);
+    writeCast(cast, index.members.map((m) => m.characterId));
+  }, [cast, index]);
+
   // Mirror flips only the main (front) view, through its projection, so split halves never swap.
   useEffect(() => {
     const stage = stageRef.current;
@@ -681,7 +788,10 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
     stage.subBones = secondary;
     stage.cullMembers = cull;
     stage.setResolution(resolution);
+    // frame timings and hints describe the settings they were measured with
+    framesRef.current = new FrameStats();
   }, [lights, bloom, faces, secondary, resolution, cull, index]);
+  fpsCapRef.current = fpsCap;
 
   const seek = useCallback(
     (t: number) => {
@@ -749,6 +859,26 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
       window.clearTimeout(clear);
     };
   }, [seekFlash?.n, seekFlash?.amount]);
+
+  // a finger's tap on the stage, as in the YouTube app: in full screen it shows the controls, or hides
+  // them if they're up; a double tap on the left or right third skips back or forward by the skip
+  // buttons' 5 s (and puts the controls back the way they were before its first tap), each further tap
+  // there adding 5 more
+  tapRef.current = (x, y, now) => {
+    const r = containerRef.current?.getBoundingClientRect();
+    if (!r) return;
+    const f = (x - r.left) / r.width;
+    const side = f < 1 / 3 ? -1 : f > 2 / 3 ? 1 : 0;
+    const last = lastTapRef.current;
+    if (side && last && last.side === side && now - last.t < DOUBLE_TAP_MS) {
+      lastTapRef.current = { ...last, t: now, skipped: true };
+      if (!last.skipped && fs) (last.wasHidden ? hideChrome : pokeChrome)();
+      seekBy(side * skipFor(false));
+      return;
+    }
+    lastTapRef.current = { t: now, side, wasHidden: chromeHidden, skipped: false };
+    if (fs) (chromeHidden ? pokeChrome : hideChrome)();
+  };
 
   const togglePlay = useCallback(() => {
     const clock = clockRef.current;
@@ -1081,7 +1211,7 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
       const label = songAt(clip.t0)?.label;
       const title = [index?.title ?? liveId, label, fmtSec(clip.t0)].filter(Boolean).join(" · ");
       return uploadShare(
-        { live: liveId, t: clip.t0, seconds: clip.seconds, title, view: currentView(), addAudio: true },
+        { live: liveId, t: clip.t0, seconds: clip.seconds, title, view: currentView(), addAudio: true, cast: currentCast() },
         { blob: clip.blob, mime: "video/mp4", width: clip.width, height: clip.height },
         onStage,
       );
@@ -1121,7 +1251,7 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
       };
       const label = songAt(from)?.label;
       const title = [index?.title ?? liveId, label, fmtSec(from)].filter(Boolean).join(" · ");
-      const request = { live: liveId, t: from, seconds: b - from, title, view };
+      const request = { live: liveId, t: from, seconds: b - from, title, view, cast: currentCast() };
 
       // Rendered offline where WebCodecs can encode H.264 (a few seconds, no waiting on real time;
       // the signer adds the audio), else recorded in real time with its sound.
@@ -1135,10 +1265,12 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
           stage.needsUpdate(t); // starts the chunk loads for t
           return !!storeRef.current?.isReady(t) && stage.pendingStageModels(t).length === 0 && !stage.stageLoading && !modelsLoading(stage);
         };
+        // a camera that eases needs a moment to settle before the clip starts (shareRender.ts preroll)
+        const preroll = onAir || follow !== null || fanCam ? 1.5 : 0;
         onStage("Getting ready…");
         const readyFrom = performance.now();
         const deadline = readyFrom + 20_000;
-        while (performance.now() < deadline && !(ready(from + offset) && ready(b + offset - 0.05))) {
+        while (performance.now() < deadline && !(ready(Math.max(0, from + offset - preroll)) && ready(from + offset) && ready(b + offset - 0.05))) {
           await new Promise((r) => setTimeout(r, 100));
         }
         // the viewer holds the share time's frame while the clip renders underneath
@@ -1150,6 +1282,7 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
           rendered = await renderClip(stage, {
             from: from + offset,
             seconds: b - from,
+            preroll,
             ready,
             // a few UI updates a second, not one per frame (each is a React render)
             onProgress: (done) => {
@@ -1223,13 +1356,14 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
       else if (k === "k" && choreo) update({ skeleton: !skeleton });
       else if (k === "n" && choreo) update({ minimap: !minimap });
       else if (/^[1-5]$/.test(k)) setCamera(CAMERAS[Number(k) - 1]);
-      else if (k === "6" && index?.camera) setOnAir(!onAir);
+      else if (k === "6" && hasOnAir) setOnAir(!onAir);
       else if (k === "f") setFollowMember(null);
       else if (k === "v" && follow !== null) startFanCam(fanCam ? null : follow);
       else if (k === "w" && choreo) update({ moves: !moves });
       else if (k === "t" && index?.stage && !audioOnly) update({ stage: !settings.stage });
       else if (k === "i" && index?.covers?.length && !audioOnly) update({ covers: !settings.covers });
       else if (k === "r" && recSupported) toggleRecording();
+      else if (k === "g" && !e.repeat) openDiag(!showDiagRef.current);
       else if (k === "z") {
         if (!e.repeat) startSlow();
       }
@@ -1273,7 +1407,8 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
     // and the page scrolls; in portrait the stage and transport stay pinned while it does.
     <div
       ref={rootRef}
-      onPointerDown={fs ? pokeChrome : undefined}
+      // a finger on the stage shows or hides the controls when it lifts as a tap (tapRef), not here
+      onPointerDown={fs ? (e) => (e.pointerType !== "touch" || e.target !== stageRef.current?.renderer.domElement) && pokeChrome() : undefined}
       onPointerMove={fs ? (e) => e.pointerType === "mouse" && pokeChrome() : undefined}
       className={fs ? `fixed inset-0 z-50 bg-black ${chromeHidden ? "cursor-none" : ""}` : "min-h-dvh wide:grid wide:h-dvh wide:grid-cols-[minmax(0,1fr)_18rem] wide:grid-rows-[auto_minmax(0,1fr)_auto] wide:[grid-template-areas:'header_header'_'stage_panel'_'transport_transport']"}
     >
@@ -1320,23 +1455,34 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
         <div
           className={
             fs
-              ? "absolute inset-0 bg-black"
-              : "relative aspect-video max-h-[75dvh] w-full bg-black short:max-h-[calc(100dvh-9.5rem)] wide:aspect-auto wide:max-h-none wide:min-w-0 wide:[grid-area:stage]"
+              ? `absolute inset-0 bg-black ${portrait ? "[container-type:size]" : ""}`
+              : portrait
+                ? "relative h-[60dvh] w-full bg-black [container-type:size] short:h-[calc(100dvh-9.5rem)] wide:h-auto wide:min-w-0 wide:[grid-area:stage]"
+                : "relative aspect-video max-h-[75dvh] w-full bg-black short:max-h-[calc(100dvh-9.5rem)] wide:aspect-auto wide:max-h-none wide:min-w-0 wide:[grid-area:stage]"
           }
         >
-          <div ref={containerRef} className="absolute inset-0" />
-          {audioOnly && <div className="pointer-events-none absolute inset-0 bg-black" />}
-          {showCovers && currentCover && (
-            // the stream showed this still instead of the 3D view (CoverImageReceiver; recovered from the
-            // archive video by withmeets_tv_images.py --covers)
-            <img
-              src={`${ASSET_BASE}/cover/${currentCover.replace(/\.[^.]+$/, "")}.webp`}
-              alt=""
-              className="pointer-events-none absolute inset-0 h-full w-full bg-black object-contain"
-              onError={(e) => ((e.currentTarget as HTMLImageElement).style.display = "none")}
-              onLoad={(e) => ((e.currentTarget as HTMLImageElement).style.display = "")}
-            />
-          )}
+          {/* the picture: the whole stage, or for an upright stream the largest 9:16 frame that fits, centred */}
+          <div
+            className={
+              portrait
+                ? "absolute left-1/2 top-1/2 h-[min(100cqh,calc(100cqw*16/9))] w-[min(100cqw,calc(100cqh*9/16))] -translate-x-1/2 -translate-y-1/2"
+                : "absolute inset-0"
+            }
+          >
+            <div ref={containerRef} className="absolute inset-0" />
+            {audioOnly && <div className="pointer-events-none absolute inset-0 bg-black" />}
+            {showCovers && currentCover && (
+              // the stream showed this still instead of the 3D view (CoverImageReceiver; recovered from the
+              // archive video by withmeets_tv_images.py --covers)
+              <img
+                src={`${ASSET_BASE}/cover/${currentCover.replace(/\.[^.]+$/, "")}.webp`}
+                alt=""
+                className="pointer-events-none absolute inset-0 h-full w-full bg-black object-contain"
+                onError={(e) => ((e.currentTarget as HTMLImageElement).style.display = "none")}
+                onLoad={(e) => ((e.currentTarget as HTMLImageElement).style.display = "")}
+              />
+            )}
+          </div>
           {(!index || buffering) && (
             <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
               <div className="flex items-center gap-2.5 rounded-full border border-slate-700/80 bg-slate-950/85 px-4 py-2 text-xs text-slate-200 shadow-lg backdrop-blur-sm">
@@ -1434,7 +1580,7 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
                 {c}
               </button>
             ))}
-            {index?.camera && (
+            {hasOnAir && (
               <button
                 onClick={() => setOnAir(!onAir)}
                 className={`rounded px-2 py-0.5 touch:px-3 touch:py-2 ${onAir ? "bg-rose-500 text-white" : "bg-black/60 text-slate-200 hover:bg-black/80"}`}
@@ -1454,7 +1600,15 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
           </div>
           {showDiag && (
             // keyed so it re-reads the stored reports when CrashGuard finds one (after the panel opened)
-            <DiagnosticsPanel key={crashNote?.report.at ?? 0} diag={diag} history={history} onClose={() => setShowDiag(false)} />
+            <DiagnosticsPanel
+              key={crashNote?.report.at ?? 0}
+              diag={diag}
+              perf={perf}
+              autoStep={autoStepRef.current}
+              history={history}
+              report={() => reportRef.current()}
+              onClose={() => setShowDiag(false)}
+            />
           )}
           {(autoNote || crashNote || (homeTip && fs === "fake")) && (
             <div className="absolute left-1/2 top-14 z-10 flex w-max max-w-[90%] -translate-x-1/2 flex-col items-center gap-2 text-xs">
@@ -1478,6 +1632,13 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
               {autoNote && (
                 <div className="flex items-center gap-2 rounded-lg bg-slate-900/95 py-1 pl-3 pr-1 text-slate-200 shadow-lg ring-1 ring-slate-700">
                   <span>Switched to {QUALITY[autoNote.to].label} quality for smoother playback</span>
+                  <button
+                    onClick={() => openDiag(true)}
+                    className="rounded px-2 py-1 font-medium text-slate-300 hover:bg-slate-800 touch:py-2"
+                    title="What made playback slow (the diagnostics panel)"
+                  >
+                    Why?
+                  </button>
                   <button
                     onClick={() => {
                       updateDetail(QUALITY[autoNote.from].detail);
@@ -1717,7 +1878,12 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
         <section className="border-b border-slate-800 px-3 py-2">
           <div className="relative mb-1 flex items-center font-medium text-slate-300">
             Members
-            <Help text="Eye: show or hide her. S: solo (hide everyone else). Crosshair: follow her with the camera. Camera: fan cam, a close-up that tracks her." />
+            <Help text="People: replace her with another member (her motion on their body). Shirt: her costume, and whose motion she dances. Eye: show or hide her. S: solo (hide everyone else). Crosshair: follow her with the camera. Camera: fan cam, a close-up that tracks her." />
+            {cast.size > 0 && (
+              <button onClick={() => setCast(new Map())} className="ml-auto text-xs font-normal text-slate-400 hover:text-white" title="Every member back to her recorded costumes and motion">
+                Reset cast
+              </button>
+            )}
           </div>
           {index && index.members.length === 0 && (
             <div className="text-xs text-slate-500">
@@ -1729,13 +1895,29 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
           {index?.members.map((m) => {
             const off = hidden.includes(m.characterId);
             const away = !onStage.has(m.characterId);
+            const o = cast.get(m.characterId);
+            const detail = castDetail(m.characterId, o, catalog);
+            const setO = (next: CastOverride) => setCast((c) => setOverride(c, m.characterId, next));
             return (
               <div key={m.characterId} className="flex items-center gap-2 py-0.5">
                 <span className="h-2.5 w-2.5 rounded-full" style={{ background: MEMBER_COLORS[m.characterId], opacity: away ? 0.35 : 1 }} />
-                <span className={`flex-1 ${off || away ? "text-slate-600" : "text-slate-200"}`}>
-                  {m.name}
+                <span className={`min-w-0 flex-1 ${off || away ? "text-slate-600" : "text-slate-200"}`}>
+                  {castLabel(m.characterId, m.name, o)}
                   {away && <span className="ml-1.5 text-[10px] uppercase tracking-wide text-slate-600">off stage</span>}
+                  {detail && <span className="block truncate text-[11px] text-amber-200/70" title={detail}>{detail}</span>}
                 </span>
+                <MemberMenu slot={m.characterId} override={o} catalog={catalog} liveId={liveId} onOpen={() => setWantCatalog(true)} onChange={setO} />
+                <CostumePicker
+                  slot={m.characterId}
+                  name={m.name}
+                  override={o}
+                  members={index.members}
+                  recorded={[...new Set(m.costumes.map((c) => c.costume))]}
+                  liveId={liveId}
+                  catalog={catalog}
+                  onOpen={() => setWantCatalog(true)}
+                  onChange={setO}
+                />
                 <button onClick={() => toggleHidden(m.characterId)} className="text-slate-400 hover:text-white touch:p-2.5" title="Show/hide">
                   {off ? <EyeOff size={14} /> : <Eye size={14} />}
                 </button>
@@ -1979,8 +2161,8 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
           <div className="touch:hidden">
             <div><kbd>Space</kbd> play · <kbd>,</kbd>/<kbd>.</kbd> frame · <kbd>←</kbd>/<kbd>→</kbd> ±5s (<kbd>Shift</kbd> ±1s)</div>
           <div><kbd>[</kbd>/<kbd>]</kbd> speed · hold <kbd>Z</kbd> 0.5× (<kbd>Shift</kbd> 0.25×) · <kbd>A</kbd>/<kbd>B</kbd>/<kbd>L</kbd>/<kbd>C</kbd> loop{choreo && <> · <kbd>S</kbd> save loop</>}</div>
-          <div>{choreo && <><kbd>M</kbd> mirror · <kbd>K</kbd> skeleton · </>}<kbd>P</kbd> plain{choreo && <> · <kbd>N</kbd> minimap</>} · <kbd>1</kbd>–<kbd>5</kbd> cameras{index?.camera ? <> · <kbd>6</kbd> on air</> : null} · <kbd>F</kbd> unfollow · <kbd>V</kbd> fan cam{choreo && <> · <kbd>D</kbd> split</>}</div>
-          <div>{choreo && <><kbd>W</kbd> spin &amp; walk cues · </>}{!audioOnly && <><kbd>T</kbd> 3D stage · </>}{index?.covers?.length && !audioOnly ? <><kbd>I</kbd> still images · </> : null}<kbd>R</kbd> record</div>
+          <div>{choreo && <><kbd>M</kbd> mirror · <kbd>K</kbd> skeleton · </>}<kbd>P</kbd> plain{choreo && <> · <kbd>N</kbd> minimap</>} · <kbd>1</kbd>–<kbd>5</kbd> cameras{hasOnAir ? <> · <kbd>6</kbd> on air</> : null} · <kbd>F</kbd> unfollow · <kbd>V</kbd> fan cam{choreo && <> · <kbd>D</kbd> split</>}</div>
+          <div>{choreo && <><kbd>W</kbd> spin &amp; walk cues · </>}{!audioOnly && <><kbd>T</kbd> 3D stage · </>}{index?.covers?.length && !audioOnly ? <><kbd>I</kbd> still images · </> : null}<kbd>R</kbd> record · <kbd>G</kbd> performance</div>
           <div>Drag to orbit, right-drag to pan, wheel to zoom.</div>
             </div>
             <div className="hidden touch:block">Drag to orbit, pinch to zoom, drag with two fingers to pan.</div>
@@ -1995,10 +2177,26 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
             />
             ms
           </label>
-          <ReloadLatestFilesButton
-            className="mt-2 flex items-center gap-1.5 rounded bg-slate-800 px-2 py-1 text-slate-300 hover:bg-slate-700 hover:text-white touch:py-2"
-            iconSize={12}
-          />
+          <div className="mt-2 flex flex-wrap gap-2">
+            <ReloadLatestFilesButton
+              className="flex items-center gap-1.5 rounded bg-slate-800 px-2 py-1 text-slate-300 hover:bg-slate-700 hover:text-white touch:py-2"
+              iconSize={12}
+            />
+            <button
+              onClick={(e) => {
+                e.currentTarget.blur(); // Space next is play/pause, not this button
+                openDiag(!showDiag);
+                // phones: the sidebar sits below the stage, where the panel opens; bring the stage into view
+                if (!showDiag) containerRef.current?.scrollIntoView({ behavior: "smooth", block: "nearest" });
+              }}
+              aria-pressed={showDiag}
+              title="Frame rate, GPU, memory and why playback is slow, with a report you can copy (G)"
+              className={`flex items-center gap-1.5 rounded px-2 py-1 touch:py-2 ${showDiag ? "bg-amber-500/20 text-amber-200" : "bg-slate-800 text-slate-300 hover:bg-slate-700 hover:text-white"}`}
+            >
+              <Gauge size={12} />
+              Performance &amp; diagnostics
+            </button>
+          </div>
         </section>
       </aside>
 
@@ -2039,11 +2237,44 @@ function SkipButton({ seconds, onClick }: { seconds: number; onClick: (e: React.
 }
 
 /**
- * `?debug=1`: the viewer's memory and load counters (refreshed twice a second) and the crash reports
- * kept on this device (diagnostics.ts). Safari has no memory API, so these are the app's own counts.
+ * The diagnostics panel (?debug=1, the sidebar's Performance & diagnostics button, G, the notices' Details /
+ * Why?): why playback is slow (perfInfo.ts), the memory and load counters (refreshed twice a second) and
+ * the crash reports kept on this device (diagnostics.ts). Safari has no memory API, so these are the
+ * app's own counts. While open it re-renders the viewer every 500 ms, a small part of what it measures.
  */
-function DiagnosticsPanel({ diag, history, onClose }: { diag: StageDiagnostics | null; history: DiagSample[]; onClose: () => void }) {
+function DiagnosticsPanel({ diag, perf, autoStep, history, report, onClose }: {
+  diag: StageDiagnostics | null;
+  perf: PerfSnapshot | null;
+  autoStep: AutoStep | null;
+  history: DiagSample[];
+  report: () => object;
+  onClose: () => void;
+}) {
   const [reports, setReports] = useState(crashReports);
+  const [copied, setCopied] = useState(false);
+  /** The report as text, shown for manual copying when the browser won't copy (plain http, no permission). */
+  const [shown, setShown] = useState<string | null>(null);
+  const copy = () => {
+    const text = JSON.stringify(report(), null, 1);
+    const done = () => {
+      setCopied(true);
+      setTimeout(() => setCopied(false), 2000);
+    };
+    // the clipboard API needs a secure context (not http://192.168.x.x from a phone): try the old way, then show it
+    const fallback = () => {
+      const ta = document.createElement("textarea");
+      ta.value = text;
+      document.body.appendChild(ta);
+      ta.select();
+      const ok = document.execCommand("copy");
+      ta.remove();
+      if (ok) done();
+      else setShown(text);
+    };
+    if (navigator.clipboard) navigator.clipboard.writeText(text).then(done, fallback);
+    else fallback();
+  };
+  const f = perf?.frames;
   const hasHeap = history.some((s) => s.heapMB !== null);
   const mb = (b: number) => `${(b / 1e6).toFixed(1)} MB`;
   const store = (name: string, s: StageDiagnostics["motion"]) =>
@@ -2056,6 +2287,29 @@ function DiagnosticsPanel({ diag, history, onClose }: { diag: StageDiagnostics |
         <button onClick={onClose} className="p-1 text-slate-500 hover:text-slate-200" aria-label="Close diagnostics">
           <X size={13} />
         </button>
+      </div>
+      {perf?.hints.length ? (
+        <div className="mb-1.5 space-y-1 rounded bg-amber-500/10 p-1.5 font-sans text-amber-200">
+          {perf.hints.map((h) => (
+            <div key={h}>{h}</div>
+          ))}
+        </div>
+      ) : null}
+      {autoStep && (
+        <div className="mb-1.5 text-slate-300">
+          auto quality: {autoStep.from} → {autoStep.to} {Math.max(0, Math.round((Date.now() - autoStep.at) / 1000))} s ago ({autoStep.why})
+        </div>
+      )}
+      {perf?.device && (
+        <div className="mb-1 break-words text-slate-300">
+          device: {deviceLine(perf.device)}
+        </div>
+      )}
+      <div className="mb-1.5 text-slate-300">
+        frames:{" "}
+        {f
+          ? `${f.fps} fps · frame ${f.intervalP50} ms (95%: ${f.intervalP95}, worst ${f.intervalMax}) · viewer JS ${f.workP50} ms (95%: ${f.workP95}) · ${f.long} over 50 ms`
+          : "play for a few seconds to measure"}
       </div>
       <div className="mb-1.5 grid gap-y-1.5 font-sans">
         <Spark label="Texture memory (est.)" history={history} pick={(s) => s.textureMB} format={(v) => `${v.toFixed(0)} MB`} />
@@ -2100,22 +2354,52 @@ function DiagnosticsPanel({ diag, history, onClose }: { diag: StageDiagnostics |
               costumes {r.stats.rigs} ({Math.round(r.stats.textureMB ?? 0)} MB textures), motion {mb(r.stats.motion.bytes)} + {r.stats.motion.inflight} loading
             </div>
           )}
+          {r.perf?.device && (
+            <div className="break-words text-slate-400">
+              {deviceLine(r.perf.device)}
+              {r.perf.frames ? ` · ${r.perf.frames.fps} fps` : ""}
+            </div>
+          )}
           {r.actions.length > 0 && <div className="text-slate-400">last: {r.actions.slice(-4).join(", ")}</div>}
         </div>
       ))}
-      {reports.length > 0 && (
-        <button
-          onClick={() => {
-            clearCrashReports();
-            setReports([]);
-          }}
-          className="mt-1.5 rounded bg-slate-800 px-2 py-0.5 font-sans text-slate-300 hover:bg-slate-700"
-        >
-          Clear
+      <div className="mt-1.5 flex gap-1.5 font-sans">
+        {/* the report stays on this device until the user pastes it somewhere */}
+        <button onClick={copy} className="rounded bg-slate-800 px-2 py-0.5 text-slate-300 hover:bg-slate-700">
+          {copied ? "Copied" : "Copy report"}
         </button>
+        {reports.length > 0 && (
+          <button
+            onClick={() => {
+              clearCrashReports();
+              setReports([]);
+            }}
+            className="rounded bg-slate-800 px-2 py-0.5 text-slate-300 hover:bg-slate-700"
+          >
+            Clear crashes
+          </button>
+        )}
+      </div>
+      {shown && (
+        <textarea
+          readOnly
+          value={shown}
+          onFocus={(e) => e.currentTarget.select()}
+          className="mt-1.5 h-32 w-full rounded bg-slate-900 p-1 text-[10px] text-slate-300"
+          aria-label="Report (select and copy)"
+        />
       )}
     </div>
   );
+}
+
+interface AutoStep {
+  /** Date.now() */
+  at: number;
+  from: string;
+  to: string;
+  /** The frame numbers that made it step ("18 fps; frame 55 ms, viewer work 3 ms"). */
+  why: string;
 }
 
 interface DiagSample {

@@ -240,7 +240,7 @@ export function setGhostAlpha(m: THREE.Material, alpha: number) {
 // --- the timelines' avatar renderer tracks -----------------------------------------------------
 
 /** Which of a costume's material slots a track addresses (AvatarRendererTrack.ResolveControlMaterialIndex). */
-export function trackSlots(track: RendererTrack, slots: MemberMaterialSlot[]): MemberMaterialSlot[] {
+function trackSlots(track: RendererTrack, slots: MemberMaterialSlot[]): MemberMaterialSlot[] {
   if (track.meshes) {
     // materialRefDataArray: the named renderers' listed slots
     return slots.filter((s) => track.meshes!.some((m) => m.name === s.node && m.materialIndexes.includes(s.index)));
@@ -250,18 +250,59 @@ export function trackSlots(track: RendererTrack, slots: MemberMaterialSlot[]): M
   return slots.filter((s) => s.category !== null && parts.includes(s.category));
 }
 
+/** How an avatar-track value goes into a uniform: a colour, a float, a vector, or the light offset. */
+const enum AvatarKind { Color, Float, Vector, LightOffset }
+
+/** One uniform an avatar track writes on a rig, and which of the track's values (bindAvatarTrack). */
+export interface AvatarBinding {
+  u: THREE.IUniform;
+  kind: AvatarKind;
+  i: number;
+}
+
+/**
+ * The uniforms a track writes on a rig: the material slots it addresses (trackSlots) out of all the
+ * rig's, worked out once per track and rig instead of looking each property up by name every frame.
+ */
+export function bindAvatarTrack(track: RendererTrack, rigSlots: MemberMaterialSlot[]): AvatarBinding[] {
+  const out: AvatarBinding[] = [];
+  for (const slot of trackSlots(track, rigSlots)) {
+    for (const m of slot.materials) {
+      const un = m.uniforms;
+      track.colors.forEach((name, i) => un[name] && out.push({ u: un[name], kind: AvatarKind.Color, i }));
+      track.floats.forEach((name, i) => typeof un[name]?.value === "number" && out.push({ u: un[name], kind: AvatarKind.Float, i }));
+      (track.vectors ?? []).forEach((name, i) =>
+        un[name] && out.push({ u: un[name], kind: name === "_MainLightOffset" ? AvatarKind.LightOffset : AvatarKind.Vector, i }));
+    }
+  }
+  return out;
+}
+
+type SavedValue = number | THREE.Vector2 | THREE.Vector3 | THREE.Vector4;
+
 /**
  * Writes avatar-track values into material uniforms, remembering each uniform's own value the
  * first time so reset() can put it back (a blank track leaves the material's value, like the
  * game's RendererTrackCore, which copies the original material back for blank tracks).
  */
 export class AvatarTrackWriter {
-  private saved = new Map<THREE.IUniform, unknown>();
+  /** The uniforms written since the last reset, and their own values. */
+  private saved = new Map<THREE.IUniform, SavedValue>();
+  /** A reusable copy per vector uniform, so saving doesn't allocate every frame (weak: rigs get freed). */
+  private copies = new WeakMap<THREE.IUniform, Exclude<SavedValue, number>>();
 
   private save(u: THREE.IUniform) {
     if (this.saved.has(u)) return;
-    const v = u.value;
-    this.saved.set(u, typeof v === "number" ? v : (v as THREE.Vector4).clone());
+    const v = u.value as SavedValue;
+    if (typeof v === "number") {
+      this.saved.set(u, v);
+      return;
+    }
+    let c = this.copies.get(u);
+    // the same kind of vector as the value (a replaced value object gets a fresh copy)
+    if (c && c.constructor === v.constructor) (c as THREE.Vector4).copy(v as THREE.Vector4);
+    else this.copies.set(u, (c = v.clone()));
+    this.saved.set(u, c);
   }
 
   reset() {
@@ -276,35 +317,21 @@ export class AvatarTrackWriter {
     return this.saved.size > 0;
   }
 
-  apply(track: RendererTrack, values: AvatarValues, slots: MemberMaterialSlot[]) {
-    for (const slot of slots) {
-      for (const m of slot.materials) {
-        const un = m.uniforms;
-        track.colors.forEach((name, i) => {
-          const v = values.colors[i];
-          const u = v && un[name];
-          if (!u) return;
-          this.save(u);
-          setVector(u, v[0], v[1], v[2], v[3]);
-        });
-        track.floats.forEach((name, i) => {
-          const v = values.floats[i];
-          const u = v !== null && v !== undefined ? un[name] : undefined;
-          if (!u || typeof u.value !== "number") return;
-          this.save(u);
-          u.value = v;
-        });
-        (track.vectors ?? []).forEach((name, i) => {
-          const v = values.vectors[i];
-          const u = v && un[name];
-          if (!u) return;
-          this.save(u);
-          if (name === "_MainLightOffset") {
-            // a world-space offset added to the light direction (converted like gameToonMaterial does)
-            (u.value as THREE.Vector3).copy(unityWorldToThree([v[0], v[1], v[2]]));
-          } else setVector(u, v[0], v[1], v[2], v[3]);
-        });
+  apply(values: AvatarValues, bindings: AvatarBinding[]) {
+    for (const { u, kind, i } of bindings) {
+      if (kind === AvatarKind.Float) {
+        const v = values.floats[i];
+        if (v === null || v === undefined) continue;
+        this.save(u);
+        u.value = v;
+        continue;
       }
+      const v = kind === AvatarKind.Color ? values.colors[i] : values.vectors[i];
+      if (!v) continue;
+      this.save(u);
+      // a world-space offset added to the light direction (converted like gameToonMaterial does)
+      if (kind === AvatarKind.LightOffset) (u.value as THREE.Vector3).copy(unityWorldToThree([v[0], v[1], v[2]]));
+      else setVector(u, v[0], v[1], v[2], v[3]);
     }
   }
 }

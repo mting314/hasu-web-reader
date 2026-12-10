@@ -169,16 +169,19 @@ def main() -> None:
         out.mkdir(parents=True, exist_ok=True)
         audio(details, out, a.force)
         sync = ""
+        # upright streams (1080×1920 video) lack is_horizontal: the API omits false (so do the Fes×LIVEs'
+        # details, which are all landscape, hence only here)
+        portrait = [] if details.get("is_horizontal") else ["--portrait"]
         if a.reindex and complete(out):
             old = json.loads((out / "index.json").read_text())
             py("alst_export.py", rec, out, "--live-start", arc["live_start_time"], "--video-offset", f"{old.get('videoOffset', 0):.3f}",
                "--title", arc["name"], "--video", details["video_url"].split("link-like-lovelive.app")[-1],
-               "--details", details_path, "--index-only")
+               "--details", details_path, "--index-only", *portrait)
         elif a.force or not complete(out):
             offset, how = video_offset(rec, out, arc, details)
             sync = f", video starts {offset:.2f} s in ({how})"
             common = ["--live-start", arc["live_start_time"], "--video-offset", f"{offset:.3f}", "--title", arc["name"],
-                      "--video", details["video_url"].split("link-like-lovelive.app")[-1], "--details", details_path]
+                      "--video", details["video_url"].split("link-like-lovelive.app")[-1], "--details", details_path, *portrait]
             py("alst_export.py", rec, out, *common)
             py("alst_export.py", rec, out, *common, "--faces")
             py("alst_export.py", rec, out, *common, "--subbones")

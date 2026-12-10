@@ -42,12 +42,15 @@ import { join } from "node:path";
 
 export const SHARE_ID_RE = /^[A-Za-z0-9]{10}$/;
 export const LIVE_ID_RE = /^(fes|wm)-\d{8}(-\d)?$/;
+/** The viewer's `cast` parameter (wardrobe.ts: per member a costume code and/or @source, joined by dots). */
+export const CAST_RE = /^[0-9A-Za-z!@.]{1,300}$/;
 export const SHARE_LIMITS = {
   clipBytes: 10_000_000, // 15 s at the viewer's preview bitrate is ~8 MB
   thumbBytes: 1_000_000,
   seconds: 15,
   titleChars: 150,
   sharesPerHour: 10, // per caller (clientKey), per instance
+  reportsPerHour: 20, // failure reports, per caller, per instance
   sharesPerDay: Number(process.env.SHARES_PER_DAY) || 300, // all instances: <= ~3.3 GB of uploads a day
   uploadExpiresSec: 600,
 };
@@ -97,10 +100,14 @@ export function validateShareRequest(body, limits = SHARE_LIMITS) {
     .slice(0, limits.titleChars);
   const view = body.view && typeof body.view === "object" && JSON.stringify(body.view).length <= 2000 ? body.view : null;
   const addAudio = body.addAudio === true;
+  if (body.cast !== undefined && body.cast !== null && (typeof body.cast !== "string" || !CAST_RE.test(body.cast))) {
+    return { ok: false, reason: "bad cast" };
+  }
+  const cast = typeof body.cast === "string" ? body.cast : undefined;
   if (addAudio && mime !== "video/mp4") return { ok: false, reason: "audio is only added to MP4 clips" };
   return {
     ok: true,
-    share: { live, t: Math.round(t * 1000) / 1000, seconds: Math.round(seconds * 10) / 10, mime, width, height, title, view, addAudio },
+    share: { live, t: Math.round(t * 1000) / 1000, seconds: Math.round(seconds * 10) / 10, mime, width, height, title, view, addAudio, cast },
   };
 }
 
@@ -210,9 +217,12 @@ export function clipUrl(base, meta, id) {
   if (meta) {
     url.searchParams.set("live", meta.live);
     url.searchParams.set("t", String(Math.floor(meta.t)));
+    // the cast the clip was filmed with, so the viewer opens the same members (wardrobe.ts)
+    if (meta.cast && CAST_RE.test(meta.cast)) url.searchParams.set("cast", meta.cast);
     url.searchParams.set("clip", id);
   }
-  return url.toString();
+  // readable like the viewer's own links (wardrobe.writeCast)
+  return url.toString().replace(/%40/g, "@").replace(/%21/g, "!");
 }
 
 const SITE_NAME = "Link! Like! Love Live! Fes×LIVE 3D Choreo Viewer";
@@ -436,6 +446,35 @@ export function createRecaptchaVerifier({ project, siteKey, minScore = 0.5, host
   };
 }
 
+/**
+ * One structured log line (Cloud Logging reads `severity` and `message` from JSON on stdout; the rest
+ * lands in jsonPayload). With the request's trace header and a project, it's grouped under that
+ * request's entry in the logs explorer.
+ */
+export function logJson(severity, message, fields = {}) {
+  const line = JSON.stringify({ severity, message, ...fields });
+  if (severity === "ERROR" || severity === "WARNING") console.error(line);
+  else console.log(line);
+}
+
+/** What a browser may say about a failed preview (/api/share/report): short strings and a number or two. */
+export function validateFailureReport(body) {
+  if (!body || typeof body !== "object" || Array.isArray(body)) return null;
+  const str = (v, max) => (typeof v === "string" ? v.replace(/[\u0000-\u001f]+/g, " ").slice(0, max) : undefined);
+  const num = (v) => (typeof v === "number" && Number.isFinite(v) ? Math.round(v * 1000) / 1000 : undefined);
+  const message = str(body.message, 500);
+  if (!message) return null;
+  return {
+    which: body.which === "replay" ? "replay" : "preview",
+    stage: str(body.stage, 60),
+    message,
+    live: typeof body.live === "string" && LIVE_ID_RE.test(body.live) ? body.live : undefined,
+    t: num(body.t),
+    seconds: num(body.seconds),
+    id: typeof body.id === "string" && SHARE_ID_RE.test(body.id) ? body.id : undefined,
+  };
+}
+
 const API_CORS = {
   "Access-Control-Allow-Origin": "*",
   "Access-Control-Allow-Methods": "POST, OPTIONS",
@@ -449,6 +488,10 @@ const API_CORS = {
  * gcs: createGcs(); signUrl: the signer's signUrl (extraHeaders support); checkOrigin(headers) -> bool;
  * takeDailyShare(cap) -> Promise<boolean> (createFirestoreCounter); verifyHuman(token) ->
  * Promise<{ ok }> (createRecaptchaVerifier), or null to skip the bot check (local runs, tests).
+ * log(severity, message, fields): logJson by default. Every create and done is logged with its outcome
+ * (event share-create / share-done; refusals as WARNING with the reason, failures as ERROR), and
+ * browsers report previews that failed on their side to /api/share/report (event share-client-failure).
+ * project: the GCP project, to tie log lines to their request's trace.
  */
 export function createShareHandler({
   assetBucket,
@@ -464,6 +507,8 @@ export function createShareHandler({
   muxAudio = ffmpegMuxAudio,
   takeDailyShare,
   verifyHuman = null,
+  log = logJson,
+  project = "",
 }) {
   const liveExists = new Map(); // live id -> { ok, until }
   // share id -> { meta, until }: ready or removed shares, re-read every META_TTL_MS so a takedown
@@ -475,6 +520,13 @@ export function createShareHandler({
     knownShares.set(id, { meta, until: clock() + META_TTL_MS });
   };
   const hits = new Map(); // ip -> { count, resetAt }
+  const reportHits = new Map(); // the same for failure reports
+
+  /** Log for a request: tied to its trace (Cloud Run's x-cloud-trace-context) when the project is known. */
+  const logFor = (req) => (severity, message, fields) => {
+    const trace = String(req.headers["x-cloud-trace-context"] || "").split("/")[0];
+    log(severity, message, project && trace ? { ...fields, "logging.googleapis.com/trace": `projects/${project}/traces/${trace}` } : fields);
+  };
 
   async function hasLive(live) {
     const hit = liveExists.get(live);
@@ -484,16 +536,16 @@ export function createShareHandler({
     return ok;
   }
 
-  function overLimit(ip) {
+  function overLimit(ip, cap = limits.sharesPerHour, counts = hits) {
     const now = clock();
-    let h = hits.get(ip);
+    let h = counts.get(ip);
     if (!h || now >= h.resetAt) {
-      if (hits.size > 10_000) hits.clear();
+      if (counts.size > 10_000) counts.clear();
       h = { count: 0, resetAt: now + 3600_000 };
-      hits.set(ip, h);
+      counts.set(ip, h);
     }
     h.count++;
-    return h.count > limits.sharesPerHour;
+    return h.count > cap;
   }
 
   function json(res, status, value) {
@@ -508,24 +560,36 @@ export function createShareHandler({
   }
 
   async function create(req, res) {
+    const started = clock();
+    const say = logFor(req);
+    let share = {};
+    let score;
+    // a refusal: the caller gets `error`, the log gets why (`reason`, if it says more)
+    const refuse = (status, error, reason = error) => {
+      say("WARNING", `share-create refused: ${reason}`, {
+        event: "share-create", outcome: "refused", status, reason, live: share.live, t: share.t, score,
+      });
+      return json(res, status, { error });
+    };
     let body;
     try {
       body = JSON.parse(await readBody(req, 8192));
     } catch (e) {
-      return json(res, e.status || 400, { error: e.status ? "body too large" : "bad JSON" });
+      return refuse(e.status || 400, e.status ? "body too large" : "bad JSON");
     }
     const v = validateShareRequest(body, limits);
-    if (!v.ok) return json(res, 400, { error: v.reason });
+    if (!v.ok) return refuse(400, v.reason);
+    share = v.share;
     // cheapest first: the per-caller limit also stops a bot from spending our reCAPTCHA assessments
     const caller = clientKey(req);
-    if (overLimit(caller)) return json(res, 429, { error: "too many shares, try again later" });
+    if (overLimit(caller)) return refuse(429, "too many shares, try again later", "per-caller hourly limit");
     if (verifyHuman) {
       const human = await verifyHuman(body.captcha);
-      console.log(JSON.stringify({ event: "share-bot-check", ok: human.ok, score: human.score, reason: human.reason }));
-      if (!human.ok) return json(res, 403, { error: "couldn't confirm this came from a person, please try again" });
+      score = human.score;
+      if (!human.ok) return refuse(403, "couldn't confirm this came from a person, please try again", `bot check: ${human.reason}`);
     }
-    if (!(await hasLive(v.share.live))) return json(res, 404, { error: "unknown live" });
-    if (!(await takeDailyShare(limits.sharesPerDay))) return json(res, 429, { error: "today's shares are used up, try again tomorrow" });
+    if (!(await hasLive(v.share.live))) return refuse(404, "unknown live");
+    if (!(await takeDailyShare(limits.sharesPerDay))) return refuse(429, "today's shares are used up, try again tomorrow", "daily cap");
 
     const id = newId();
     const ext = MIME_EXT[v.share.mime];
@@ -545,23 +609,36 @@ export function createShareHandler({
       upload(`u/${id}.jpg`, "image/jpeg", limits.thumbBytes),
     ]);
     await gcs.writeJson(stagingBucket, `u/${id}.json`, { status: "pending", ...v.share, created: new Date(clock()).toISOString() });
+    say("INFO", `share-create ${id}`, {
+      event: "share-create", outcome: "ok", status: 200, id, live: share.live, t: share.t, seconds: share.seconds,
+      mime: share.mime, bytes: Number(body.bytes) || undefined, addAudio: Boolean(share.addAudio), score, ms: clock() - started,
+    });
     json(res, 200, { id, url: clipUrl(selfBase(req), v.share, id), clip, thumb });
   }
 
   async function done(req, res, id) {
+    const started = clock();
+    const say = logFor(req);
+    let meta = null;
+    const refuse = (status, error, extra = {}) => {
+      say("WARNING", `share-done refused: ${error}`, {
+        event: "share-done", outcome: "refused", status, reason: error, id, live: meta?.live, t: meta?.t, ...extra,
+      });
+      return json(res, status, { error });
+    };
     const finished = await knownShare(id);
-    if (finished?.status === "removed") return json(res, 410, { error: "this clip was removed" });
+    if (finished?.status === "removed") return refuse(410, "this clip was removed");
     if (finished) return json(res, 200, { id, url: clipUrl(selfBase(req), finished, id) });
-    const meta = await gcs.readJson(stagingBucket, `u/${id}.json`);
-    if (!meta) return json(res, 404, { error: "unknown share" });
+    meta = await gcs.readJson(stagingBucket, `u/${id}.json`);
+    if (!meta) return refuse(404, "unknown share");
     const ext = MIME_EXT[meta.mime];
     const staged = [`u/${id}.${ext}`, `u/${id}.jpg`];
     const [clip, thumb] = await Promise.all(staged.map((k) => gcs.head(stagingBucket, k)));
-    if (!clip || !thumb) return json(res, 409, { error: "upload missing" });
+    if (!clip || !thumb) return refuse(409, "upload missing", { clipUploaded: Boolean(clip), thumbUploaded: Boolean(thumb) });
     const discard = () => Promise.all([...staged, `u/${id}.json`].map((k) => gcs.remove(stagingBucket, k).catch(() => {})));
     if (clip.size > limits.clipBytes || thumb.size > limits.thumbBytes) {
       await discard();
-      return json(res, 400, { error: "upload too large" });
+      return refuse(400, "upload too large", { bytes: clip.size, thumbBytes: thumb.size });
     }
     const [clipHead, thumbHead] = await Promise.all([
       gcs.readRange(stagingBucket, staged[0], 0, 15),
@@ -569,13 +646,27 @@ export function createShareHandler({
     ]);
     if (!looksLikeVideo(clipHead, meta.mime) || !looksLikeJpeg(thumbHead)) {
       await discard();
-      return json(res, 400, { error: "not a video" });
+      return refuse(400, "not a video", { mime: meta.mime, head: Buffer.from(clipHead).subarray(0, 16).toString("hex") });
     }
     let bytes = clip.size;
+    let muxMs;
     const publishClip = async () => {
       if (!meta.addAudio) return gcs.copy(stagingBucket, staged[0], shareBucket, `s/${id}.${ext}`);
       const audioUrl = await signUrl({ bucket: assetBucket, objectKey: `live/${meta.live}/audio.m4a`, method: "GET", expiresSec: 600 });
-      const muxed = await muxAudio(await gcs.download(stagingBucket, staged[0]), audioUrl, meta.t, meta.seconds);
+      const video = await gcs.download(stagingBucket, staged[0]);
+      const muxStart = clock();
+      let muxed;
+      try {
+        muxed = await muxAudio(video, audioUrl, meta.t, meta.seconds);
+      } catch (err) {
+        // the staged upload stays for a day, so a failed mux can be retried by hand from u/<id>.*
+        say("ERROR", `share-mux failed: ${err?.message || err}`, {
+          event: "share-mux", outcome: "failed", id, live: meta.live, t: meta.t, seconds: meta.seconds,
+          bytes: video.length, ms: clock() - muxStart, error: String(err?.message || err),
+        });
+        throw Object.assign(new Error("audio mux failed"), { logged: true });
+      }
+      muxMs = clock() - muxStart;
       bytes = muxed.length;
       await gcs.upload(shareBucket, `s/${id}.${ext}`, muxed, meta.mime);
     };
@@ -584,7 +675,29 @@ export function createShareHandler({
     await gcs.writeJson(shareBucket, `s/${id}.json`, ready, "public, max-age=300");
     remember(id, ready);
     await discard(); // the copies are public now; staging would go after a day anyway
+    say("INFO", `share-done ${id}`, {
+      event: "share-done", outcome: "ok", status: 200, id, live: meta.live, t: meta.t, seconds: meta.seconds,
+      mime: meta.mime, bytes, uploadedBytes: clip.size, addAudio: Boolean(meta.addAudio), muxMs, ms: clock() - started,
+    });
     json(res, 200, { id, url: clipUrl(selfBase(req), ready, id) });
+  }
+
+  /** A preview that failed in the browser (rendering, encoding, the upload, the bot check): logged, nothing kept. */
+  async function report(req, res) {
+    if (overLimit(clientKey(req), limits.reportsPerHour, reportHits)) return json(res, 429, { error: "too many reports" });
+    let r;
+    try {
+      r = validateFailureReport(JSON.parse(await readBody(req, 4096)));
+    } catch {
+      r = null;
+    }
+    if (!r) return json(res, 400, { error: "bad report" });
+    const { message, ...rest } = r;
+    logFor(req)("WARNING", `share-client-failure (${r.which}${r.stage ? `, ${r.stage}` : ""}): ${message}`, {
+      event: "share-client-failure", ...rest, error: message, userAgent: String(req.headers["user-agent"] || "").slice(0, 200),
+    });
+    res.writeHead(204, API_CORS);
+    res.end();
   }
 
   /** A share's meta if it's ready or removed, else null (unknown, malformed or still uploading). */
@@ -668,13 +781,20 @@ export function createShareHandler({
     }
     try {
       if (pathname === "/api/share") await create(req, res);
+      else if (pathname === "/api/share/report") await report(req, res);
       else {
         const m = /^\/api\/share\/([A-Za-z0-9]{10})\/done$/.exec(pathname);
         if (!m) json(res, 404, { error: "not found" });
         else await done(req, res, m[1]);
       }
     } catch (err) {
-      console.error("[share] failed:", pathname, err?.message || err);
+      // GCS, Firestore, reCAPTCHA or signing failed (the mux logs its own failure with more detail)
+      const event = pathname === "/api/share" ? "share-create" : pathname === "/api/share/report" ? "share-report" : "share-done";
+      if (!err?.logged) {
+        logFor(req)("ERROR", `${event} failed: ${err?.message || err}`, {
+          event, outcome: "failed", status: 502, path: pathname, error: String(err?.message || err), stack: err?.stack,
+        });
+      }
       json(res, 502, { error: "share unavailable" });
     }
     return true;

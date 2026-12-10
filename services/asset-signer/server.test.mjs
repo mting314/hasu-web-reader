@@ -7,6 +7,7 @@ import { Readable } from "node:stream";
 import {
   SHARE_LIMITS,
   clientKey,
+  clipUrl,
   createFirestoreCounter,
   createRecaptchaVerifier,
   createShareHandler,
@@ -16,6 +17,7 @@ import {
   looksLikeVideo,
   newShareId,
   renderSharePage,
+  validateFailureReport,
   validateShareRequest,
 } from "./share.mjs";
 import {
@@ -281,6 +283,25 @@ assert.equal(looksLikeVideo(Buffer.from("\0\0\0\x18ftypmp42", "latin1"), "video/
 assert.equal(looksLikeVideo(Buffer.from([0x1a, 0x45, 0xdf, 0xa3, 0]), "video/webm"), true);
 assert.equal(looksLikeVideo(Buffer.from("<html>", "latin1"), "video/mp4"), false);
 assert.equal(fmtClock(1062.4), "17:42");
+// the cast (#80's wardrobe `cast` parameter): kept with the clip, in the pasted link and the viewer link
+assert.equal(validateShareRequest({ ...goodShare, cast: "105a3@b..!3020104102" }).share.cast, "105a3@b..!3020104102");
+assert.equal(validateShareRequest({ ...goodShare, cast: "<script>" }).ok, false);
+assert.equal(validateShareRequest({ ...goodShare, cast: "a".repeat(301) }).ok, false);
+assert.equal(validateShareRequest(goodShare).share.cast, undefined);
+assert.equal(
+  clipUrl("https://x.run.app", { live: "fes-20250629", t: 1062.8, cast: "105a3@b..!3020104102" }, "abcdefghi9"),
+  "https://x.run.app/live.html?live=fes-20250629&t=1062&cast=105a3@b..!3020104102&clip=abcdefghi9"
+);
+assert.equal(clipUrl("https://x.run.app", { live: "fes-20250629", t: 1062.8 }, "abcdefghi9"), "https://x.run.app/live.html?live=fes-20250629&t=1062&clip=abcdefghi9");
+const castPage = renderSharePage({
+  meta: { ...goodShare, cast: "105a3@b" },
+  id: "abcdefghi9",
+  shareBucket: "b",
+  siteUrl: "https://mting314.github.io/hasu-web-reader/",
+  selfUrl: "https://x/live.html",
+  selfBase: "https://x",
+});
+assert.ok(castPage.includes('location.replace("https://mting314.github.io/hasu-web-reader/live.html?live=fes-20250629&t=1062&cast=105a3@b&clip=abcdefghi9")'));
 assert.equal(fmtClock(3725), "1:02:05");
 
 /** An in-memory bucket store standing in for createGcs. */
@@ -349,6 +370,8 @@ function fakeFirestore() {
 }
 /** A daily counter that's never full, for the handlers whose tests aren't about the cap. */
 const unlimited = async () => true;
+const quiet = () => {};
+const logged = [];
 
 function invokeBody(h, { method = "POST", url, headers = {}, body = "" }) {
   const req = Readable.from(body ? [Buffer.from(typeof body === "string" ? body : JSON.stringify(body))] : []);
@@ -390,6 +413,8 @@ const shareHandler = createSignerHandler({
     limits: { ...SHARE_LIMITS, sharesPerHour: 3 },
     newId: () => `abcdefghi${ids++}`,
     takeDailyShare: unlimited,
+    log: (severity, message, fields) => logged.push({ severity, message, ...fields }),
+    project: "p",
   }),
 });
 const site = { origin: "https://mting314.github.io", host: "hasu-asset-signer-1.us-central1.run.app" };
@@ -488,6 +513,7 @@ const takedown = createShareHandler({
   gcs: tdGcs,
   checkOrigin: () => true,
   takeDailyShare: unlimited,
+  log: quiet,
   clock: () => fakeNow,
 });
 const td = (method, url) => invokeBody((req, res) => takedown(req, res, url.split("?")[0]), { method, url, headers: { host: "x.run.app" } });
@@ -549,6 +575,7 @@ const audioHandler = createShareHandler({
   gcs: audioGcs,
   checkOrigin: () => true,
   takeDailyShare: unlimited,
+  log: quiet,
   muxAudio: async (video, url, t, seconds) => {
     muxCalls.push({ video: video.toString("latin1"), url, t, seconds });
     return Buffer.from("\0\0\0\x18ftypisom muxed with audio", "latin1");
@@ -619,6 +646,7 @@ const capped = () =>
     checkOrigin: () => true,
     limits: { ...SHARE_LIMITS, sharesPerHour: 100, sharesPerDay: 4 },
     takeDailyShare: counterFor(),
+    log: quiet,
   });
 const [instA, instB] = [capped(), capped()];
 const statuses = [];
@@ -663,6 +691,7 @@ const botChecked = createShareHandler({
   gcs: capGcs,
   checkOrigin: () => true,
   takeDailyShare: async () => (capTaken++, true),
+  log: quiet,
   verifyHuman: async (token) => (token === "human" ? { ok: true, score: 0.9 } : { ok: false, score: 0.1, reason: "looks automated" }),
 });
 const bc = (body) => invokeBody((req, res) => botChecked(req, res, "/api/share"), { url: "/api/share", headers: site, body });
@@ -671,6 +700,87 @@ assert.equal((await bc({ ...goodShare, captcha: "bot" })).status, 403);
 assert.equal(capTaken, 0);
 assert.equal((await bc({ ...goodShare, captcha: "human" })).status, 200);
 assert.equal(capTaken, 1);
+
+// logging: every create and done outcome, refusals as WARNING with the reason, tied to the request trace
+const okCreate = logged.find((l) => l.event === "share-create" && l.outcome === "ok" && l.id === "abcdefghi0");
+assert.equal(okCreate.severity, "INFO");
+assert.equal(okCreate.live, "fes-20250629");
+const okDone = logged.find((l) => l.event === "share-done" && l.outcome === "ok" && l.id === "abcdefghi0");
+assert.equal(okDone.bytes, gcs.store.get("hasu-web-reader-share/s/abcdefghi0.mp4").length);
+assert.ok(typeof okDone.ms === "number");
+const reasons = (event) => logged.filter((l) => l.event === event && l.outcome === "refused").map((l) => `${l.status} ${l.reason}`);
+assert.ok(reasons("share-create").includes("404 unknown live"));
+assert.ok(reasons("share-create").includes("400 bad JSON"));
+assert.ok(reasons("share-create").includes("429 per-caller hourly limit"));
+assert.ok(reasons("share-done").includes("409 upload missing"));
+assert.ok(reasons("share-done").includes("400 not a video"));
+assert.ok(logged.filter((l) => l.outcome === "refused").every((l) => l.severity === "WARNING"));
+const notVideo = logged.find((l) => l.reason === "not a video");
+assert.equal(notVideo.head, Buffer.from("<html>not a video</html>").subarray(0, 16).toString("hex"));
+logged.length = 0;
+await invokeBody(shareHandler, { url: "/api/share", headers: { ...site, "x-cloud-trace-context": "abc123/1;o=1", "x-forwarded-for": "192.0.2.77" }, body: goodShare });
+assert.equal(logged[0]["logging.googleapis.com/trace"], "projects/p/traces/abc123");
+
+// a failed mux: logged as an ERROR with ffmpeg's message, the caller gets a 502, nothing published
+const failLogs = [];
+const failGcs = fakeGcs({ "hasu-web-reader-assets/live/fes-20250629/index.json": "{}" });
+const failing = createShareHandler({
+  assetBucket: "hasu-web-reader-assets",
+  shareBucket: "hasu-web-reader-share",
+  stagingBucket: "hasu-web-reader-share-staging",
+  siteUrl: "https://mting314.github.io/hasu-web-reader/",
+  signUrl: async (req) => `https://storage.googleapis.com/${req.bucket}/${req.objectKey}?sig`,
+  gcs: failGcs,
+  checkOrigin: () => true,
+  takeDailyShare: unlimited,
+  muxAudio: async () => {
+    throw new Error("ffmpeg: moov atom not found");
+  },
+  log: (severity, message, fields) => failLogs.push({ severity, message, ...fields }),
+});
+const fh = (url, body) => invokeBody((req, res) => failing(req, res, url), { url, headers: site, body });
+const fc = JSON.parse((await fh("/api/share", { ...goodShare, addAudio: true })).body);
+failGcs.store.set(`hasu-web-reader-share-staging/u/${fc.id}.mp4`, "\0\0\0\x18ftypisom video only");
+failGcs.store.set(`hasu-web-reader-share-staging/u/${fc.id}.jpg`, "\xff\xd8\xff\xe0jpeg");
+assert.equal((await fh(`/api/share/${fc.id}/done`)).status, 502);
+const muxFail = failLogs.filter((l) => l.severity === "ERROR");
+assert.equal(muxFail.length, 1); // once, by the mux, not again by the handler's catch
+assert.equal(muxFail[0].event, "share-mux");
+assert.equal(muxFail[0].error, "ffmpeg: moov atom not found");
+assert.ok(!failGcs.store.has(`hasu-web-reader-share/s/${fc.id}.json`));
+assert.ok(failGcs.store.has(`hasu-web-reader-share-staging/u/${fc.id}.mp4`)); // kept to retry by hand
+// any other failure (GCS down, ...): one ERROR from the catch
+failGcs.writeJson = async () => {
+  throw new Error("GCS write u/x.json: HTTP 503");
+};
+failLogs.length = 0;
+assert.equal((await fh("/api/share", goodShare)).status, 502);
+assert.deepEqual(failLogs.map((l) => [l.severity, l.event, l.error]), [["ERROR", "share-create", "GCS write u/x.json: HTTP 503"]]);
+
+// failures in the browser: reported, validated and logged, rate-limited per caller
+failLogs.length = 0;
+const rep = await fh("/api/share/report", {
+  which: "preview", stage: "Rendering 3/8 s…", message: "VideoEncoder error:\nout of memory", live: "fes-20250629", t: 1062, seconds: 8, junk: "x".repeat(100),
+});
+assert.equal(rep.status, 204);
+assert.equal(failLogs[0].severity, "WARNING");
+assert.equal(failLogs[0].event, "share-client-failure");
+assert.equal(failLogs[0].message, "share-client-failure (preview, Rendering 3/8 s…): VideoEncoder error: out of memory");
+assert.equal(failLogs[0].junk, undefined);
+assert.equal((await fh("/api/share/report", { message: "" })).status, 400);
+assert.equal((await fh("/api/share/report", "{nope")).status, 400);
+assert.equal(validateFailureReport({ message: "x".repeat(900), live: "../etc", id: "nope" }).message.length, 500);
+assert.equal(validateFailureReport({ message: "m", live: "../etc" }).live, undefined);
+const repStatuses = [];
+for (let i = 0; i < SHARE_LIMITS.reportsPerHour + 1; i++) {
+  repStatuses.push((await invokeBody((req, res) => failing(req, res, "/api/share/report"), {
+    url: "/api/share/report", headers: { ...site, "x-forwarded-for": "198.51.100.5" }, body: { message: "m" },
+  })).status);
+}
+assert.equal(repStatuses.at(-1), 429);
+assert.equal(repStatuses.filter((s) => s === 204).length, SHARE_LIMITS.reportsPerHour);
+// the report needs an allowed origin like the other API routes
+assert.equal((await invokeBody(shareHandler, { url: "/api/share/report", headers: { origin: "https://evil.example.com" }, body: { message: "m" } })).status, 403);
 
 // assets still go through the redirects untouched
 assert.equal((await invoke(shareHandler, { url: "/3d/a.glb", headers: site })).status, 302);

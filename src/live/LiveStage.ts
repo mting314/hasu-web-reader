@@ -7,7 +7,7 @@
  * isn't available is drawn as a skeleton; the skeleton overlay can also be shown on top of models.
  * Hand props (items.ts) follow their member's bone.
  */
-import type { ChunkCacheStats } from "./chunkCache";
+import { RETRY_MS, type ChunkCacheStats } from "./chunkCache";
 import * as THREE from "three";
 import { GLTFLoader, type GLTF } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { KTX2Loader } from "three/examples/jsm/loaders/KTX2Loader.js";
@@ -23,7 +23,8 @@ import {
   type RenderersJson, type AvatarValues,
 } from "./stageLighting";
 import {
-  AvatarTrackWriter, hasUnityMaterials, isOpaquePass, prepareLiveCostume, setGhostAlpha, trackSlots, useLiveLighting,
+  AvatarTrackWriter, bindAvatarTrack, hasUnityMaterials, isOpaquePass, prepareLiveCostume, setGhostAlpha, useLiveLighting,
+  type AvatarBinding,
   type GameCostume, type MemberMaterialSlot,
 } from "./memberToon";
 import { toonGlobals } from "../engine/gameToonMaterial";
@@ -34,11 +35,13 @@ import { batchVenue } from "./venueBatch";
 import { humanBoneName, itemAssetId, itemsAt, prepareItem, type ItemTable, type ItemsJson } from "./items";
 import { BUILTIN_UNLIT_TEXTURE, TvScreens, imagesAt, placeProp, prepareProp, propAssetId, type PropEntry, type PropsJson } from "./props";
 import { FootShadow, footShadowOn } from "./footShadow";
-import { broadcastPose, type CameraJson } from "./broadcastCamera";
+import { broadcastPose, programCameraType, type CameraJson, type CameraPose } from "./broadcastCamera";
+import { TimelineCameraPlayer } from "./timelineCamera";
 import { TimedAssets, wallSecondsAt, type TimedJson } from "./timedAssets";
 
 import { MEMBER_COLORS } from "./memberColors";
 import { TextureCapper } from "./textureCap";
+import { characterOf, expressionRemap, type Cast } from "./wardrobe";
 export { MEMBER_COLORS };
 
 export type CameraPreset = "front" | "back" | "left" | "right" | "top";
@@ -125,6 +128,11 @@ interface Rig {
   face: FaceRig | null;
   /** The face is at rest (FaceRig.rest) because the `faces` option stopped animating it. */
   faceResting?: boolean;
+  /**
+   * Another character's recorded expressions on this face: their expression indices -> this face's
+   * (wardrobe.expressionRemap), for the source costume `from`; null while its face JSON loads.
+   */
+  remap?: { from: string; table: Int16Array | null };
   /** Helper bones driven by the packet's sub-bone transforms (packet order). */
   sub: { move: (THREE.Object3D | null)[]; rotate: (THREE.Object3D | null)[] };
   /** The helper bones' rest transforms, restored while no sub-bone sample is available. */
@@ -134,8 +142,8 @@ interface Rig {
   lookKey: string;
   /** The game materials' Unity slots (costumes exported with extras.unity), for the avatar tracks. */
   slots: MemberMaterialSlot[];
-  /** trackSlots per avatar track, worked out once. */
-  trackSlots: Map<RendererTrack, MemberMaterialSlot[]>;
+  /** The uniforms each avatar track writes on this rig (bindAvatarTrack), worked out once. */
+  trackBindings: Map<RendererTrack, AvatarBinding[]>;
   /** performance.now() when last drawn or needed (lowMemory frees rigs unused for a while). */
   lastUsed: number;
   /** Estimated GPU bytes of the model's textures (width × height × 4, + mipmaps), worked out on load. */
@@ -294,9 +302,12 @@ function liveFaceCopier(model: THREE.Object3D, av: AvatarJson): (() => void) | n
 interface Member {
   cid: number;
   name: string;
+  /** The costume periods as recorded. */
   costumes: { from: number; costume: string; root: Vec3; rootRotation: Quat }[];
-  /** Avatar humanScale per costume, once that costume's avatar JSON has loaded (see stageRoot). */
-  scales: Map<string, number>;
+  /** The periods as drawn: the recorded ones, with the cast's costume in every period (setCast). */
+  worn: Member["costumes"];
+  /** The recorded performer whose motion, face and props drive her slot: cid itself unless the cast says. */
+  source: number;
   visibility: { t: number; visible: boolean }[];
   /** On stage at the last update (from the recording's VisibleCommunicator). */
   onStage: boolean;
@@ -313,6 +324,8 @@ interface Member {
   present: boolean;
   /** Opacity the model was drawn at in the last update (0 = not drawn). */
   drawnAlpha: number;
+  /** Her solved pose at the last update (null while she isn't drawn), for the timeline camera's bone lookups. */
+  pose: Pose | null;
   /** Where she is this frame (world space; radius 0 until worked out), and how tall, for cullMembers. */
   bounds: THREE.Sphere;
   height: number;
@@ -454,6 +467,10 @@ export class LiveStage {
   /** Showing the stream's own camera (setOnAir) and its track (camera.json), once loaded. */
   private onAir = false;
   private cameraTrack: CameraJson | null = null;
+  /** The song timelines' cameras (index.json timelineCameras), shown on air while the switcher is on Timeline. */
+  private timelineCams: TimelineCameraPlayer | null = null;
+  /** Members' bone positions (Unity world) for this frame, worked out on demand for the timeline camera. */
+  private boneCache = new Map<number, Vec3[] | null>();
   /** The venue's bounds when it is a room (see setCamera), and the last camera preset chosen. */
   private roomBox: THREE.Box3 | null = null;
   private lastPreset: CameraPreset = "front";
@@ -465,6 +482,15 @@ export class LiveStage {
   }[] = [];
   /** One placed holder per member and prop id ("cid:item"), its model added once loaded. */
   private itemHolders = new Map<string, THREE.Object3D>();
+  /** Avatar and face JSONs per costume (small; shared by every member who wears or performs in it). */
+  private avatars = new Map<string, Promise<AvatarJson>>();
+  private faceJsons = new Map<string, Promise<FaceJson | null>>();
+  /** Avatar humanScale per costume, once its avatar JSON has loaded (see stageRoot). */
+  private humanScales = new Map<string, number>();
+  /** Face JSONs that have loaded (null: the costume has none), for remapping expressions. */
+  private faceReady = new Map<string, FaceJson | null>();
+  /** Scratch for a reassigned slot's own position. */
+  private slotPos: Vec3 = [0, 0, 0];
   /** Load costumes only as needed and free idle ones (phones/tablets; see RIG_IDLE_MS). */
   readonly lowMemory = isTouch();
   private lastRigSweep = 0;
@@ -504,6 +530,7 @@ export class LiveStage {
         this.invalidate();
       })
       .catch(() => undefined);
+    if (index.timelineCameras?.length) this.timelineCams = new TimelineCameraPlayer(liveBase, () => this.invalidate());
     if (index.camera) {
       fetch(`${liveBase}/camera.json`)
         .then((r) => (r.ok ? (r.json() as Promise<CameraJson>) : null))
@@ -571,12 +598,12 @@ export class LiveStage {
       // the recording's FootShadowManipulator (exports before it was decoded have none: no shadow)
       const shadow = m.footShadow ? new FootShadow() : null;
       if (shadow) this.scene.add(shadow.mesh);
+      const costumes = m.costumes.map((c) => ({ ...c, root: c.root ?? LEGACY_ROOT, rootRotation: c.rootRotation ?? [0, 0, 0, 1] as Quat }));
       this.members.set(m.characterId, {
-        cid: m.characterId, name: m.name, scales: new Map(),
-        costumes: m.costumes.map((c) => ({ ...c, root: c.root ?? LEGACY_ROOT, rootRotation: c.rootRotation ?? [0, 0, 0, 1] })),
+        cid: m.characterId, name: m.name, costumes, worn: costumes, source: m.characterId,
         visibility: m.visibility ?? [], onStage: true, rigs: new Map(), ready: new Map(), failed: new Set(),
         active: null, skeleton, hips: new THREE.Vector3(), facing: new THREE.Vector3(0, 0, 1),
-        visible: true, present: false, drawnAlpha: 0, bounds: new THREE.Sphere(new THREE.Vector3(), 0), height: 0, heldItems: new Set(),
+        visible: true, present: false, drawnAlpha: 0, pose: null, bounds: new THREE.Sphere(new THREE.Vector3(), 0), height: 0, heldItems: new Set(),
         shadow, shadowChanges: m.footShadow,
       });
     }
@@ -848,9 +875,31 @@ export class LiveStage {
    * root/rootRotation), never moves its anchor in these lives, and applies the packet with
    * HumanPoseHandler.SetHumanPose (MotionController.UpdateHumanoidParameters), whose bodyPosition is
    * relative to that root and normalized by the avatar's humanScale.
+   *
+   * A costume from the cast scales the height by its own avatar (so her feet stay on the floor) but
+   * the ground position by the recorded one's, so a taller or shorter body keeps the recorded formation
+   * instead of spreading or closing it. Both are the same without one. A reassigned slot (cast source)
+   * stands where her own recording puts her, from the slot's position track. Null while that isn't
+   * loaded.
    */
-  private stageRoot(c: Member["costumes"][number], pos: Vec3, humanScale: number, out: Vec3): Vec3 {
-    const p = qrot(c.rootRotation, [pos[0] * humanScale, pos[1] * humanScale, pos[2] * humanScale]);
+  private stageRoot(m: Member, c: Member["costumes"][number], t: number, pos: Vec3, out: Vec3): Vec3 | null {
+    const height = this.humanScales.get(c.costume) ?? 1;
+    const recorded = this.entryAt(m.costumes, t)?.costume;
+    let ground = height;
+    if (recorded && recorded !== c.costume) {
+      // setCast loads the recorded costumes' avatars; until then she isn't placed (rather than placed wrong)
+      const s = this.humanScales.get(recorded);
+      if (s === undefined) return null;
+      ground = s;
+    }
+    let x = pos[0];
+    let z = pos[2];
+    if (m.source !== m.cid) {
+      if (!this.store.samplePosition(m.cid, t, this.slotPos)) return null;
+      x = this.slotPos[0];
+      z = this.slotPos[2];
+    }
+    const p = qrot(c.rootRotation, [x * ground, pos[1] * height, z * ground]);
     for (let i = 0; i < 3; i++) out[i] = c.root[i] + p[i];
     return out;
   }
@@ -867,18 +916,113 @@ export class LiveStage {
    */
   positionAt(cid: number, t: number, out: THREE.Vector3): boolean {
     const m = this.members.get(cid);
-    const c = m && this.visibleAt(m, t) ? this.costumeEntryAt(m, t) : null;
-    const humanScale = c ? m!.scales.get(c.costume) : undefined;
-    if (!c || humanScale === undefined || !this.store.samplePosition(cid, t, this.aheadPos)) return false;
-    const r = this.stageRoot(c, this.aheadPos, humanScale, this.aheadRoot);
+    const src = m && this.members.get(m.source);
+    const c = m && src && this.visibleAt(m, t) && this.visibleAt(src, t) ? this.costumeEntryAt(m, t) : null;
+    if (!c || !this.humanScales.has(c.costume) || !this.store.samplePosition(m!.source, t, this.aheadPos)) return false;
+    const r = this.stageRoot(m!, c, t, this.aheadPos, this.aheadRoot);
+    if (!r) return false;
     out.set(-r[0], r[1], r[2]); // toGltfT
     return true;
   }
 
-  private costumeEntryAt(m: Member, t: number): Member["costumes"][number] | null {
+  private entryAt(periods: Member["costumes"], t: number): Member["costumes"][number] | null {
     let c: Member["costumes"][number] | null = null;
-    for (const e of m.costumes) if (t >= e.from - 0.5) c = e;
-    return c ?? m.costumes[0] ?? null;
+    for (const e of periods) if (t >= e.from - 0.5) c = e;
+    return c ?? periods[0] ?? null;
+  }
+
+  /**
+   * The costume period she's drawn in at t: the cast's costume if it gives one, or what she wore if that
+   * costume can't be loaded (not exported, a 404).
+   */
+  private costumeEntryAt(m: Member, t: number): Member["costumes"][number] | null {
+    const e = this.entryAt(m.worn, t);
+    return e && m.worn !== m.costumes && m.failed.has(e.costume) ? this.entryAt(m.costumes, t) : e;
+  }
+
+  /**
+   * Override slots' costumes and motion sources (wardrobe.ts). A costume replaces every recorded period
+   * (keeping each period's spawn root); a source drives the slot with another performer's recording.
+   * Rigs of costumes no longer worn stay cached (lowMemory frees them as usual).
+   */
+  setCast(cast: Cast) {
+    for (const m of this.members.values()) {
+      const o = cast.get(m.cid);
+      m.worn = o?.costume ? m.costumes.map((c) => ({ ...c, costume: o.costume! })) : m.costumes;
+      m.source = o?.source !== undefined && this.members.has(o.source) ? o.source : m.cid;
+      if (o?.costume) {
+        // the recorded costumes' humanScale places her on the recorded formation (stageRoot)
+        for (const c of new Set(m.costumes.map((x) => x.costume))) void this.avatar(c).catch(() => undefined);
+      }
+      // a costume tried and dropped from the cast: free it (the recorded ones stay, as preload loaded them)
+      const keep = new Set([...m.costumes, ...m.worn].map((c) => c.costume));
+      for (const [costume, rig] of m.ready) if (!keep.has(costume) && !rig.loading) this.unloadRig(m, costume, rig);
+    }
+    this.invalidate();
+  }
+
+  /** The avatar JSON of a costume (fetched once for the whole stage). */
+  private avatar(costume: string): Promise<AvatarJson> {
+    let p = this.avatars.get(costume);
+    if (!p) {
+      p = fetch(`${this.assetBase}/costume/${costume}/${costume}_avatar.json`).then((r) => {
+        if (!r.ok) throw new Error(`avatar ${r.status}`);
+        return r.json() as Promise<AvatarJson>;
+      });
+      p.then(
+        (av) => {
+          this.humanScales.set(costume, av.scale);
+          this.invalidate();
+        },
+        () => setTimeout(() => this.avatars.delete(costume), RETRY_MS), // retried later, not on every frame
+      );
+      this.avatars.set(costume, p);
+    }
+    return p;
+  }
+
+  /** The face JSON of a costume, or null without one (fetched once for the whole stage). */
+  private faceJson(costume: string): Promise<FaceJson | null> {
+    let p = this.faceJsons.get(costume);
+    if (!p) {
+      // a 404 means the costume has no face rig; other failures are asked for again later
+      let failed = false;
+      p = fetch(`${this.assetBase}/face/${costume}_face.json`)
+        .then((r) => {
+          if (r.ok) return r.json() as Promise<FaceJson>;
+          if (r.status !== 404) throw new Error(`HTTP ${r.status}`);
+          return null;
+        })
+        .catch(() => {
+          failed = true;
+          setTimeout(() => this.faceJsons.delete(costume), RETRY_MS);
+          return null;
+        });
+      void p.then((f) => {
+        if (!failed) this.faceReady.set(costume, f);
+        this.invalidate();
+      });
+      this.faceJsons.set(costume, p);
+    }
+    return p;
+  }
+
+  /**
+   * The recorded expression indices for this rig's face: as they are when the source performer is the
+   * same character, else through expressionRemap from her own face (the costume she wore at t), which
+   * is loaded on first use (identity until it arrives).
+   */
+  private faceExpression(rig: Rig, source: Member, t: number) {
+    const e = expressionAt(this.expressions[String(source.cid)], t);
+    const from = this.entryAt(source.costumes, t)?.costume;
+    if (!from || !rig.face || characterOf(from) === characterOf(rig.costume)) return e;
+    if (rig.remap?.from !== from || !rig.remap.table) {
+      const src = this.faceReady.get(from);
+      if (src === undefined) void this.faceJson(from);
+      rig.remap = { from, table: src ? expressionRemap(src, rig.face.face) : null };
+    }
+    const table = rig.remap.table;
+    return table ? { next: table[e.next] ?? 0, last: table[e.last] ?? 0, w: e.w } : e;
   }
 
   private costumeAt(m: Member, t: number): string | null {
@@ -889,12 +1033,9 @@ export class LiveStage {
     if (!m.rigs.has(costume)) {
       const dir = `${this.assetBase}/costume/${costume}`;
       const p = (async () => {
-        const av: AvatarJson = await fetch(`${dir}/${costume}_avatar.json`).then((r) => {
-          if (!r.ok) throw new Error(`avatar ${r.status}`);
-          return r.json();
-        });
+        const av = await this.avatar(costume);
         const solver = new HumanoidSolver(av);
-        m.scales.set(costume, av.scale);
+        this.humanScales.set(costume, av.scale);
         // Publish a skeleton-capable rig as soon as the tiny avatar JSON arrives so on-stage
         // performers appear immediately as skeletons while their multi-MB GLB streams in.
         const rig: Rig = {
@@ -910,7 +1051,7 @@ export class LiveStage {
           looks: [],
           lookKey: "",
           slots: [],
-          trackSlots: new Map(),
+          trackBindings: new Map(),
           lastUsed: performance.now(),
           textureBytes: 0,
           astc: false,
@@ -918,9 +1059,7 @@ export class LiveStage {
         m.ready.set(costume, rig);
         this.invalidate(); // the skeleton can be drawn now
 
-        const facePromise = fetch(`${this.assetBase}/face/${costume}_face.json`)
-          .then((r) => (r.ok ? (r.json() as Promise<FaceJson>) : null))
-          .catch(() => null);
+        const facePromise = this.faceJson(costume);
         // The ASTC version where the GPU takes it; on any failure (not exported yet, a texture that
         // won't load or parse) the plain one.
         const urls = [...(this.useAstc ? [`${dir}/${costume}_astc.glb`] : []), `${dir}/${costume}.glb`];
@@ -955,7 +1094,8 @@ export class LiveStage {
         }
         const model = gltf?.scene ?? null;
         if (gltf && model) {
-          const color = MEMBER_COLORS[m.cid] ?? "#ffffff";
+          // the plain look in the colour of whoever the costume belongs to (a cast costume can be another's)
+          const color = MEMBER_COLORS[characterOf(costume)] ?? MEMBER_COLORS[m.cid] ?? "#ffffff";
           const looks = game ? this.gameLooks(game, color, rig.astc) : this.toonify(model, color);
           rig.slots = game?.slots ?? [];
           model.visible = false;
@@ -1314,9 +1454,9 @@ export class LiveStage {
     for (const cid of track.characters ?? []) {
       const rig = this.members.get(cid)?.active;
       if (!rig?.slots.length) continue;
-      let slots = rig.trackSlots.get(track);
-      if (!slots) rig.trackSlots.set(track, (slots = trackSlots(track, rig.slots)));
-      this.avatarWriter.apply(track, values, slots);
+      let bindings = rig.trackBindings.get(track);
+      if (!bindings) rig.trackBindings.set(track, (bindings = bindAvatarTrack(track, rig.slots)));
+      this.avatarWriter.apply(values, bindings);
     }
   }
 
@@ -1471,7 +1611,7 @@ export class LiveStage {
       const active = this.costumeAt(m, t0);
       const staged = this.visibleAt(m, t0);
       const nextOnStage = this.nextOnStage(m, t0);
-      for (const c of m.costumes) {
+      for (const c of m.worn) {
         if (staged && c.costume === active) {
           first.push(this.loadRig(m, c.costume));
         } else {
@@ -1486,7 +1626,8 @@ export class LiveStage {
       const worker = async () => {
         while (!this.disposed && idx < later.length) {
           const item = later[idx++];
-          await this.loadRig(item.m, item.costume);
+          // the cast may have replaced it since this list was made
+          if (item.m.worn.some((c) => c.costume === item.costume)) await this.loadRig(item.m, item.costume);
         }
       };
       await Promise.all([worker(), worker()]);
@@ -1588,11 +1729,11 @@ export class LiveStage {
   loadedModels(): { loaded: number; total: number; missing: number } {
     let loaded = 0, total = 0, missing = 0;
     for (const m of this.members.values()) {
-      for (const c of m.costumes) {
+      for (const costume of new Set(m.worn.map((c) => c.costume))) {
         total++;
-        const r = m.ready.get(c.costume);
+        const r = m.ready.get(costume);
         if (r && !r.loading) r.model ? loaded++ : missing++;
-        else if (m.failed.has(c.costume)) missing++;
+        else if (m.failed.has(costume)) missing++;
       }
     }
     return { loaded, total, missing };
@@ -1648,15 +1789,17 @@ export class LiveStage {
    * with the prefab inside it keeping its root's grip offset. A prop belongs to the costume it was
    * spawned with (the game destroys and respawns them at each costume change), so it isn't carried
    * onto the next costume, which the viewer shows slightly early. Not drawn on ghosted members, whose
-   * materials fade while the props' wouldn't.
+   * materials fade while the props' wouldn't. A reassigned slot holds her source performer's props, and
+   * a cast costume holds those of the recorded costume it stands in for.
    */
   private placeItems(m: Member, rig: Rig, t: number, show: boolean) {
     const model = rig.model;
     const held = new Set<THREE.Object3D>();
-    for (const entry of show && model ? itemsAt(this.items[String(m.cid)], t) : []) {
-      let owner = m.costumes[0]?.costume;
-      for (const c of m.costumes) if (c.from <= entry.from) owner = c.costume;
-      if (owner !== rig.costume) continue;
+    const src = this.members.get(m.source) ?? m;
+    for (const entry of show && model ? itemsAt(this.items[String(src.cid)], t) : []) {
+      let owner = src.costumes[0]?.costume;
+      for (const c of src.costumes) if (c.from <= entry.from) owner = c.costume;
+      if (owner !== this.entryAt(src.costumes, t)?.costume) continue;
       const record = this.itemTable[String(entry.item)];
       const boneName = record ? humanBoneName(record.bone) : null;
       const bone = boneName !== null ? rig.nodes[rig.solver.av.bones[boneName] ?? -1] : null;
@@ -1681,7 +1824,7 @@ export class LiveStage {
    */
   private neededCostumes(m: Member, t: number): { current: string | null; next: string | null } {
     const current = this.nextOnStage(m, t) < t + RIG_LOOKAHEAD_S ? (this.costumeEntryAt(m, t)?.costume ?? null) : null;
-    const change = m.costumes.find((c) => c.from > t && c.from < t + RIG_LOOKAHEAD_S);
+    const change = m.worn.find((c) => c.from > t && c.from < t + RIG_LOOKAHEAD_S);
     const next = change && this.nextOnStage(m, change.from) < change.from + RIG_LOOKAHEAD_S ? change.costume : null;
     return { current, next };
   }
@@ -1785,9 +1928,9 @@ export class LiveStage {
     m.shadow!.mesh.visible = true;
   }
 
-  /** Start loading the props member m is given anywhere in the live (a few small GLBs each). */
+  /** Start loading the props member m (or her slot's source) is given anywhere in the live (a few small GLBs each). */
   private preloadItems(m: Member) {
-    for (const e of this.items[String(m.cid)] ?? []) this.itemHolder(m.cid, e.item);
+    for (const e of this.items[String(m.source)] ?? []) this.itemHolder(m.cid, e.item);
   }
 
   private itemHolder(cid: number, item: number): THREE.Object3D {
@@ -1928,16 +2071,20 @@ export class LiveStage {
       if (rig && needed.current) rig.lastUsed = performance.now();
       for (const r of m.ready.values()) if (r !== rig && r.model) r.model.visible = false;
       if (m.shadow) m.shadow.mesh.visible = false; // shown below once she's posed
-      const s = m.onStage ? this.store.sample(m.cid, t, this.muscles) : null;
-      m.present = !!s;
-      if (!rig || !s) {
+      // a reassigned slot is danced by her source performer, while both are on stage
+      const src = m.source === m.cid ? m : this.members.get(m.source)!;
+      const s = m.onStage && (src === m || this.visibleAt(src, t)) ? this.store.sample(src.cid, t, this.muscles) : null;
+      const rootT = s && rig ? this.stageRoot(m, entry, t, s.pos, [0, 0, 0]) : null;
+      m.present = !!s && (!rig || !!rootT);
+      if (!rig || !s || !rootT) {
         if (rig?.model) rig.model.visible = false;
         m.skeleton.visible = false;
+        m.pose = null;
         continue;
       }
-      const rootT = this.stageRoot(entry, s.pos, m.scales.get(costume) ?? 1, [0, 0, 0]);
       const rootQ = this.stageRotation(entry, s.rot);
       const pose = rig.solver.solve(s.muscles, rootT, rootQ);
+      m.pose = pose;
       m.bounds.radius = 0; // worked out below if she's drawn and culling is on (no stale spheres)
       const hipsWorld = toGltfT(rootT);
       m.hips.set(hipsWorld[0], hipsWorld[1], hipsWorld[2]);
@@ -1952,10 +2099,15 @@ export class LiveStage {
         if (shown) {
           this.setLook(rig, this.plain, alpha);
           this.applyPose(rig, pose);
-          const sb = this.subBones ? this.subs.sample(m.cid, t, s.blend) : null;
+          const sb = this.subBones ? this.subs.sample(src.cid, t, s.blend) : null;
+          // the helper bones' offsets are the performer's own proportions: another character's body
+          // keeps its own, and takes only the rotations
+          const ownBody = characterOf(costume) === characterOf(this.entryAt(src.costumes, t)?.costume ?? costume);
           if (sb) {
             rig.sub.move.forEach((n, i) => {
-              if (n) n.position.set(-sb.pos[i * 3], sb.pos[i * 3 + 1], sb.pos[i * 3 + 2]);
+              if (!n) return;
+              if (ownBody) n.position.set(-sb.pos[i * 3], sb.pos[i * 3 + 1], sb.pos[i * 3 + 2]);
+              else if (rig.subRest.move[i]) n.position.copy(rig.subRest.move[i]!);
             });
             rig.sub.rotate.forEach((n, i) => {
               if (n) n.quaternion.set(sb.rot[i * 4], -sb.rot[i * 4 + 1], -sb.rot[i * 4 + 2], sb.rot[i * 4 + 3]);
@@ -1965,7 +2117,7 @@ export class LiveStage {
             rig.sub.rotate.forEach((n, i) => n && rig.subRest.rotate[i] && n.quaternion.copy(rig.subRest.rotate[i]!));
           }
           if (rig.face && this.facesFor(m)) {
-            rig.face.apply(expressionAt(this.expressions[String(m.cid)], t), this.lips.sample(m.cid, t), blinkAt(m.cid, t));
+            rig.face.apply(this.faceExpression(rig, src, t), this.lips.sample(src.cid, t), blinkAt(m.cid, t));
             rig.faceResting = false;
           } else if (rig.face && !rig.faceResting) {
             rig.face.rest(); // not mid-blink or mid-syllable for as long as it isn't animated
@@ -2025,7 +2177,7 @@ export class LiveStage {
         if (swinging || delta.lengthSq() > 1e-8) this.dirty = true;
       }
     }
-    if (this.onAir && this.cameraTrack) this.applyBroadcastCamera(t);
+    if (this.onAir && (this.cameraTrack || this.timelineCams)) this.applyBroadcastCamera(t);
     else this.controls.update();
     this.render();
   }
@@ -2047,8 +2199,44 @@ export class LiveStage {
     this.invalidate();
   }
 
+  /**
+   * The song timeline's camera at t (timelineCamera.ts), or null outside a song with an exported camera. Its
+   * clips follow members' bones: their world positions come from this frame's solved poses (members are
+   * posed before this runs, as in the game, where LiveCameraTrackCore works in LateUpdate).
+   */
+  private timelinePose(t: number): CameraPose | null {
+    const cams = this.timelineCams;
+    if (!cams) return null;
+    const list = this.index.timelineCameras ?? [];
+    const tls = this.index.timelines;
+    let i = -1;
+    for (let k = 0; k < tls.length; k++) if (tls[k].start <= t) i = k;
+    const seg = tls[i];
+    const next = tls[i + 1];
+    const current = seg && list.includes(seg.timeline) ? seg.timeline : null;
+    cams.keep(current, next && list.includes(next.timeline) && next.start - t < 30 ? next.timeline : null);
+    if (!current) return null;
+    this.boneCache.clear();
+    return cams.pose(current, t - seg.start, (cid, bone) => this.boneWorld(cid, bone));
+  }
+
+  /** A member's HumanBodyBones bone in Unity world space from her pose this frame, or null if she isn't there. */
+  private boneWorld(cid: number, bone: number): Vec3 | null {
+    const m = this.members.get(cid);
+    const rig = m?.active;
+    if (!m?.present || !m.pose || !rig) return null;
+    if (!this.boneCache.has(cid)) this.boneCache.set(cid, rig.solver.globalPositions(m.pose));
+    const name = humanBoneName(bone);
+    const node = name === null ? undefined : rig.solver.av.bones[name];
+    return node === undefined ? null : (this.boneCache.get(cid)?.[node] ?? null);
+  }
+
   private applyBroadcastCamera(t: number) {
-    const pose = broadcastPose(this.cameraTrack!, this.index.cameras ?? [], t);
+    // a live without the switcher's track (camera.json) but with song cameras follows the songs' cameras;
+    // one with it holds the view until the track has loaded
+    if (this.index.camera && !this.cameraTrack) return;
+    const type = this.cameraTrack ? programCameraType(this.cameraTrack, t) : 10;
+    const pose = type === 10 ? this.timelinePose(t) : broadcastPose(this.cameraTrack!, this.index.cameras ?? [], t);
     if (!pose) return; // a camera type camera.json doesn't have: hold the last view
     const pos = toGltfT(pose.position);
     const fwd = toGltfT(qrot(pose.rotation, [0, 0, 1]));

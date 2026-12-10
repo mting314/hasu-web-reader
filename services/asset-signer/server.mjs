@@ -530,6 +530,7 @@ if (import.meta.url === `file://${process.argv[1]}`) {
               getAccessToken: auth.getAccessToken,
             })
           : null,
+        project,
       })
     : null;
   const server = http.createServer(createSignerHandler({ signUrl, allowedHosts, share }));

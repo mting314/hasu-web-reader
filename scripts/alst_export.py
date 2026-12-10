@@ -42,6 +42,7 @@ from __future__ import annotations
 import argparse
 import datetime
 import json
+import math
 import re
 import statistics
 import struct
@@ -154,18 +155,22 @@ def track_item(items: dict, kind: int, tid, fields: dict, t: float) -> None:
 def fixed_camera(blob: bytes) -> dict | None:
     """A Prefabs/Camera/FixedCamera spawn's InitData: the SyncProperty header (u8, i32 length, u8, i32
     count, u8 RpcId 0, i32 length), then a MemoryPack CreatedFixedCameraInitialParam: member count, a
-    UTF-8 string (i32 ~char count, i32 byte count, bytes), Vector3 position, Vector3 euler angles (Unity
-    degrees), f32 viewSize (the vertical field of view of a created camera:
+    UTF-8 string (i32 ~byte count, i32 UTF-16 char count, bytes), Vector3 position, Vector3 euler angles
+    (Unity degrees), f32 viewSize (the vertical field of view of a created camera:
     FixedCamera.ConvertPhysicalCameraParamsIfNeeded), bool, i32 Index. -> {name, position, euler, fov,
-    index} in Unity world space, or None."""
+    index} in Unity world space, or None (also for values that can't be a camera's).
+    The string's length is the first field: the char count only equals it for an ASCII name (the
+    With×MEETS cameras), not for Japanese ones (Bloom Garden Party's 八重咲_MC_...)."""
     o = 20
     if len(blob) < o + 8:
         return None
-    n = struct.unpack_from("<i", blob, o + 4)[0]
+    n = ~struct.unpack_from("<i", blob, o)[0]
     if n < 0 or len(blob) < o + 8 + n + 33:
         return None
     name = blob[o + 8:o + 8 + n].decode("utf-8", "replace")
     *v, fov, _, idx = struct.unpack_from("<3f3ff?i", blob, o + 8 + n)
+    if not all(math.isfinite(x) and abs(x) < 1e4 for x in (*v, fov)):
+        return None  # not a camera's init data
     return {"name": name, "position": [round(x, 4) for x in v[:3]], "euler": [round(x, 3) for x in v[3:]],
             "fov": round(fov, 3), "index": idx}
 
@@ -599,6 +604,9 @@ def main() -> None:
     ap.add_argument("--details", type=Path,
                     help="the archive's details JSON (archives_metadata/<id>.json): chapters and stage (With×MEETS)")
     ap.add_argument("--items", action="store_true", help="only write items.json (hand props) and props.json (room props); a full export writes them too")
+    ap.add_argument("--portrait", action="store_true",
+                    help="the stream was broadcast upright (a 1080×1920 video, LiveScreenOrientation Portrait): index.json "
+                         "portrait, and the viewer frames it 9:16 (its fixed cameras keep their vertical fov on that screen)")
     a = ap.parse_args()
 
     live_start = datetime.datetime.fromisoformat(a.live_start.replace("Z", "+00:00"))
@@ -766,6 +774,7 @@ def main() -> None:
         "video": a.video,
         "liveStart": a.live_start,
         **({"videoOffset": a.video_offset} if a.video_offset else {}),
+        **({"portrait": True} if a.portrait else {}),
         # the director's fixed cameras the stream created (a With×MEETS room's broadcast framing)
         **({"cameras": items["cameras"]} if items and items.get("cameras") else {}),
         # the full-screen stills (CoverImageReceiver): [[t, image name or ""]], from the video's start

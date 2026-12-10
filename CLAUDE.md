@@ -779,6 +779,9 @@ and costumes they use.
 - **Cameras** (`camera.json`, the viewer's "On air" view, key 6; `src/live/broadcastCamera.ts`):
   `Prefabs/Camera/FixedCamera` InitData is a MemoryPack `CreatedFixedCameraInitialParam` after a 20-byte
   SyncProperty header (name, position, euler, viewSize = vertical fov, bool, Index; `index.json` `cameras`).
+  The name is a MemoryPack UTF-8 string: `~byteCount`, then the UTF-16 char count, then the bytes. Read the
+  length from the first field: the second only equals it for ASCII names, and Bloom Garden Party's Japanese
+  ones (`八重咲_MC_…`) decoded 902 garbage cameras until that was fixed (24 real ones, Index 10–33).
   `SwitchReceiver` sends a 36-byte `SwitcherPacket` (program camera type and id first; `CameraType` 1
   Fixed, 2 Target, 3 Virtual, 4 CameraMan, 10 Timeline, 11 LookAt), `Prefabs/Camera/Cameraman` a 36-byte
   `MoveHandyCameraPacket` at 30 Hz, `VirtualCameraContainer` RpcId 0 a `VirtualCameraSyncParameter`
@@ -813,6 +816,38 @@ and costumes they use.
 - Chapters: `alst_export.py --details` writes the archive details' `chapters` (本編開始, With×MEETS AFTER
   開場 / 開演; `extra` = the AFTER), which the viewer lists in place of the setlist. The AFTER is in
   the recordings.
+
+### Timeline cameras (`export_live_timeline_camera.py`, `src/live/timelineCamera.ts`)
+
+While a song plays the switcher is usually on CameraType 10 (Timeline): the song's own camera work, the
+`<Song>Cam` sub-timeline its Root timeline starts. The viewer's On air view plays it
+(`LiveStage.timelinePose`; a live with `timelineCameras` but no `camera.json` follows the song cameras too).
+Matches the Bloom Garden Party archive video shot for shot (close-ups, look-at and wide shots of Dream
+Believers). From the 5.1.0 code (`Inspix.Timeline.ActiveCameraTrack` / `ActiveCameraClip` /
+`ActiveCameraMixerBehaviour` / `LiveCameraTrackCore`):
+- **Rigs**: one per AnimationTrack, `Cam_X / Cam_Move / Cam_RotY / Cam_RotX / Cam_PosZ / Cam_Offset (180°) /
+  Cam_Rot / Cam`, plus `Aim_Cam_X / Aim_Cam_Move`. Clips animate local positions, local euler angles
+  (generic binding attribute 4) and the Camera's `field of view` (not a physical camera:
+  `m_projectionMatrixMode` 1). Binding paths are CRC32s of the path relative to `Cam_X`.
+- **ActiveCameraTrack** clips name the rig on air (`activeCameraBindableField`) and set its root
+  (AnimationRoot = `Cam_X`) to a base point in world space every LateUpdate, position only: the
+  weighted mean of `trackingPoints` (character id, HumanBodyBones, weight; normalized over the members
+  found; none = the world origin; `useComplexBasePoint` false = always the origin), `ignoreHeight` → y = 0.
+  `Vector3.SmoothDamp(smoothTimeSec)` per clip with `Time.deltaTime`, snapped at clip start and on every
+  frame a tracked member is missing; `shouldUpdateTracePoint` 0 freezes it at clip start.
+- **Look-at** (`trackingMode` 1): the aim root follows the base point, the camera keeps its offset from
+  its root as if the root were at the origin and turns to `Aim_Cam_Move` (LookRotation, world up).
+- **Overlaps**: same rig, both base-point → the root lerps between the two base points by clip1's
+  weight; same rig, both look-at with the same aims → the aim lerps; anything else the game
+  cross-dissolves two render cameras (`AlphaBlendCamera`), which the viewer cuts at the halfway point.
+  Gaps hold the last clip. Base points are stateful (SmoothDamp); a seek snaps them, so a damped shot
+  (`smoothTimeSec` up to 10 s) only matches the broadcast when played in from its clip start.
+- Exported per song to `<live>/camera/<timeline>.json` (constant channels as one frame; 0.5–1.7 MB each),
+  listed in `index.json` `timelineCameras`. Bloom Garden Party has them (and `camera.json`, from
+  `alst_export.py --items`; its index only gained `camera` / `cameras` / `timelineCameras`, the original
+  is in `.inspect-tmp/live-backups/`). 竜胆祭 and The Buds still have timeline bundles too.
+- Not yet: the player-selectable idol camera (`IdolTargetingCamera : IFesLiveCamera`, `TargetCamera`,
+  `FocusCameraAreaLimit`; switcher CameraType 2), which should replace the viewer's own fan cam.
 
 ### Live venue and its lighting (`export_live_stage.py`, `export_live_lighting.py`, `export_live_dmx.py`)
 
@@ -1034,6 +1069,37 @@ the thumbnails (MEGA `Assets/llll-assets-feslive.7z` and `llll-assets-with_meets
 the 369 With×MEETS ones, plus 4 `cover_image`s; the asset server no longer serves them) to
 `live/thumbnails/<uuid>.webp`. Re-run it after exporting a live; archives without an export are listed
 locked.
+
+### Cast editor: any costume or character for a member (`src/live/wardrobe.ts`, `CastEditor.tsx`)
+
+Each Members row has a member menu (draw her slot as another character) and a costume picker (a modal
+of thumbnails, plus whose recorded motion drives the slot). `LiveStage.setCast` applies them; the URL
+carries them in one compact `?cast=` (`wardrobe.ts` has the codec: a token per member in index.json order,
+e.g. `319g1` = series 3019, Ginko, variant 01; `@e` = Sayaka's motion; 11 swaps fit in ~65 characters), so
+Share links keep the cast. A cast costume that can't load falls back to the recorded one. What makes it
+work, and the traps:
+- **Any avatar takes any recording.** Every live costume's avatar has the same humanoid bones and the
+  same 16/26 sub-bone order (checked across characters), so the muscles drive any costume. A cast
+  costume replaces every recorded period (`Member.worn`, keeping each period's spawn root), so every
+  `costumeEntryAt` caller (loading, lowMemory sweep, shadows) follows it.
+- **Placement:** height scales by the worn avatar's humanScale (feet on the floor), ground position by
+  the recorded costume's, so a taller body keeps the recorded formation instead of spreading ~11%.
+  Another character's body keeps its own helper-bone offsets (only the packet's rotations apply).
+- **Expressions don't carry over by index**: each character has her own ExpressionSettings list (Kaho
+  20, Kozue 31, Hime 25 with `-02` keys, Kaho's `laught` typo), so `expressionRemap` maps the source's
+  indices onto the worn face by key, label, key words, then the normal face. A disabled slot maps as the
+  face her own rig draws for it (`face.ts` `RETIRED_SLOTS`); FaceRig looks slots up by `index`.
+- **Slot reassign** (`source`): the source's muscles, rotation, face, lips and props, at the slot's own
+  ground position (its position track).
+- **Catalog:** `scripts/build_live_costume_catalog.py` → `public/data/live_costumes.json` (committed):
+  every costume model in masterdata (`costumemodels.tsv`, 473), which the viewer can load, where each was
+  worn. Labels are the masterdata series names ("Live costume 01"): nothing in the data gives a costume
+  its own title or song, and naming them after the songs a live shows them in is wrong (unit costumes
+  appear in other songs), so don't. Re-run after exporting costumes, lives or thumbnails.
+- **Thumbnails** (`live/costume-thumb/<id>.webp`, their own folder so they don't re-version the
+  costume folders): rendered by the viewer itself, `scripts/costume_thumbs_driver.js` in the page
+  (each costume on one slot at a standing MC moment, fes-20251031 t=900) POSTing to
+  `scripts/costume_thumbs_receiver.py`; upload with `upload_assets_gcs.sh live/costume-thumb`.
 
 ## Bookmarks and reading progress (`src/readerLibrary.ts`)
 

@@ -1,15 +1,18 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Check, Copy, Film, History, Loader2, Share2, X } from "lucide-react";
 import { fmtSec } from "./format";
-import { PREVIEW_LENGTHS, botCheckEnabled } from "./shareClip";
+import { PREVIEW_LENGTHS, botCheckEnabled, reportShareFailure } from "./shareClip";
 
 /**
  * YouTube-style sharing for the choreo viewer: a link to this live, optionally starting at the time
  * on screen when the popover opened ("Start at m:ss", on by default). The viewer already reads
- * `?live=<id>&t=<seconds>` (LiveViewer's start-time effect), so the link needs nothing else.
+ * `?live=<id>&t=<seconds>` (LiveViewer's start-time effect), so the link needs nothing else. It keeps
+ * the page's other parameters, so the cast (`cast`, which wardrobe.writeCast keeps in the address
+ * bar) is shared too.
  *
  * "Video preview" (where recording and the share service are available) records a few seconds from
  * that time and swaps the link for one whose chat embed (Discord, ...) plays the clip: see shareClip.ts.
+ * Those links carry the cast as well (the signer keeps it with the clip).
  */
 
 /** This page's address with `t` (whole seconds, or none) and without a dev key, hash or shared clip. */
@@ -112,9 +115,14 @@ export default function ShareButton({
     setCopied(false);
     setDone(null);
     setBusy(which);
-    setPreviewStage(which === "replay" ? "Preparing…" : "Getting ready…");
+    let stage = which === "replay" ? "Preparing…" : "Getting ready…";
+    setPreviewStage(stage);
+    const onStage = (s: string) => {
+      stage = s;
+      setPreviewStage(s);
+    };
     try {
-      const link = await make(setPreviewStage);
+      const link = await make(onStage);
       setPreview({ at, url: link, which });
       setWithTime(true);
       setOpen(true); // closed while it worked: show the link
@@ -125,6 +133,7 @@ export default function ShareButton({
     } catch (e) {
       setPreviewError(e instanceof Error ? e.message : String(e));
       setOpen(true);
+      reportShareFailure({ which, stage, error: e, live: liveId, t: at, seconds: which === "replay" ? replaySecondsToShare : previewSeconds });
     } finally {
       setPreviewStage(null);
       setBusy(null);
