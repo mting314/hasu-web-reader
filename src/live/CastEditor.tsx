@@ -306,22 +306,24 @@ export function CostumePicker({ slot, name, override, members, recorded, liveId,
                 <CostumePreviewPane stage={stage} worn={previewKey} tint={MEMBER_COLORS[characterOf(draft.head ?? outfit!)]} />
               )}
               <div className="flex min-h-0 min-w-0 flex-1 flex-col">
-                <div className="flex flex-wrap gap-1 border-b border-slate-800 px-4 py-2 text-xs">
+                <div className="flex gap-1 overflow-x-auto border-b border-slate-800 px-3 py-2 text-xs sm:flex-wrap sm:px-4">
                   {CHARACTERS.map((cid) => (
                     <button
                       key={cid}
+                      ref={cid === character ? (el) => el?.scrollIntoView({ block: "nearest", inline: "nearest" }) : undefined}
                       onClick={() => setCharacter(cid)}
-                      className={`flex items-center gap-1.5 rounded-full px-2.5 py-1 ring-1 ${cid === character ? "bg-slate-800 text-white ring-slate-500" : "text-slate-400 ring-slate-800 hover:text-white"}`}
+                      className={`flex shrink-0 items-center gap-1.5 rounded-full px-2.5 py-1 ring-1 ${cid === character ? "bg-slate-800 text-white ring-slate-500" : "text-slate-400 ring-slate-800 hover:text-white"}`}
                     >
                       <MemberIcon cid={cid} />
                       {nameOf(cid)}
                     </button>
                   ))}
                 </div>
-                <div className="min-h-0 flex-1 overflow-y-auto p-4">
+                <div className="min-h-0 flex-1 overflow-y-auto p-3 sm:p-4">
                   {!catalog && <div className="text-sm text-slate-500">Loading costumes…</div>}
                   <div
-                    className="relative grid grid-cols-[repeat(auto-fill,minmax(7.5rem,1fr))] gap-3"
+                    // three narrower columns on a phone, so a few rows fit under the preview
+                    className="relative grid grid-cols-3 gap-2 sm:grid-cols-[repeat(auto-fill,minmax(7.5rem,1fr))] sm:gap-3"
                     onPointerDown={(e) => {
                       const el = e.target as HTMLElement;
                       if (!el.closest("[data-balloon]") && !el.closest("[data-tile]")) setBalloon(null);
@@ -371,23 +373,24 @@ export function CostumePicker({ slot, name, override, members, recorded, liveId,
                               <span className="absolute inset-x-0 bottom-1 text-center text-[10px] uppercase tracking-wide text-slate-500">not exported</span>
                             )}
                             {c.exported && here && (
-                              <span className="absolute left-1 top-1 rounded bg-slate-950/80 px-1 text-[10px] uppercase tracking-wide text-slate-300">this live</span>
+                              // a phone's narrow tile has room for one top badge: "wearing" wins
+                              <span className={`absolute left-1 top-1 rounded bg-slate-950/80 px-1 text-[10px] uppercase tracking-wide text-slate-300 ${group.some((x) => x.id === worn) ? "hidden sm:inline" : ""}`}>this live</span>
                             )}
                             {group.some((x) => x.id === worn) && (
                               <span className="absolute right-1 top-1 rounded bg-amber-400 px-1 text-[10px] font-medium uppercase tracking-wide text-slate-950">wearing</span>
                             )}
                             {c.hair !== usualHair && (
                               <span className="absolute bottom-1 left-1 rounded bg-sky-500/85 px-1 text-[10px] font-medium text-white" title="Not her usual hairstyle (masterdata 髪型)">
-                                Hairstyle {c.hair}
+                                <span className="hidden sm:inline">Hairstyle</span><span className="sm:hidden">Hair</span> {c.hair}
                               </span>
                             )}
                             {wearable.length > 1 && (
-                              <span className="absolute bottom-1 right-1 rounded bg-slate-950/85 px-1 text-[10px] text-slate-200">{wearable.length} hairstyles ▾</span>
+                              <span className="absolute bottom-1 right-1 rounded bg-slate-950/85 px-1 text-[10px] text-slate-200">{wearable.length}<span className="hidden sm:inline"> hairstyles</span> ▾</span>
                             )}
                           </div>
                           <div className="px-2 py-1.5">
                             <div className={`truncate text-xs font-medium ${c.exported ? "" : "text-slate-500"}`}>{label}</div>
-                            {ja && <div className="truncate text-[10px] text-slate-500" title={ja}>{ja}</div>}
+                            {ja && <div className="hidden truncate text-[10px] text-slate-500 sm:block" title={ja}>{ja}</div>}
                           </div>
                         </button>
                       );
@@ -399,10 +402,10 @@ export function CostumePicker({ slot, name, override, members, recorded, liveId,
                       return (
                         <div
                           data-balloon
-                          className="absolute z-10 flex gap-2 rounded-lg bg-slate-800 p-2 shadow-xl ring-1 ring-slate-600"
+                          className="absolute z-10 flex max-w-full gap-2 overflow-x-auto rounded-lg bg-slate-800 p-2 shadow-xl ring-1 ring-slate-600"
                           style={{
                             top: tile.offsetTop + tile.offsetHeight + 6,
-                            // under the tile, kept inside the grid (each choice is w-20 plus the gap)
+                            // under the tile, kept inside the grid (each choice is w-20 plus the gap; a long row scrolls)
                             left: Math.max(0, Math.min(tile.offsetLeft, ((tile.offsetParent as HTMLElement | null)?.clientWidth ?? 0) - (group.length * 88 + 16))),
                           }}
                         >
@@ -416,7 +419,7 @@ export function CostumePicker({ slot, name, override, members, recorded, liveId,
                               }}
                               onDoubleClick={() => wear(withPick(draft, v.id))}
                               title={`${v.nameJa} (${v.id})`}
-                              className={`flex w-20 flex-col overflow-hidden rounded ring-1 ${v.id === picked ? "ring-2 ring-amber-400" : v.exported ? "ring-slate-700 hover:ring-slate-400" : "cursor-not-allowed opacity-40 ring-slate-800"}`}
+                              className={`flex w-20 shrink-0 flex-col overflow-hidden rounded ring-1 ${v.id === picked ? "ring-2 ring-amber-400" : v.exported ? "ring-slate-700 hover:ring-slate-400" : "cursor-not-allowed opacity-40 ring-slate-800"}`}
                             >
                               <div className="aspect-[3/4] w-full bg-[#1c2230]">
                                 {v.thumb && <img src={thumbUrl(v.id)} alt="" className="h-full w-full object-cover" />}
@@ -431,18 +434,20 @@ export function CostumePicker({ slot, name, override, members, recorded, liveId,
                 </div>
               </div>
             </div>
-            <div className="flex flex-wrap items-center gap-3 border-t border-slate-800 px-4 py-2.5 text-xs">
-              <div className="flex min-w-0 items-center overflow-hidden rounded-full bg-slate-900 ring-1 ring-slate-700">
-                <span className="bg-amber-500/20 px-2.5 py-1 font-medium text-amber-300">{tab === "head" ? "Head & hair" : "Costume"}</span>
+            <div className="flex items-center gap-2 border-t border-slate-800 px-3 py-2.5 text-xs sm:flex-wrap sm:gap-3 sm:px-4">
+              {/* one row on a phone: the label shrinks, the motion select loses its caption */}
+              <div className="flex min-w-0 flex-1 items-center overflow-hidden rounded-full bg-slate-900 ring-1 ring-slate-700 sm:flex-none">
+                <span className="hidden bg-amber-500/20 px-2.5 py-1 font-medium text-amber-300 sm:inline">{tab === "head" ? "Head & hair" : "Costume"}</span>
                 <span className="truncate px-2.5 py-1">{draftLabel}</span>
               </div>
               {members.length > 1 && (
                 <label className="flex items-center gap-2" title="Whose recorded performance drives her slot: their dance, face and props, in her place on stage">
-                  Motion
+                  <span className="hidden sm:inline">Motion</span>
                   <select
                     value={override?.source ?? slot}
                     onChange={(e) => onChange({ ...override, source: Number(e.target.value) })}
-                    className="rounded bg-slate-900 px-1 py-0.5 text-slate-200 ring-1 ring-slate-700 touch:py-2"
+                    aria-label="Motion"
+                    className="max-w-[8.5rem] rounded bg-slate-900 px-1 py-0.5 text-slate-200 ring-1 ring-slate-700 touch:py-2 sm:max-w-none"
                   >
                     {members.map((m) => (
                       <option key={m.characterId} value={m.characterId}>
@@ -452,16 +457,18 @@ export function CostumePicker({ slot, name, override, members, recorded, liveId,
                   </select>
                 </label>
               )}
-              <div className="flex-1" />
+              <div className="hidden flex-1 sm:block" />
               {override && (
                 <button
                   onClick={() => {
                     onChange({});
                     setDraft({});
                   }}
-                  className="flex items-center gap-1 text-slate-400 hover:text-white"
+                  className="flex shrink-0 items-center gap-1 text-slate-400 hover:text-white touch:p-2"
+                  title="Reset her"
+                  aria-label="Reset her"
                 >
-                  <RotateCcw size={12} /> Reset her
+                  <RotateCcw size={12} /> <span className="hidden sm:inline">Reset her</span>
                 </button>
               )}
               <button
@@ -501,7 +508,7 @@ function CostumePreviewPane({ stage, worn, tint }: { stage: LiveStage; worn: str
   }, [worn, stage]);
   useEffect(() => previewRef.current?.setTint(tint), [tint, stage]);
   return (
-    <div className="relative h-64 shrink-0 overflow-hidden border-b border-slate-800 md:h-auto md:w-[36%] md:border-b-0 md:border-r">
+    <div className="relative h-52 shrink-0 overflow-hidden border-b border-slate-800 sm:h-64 md:h-auto md:w-[36%] md:border-b-0 md:border-r">
       <div ref={boxRef} className="absolute inset-0" />
       {status !== "ready" && (
         <div className="pointer-events-none absolute inset-x-0 top-3 flex justify-center">
