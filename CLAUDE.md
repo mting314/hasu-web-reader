@@ -1090,14 +1090,29 @@ copies the game's archive tab. RVAs are **5.1.0** (`data-inspect/client-dump-5.1
   or CanNotWatchAfter by the player's admission).
 - The two アフター filter rows are `FilterAfterExist` (an AFTER or not: `has_extra`) and
   `FilterAfterAdmission` (the player's own admission). The browser has the first only (`hasAfter`).
-- `ArchiveFilterPopup`: live type (指定なし / Fes×LIVE / With×MEETS), the two アフター rows (only
+- `ArchiveFilterPopup`: live type (指定なし / With×MEETS / Fes×LIVE), the two アフター rows (only
   interactable for With×MEETS, `UpdateAfterFilterInteractables` 0x4066D10) and per character
   指定なし / 出演 / 非出演 (`FilterCharacterCasting`); `ArchiveSortPopup`: the response's
   `sortable_fields` (日付順 = `live_start_time`, With Starの数 = `star_count`) plus an asc/desc toggle.
   Defaults: `live_start_time`, descending (`SaveDataStorage` ctor 0x3F37A18; the HAR captures'
   requests agree). Filter state persists (`SaveStorageFilteringState`).
-- The UI prefabs and sprites aren't in the iOS bundle dump (no archive containers in
-  `ios_index.jsonl`), so the browser's look is the viewer's own.
+- The UI isn't in the asset bundles (`ios_index.jsonl`) or the resource catalog
+  (`mega-metadata/R2606002_ios.zip` `manifest.sqlite`); it ships in the APK's `data.unity3d` (no type
+  trees on the script MonoBehaviours: walk the GameObject/Transform tree and read PPtrs and strings
+  from the raw data). The screen is scene `level28` (`Canvas/SafeArea/SchoolIdolMeetUI`, tabs
+  MYPAGE / ARCHIVES / With×STATION / MUSIC VIDEO / RANKING), its sprites (`ui_idolmeet_tab_icon_*`,
+  `gauge_on/off` stars) in `sharedassets28`; `ArchiveFilterPopup` / `ArchiveSortPopup` are prefabs in
+  `resources.assets`, drawn with procedural rounded rects and gradients rather than sprites. Read the
+  colours from the raw Graphic data (`m_Color` right after `m_Material`; `GradientColor` = 4 colours):
+  every gradient runs #65defc → #938aff (filter button while a filter is set, popup header with
+  `title_deco_01`'s white diamonds, OK, the radio buttons' 25 px dot inside a #e7e9ea ring), section
+  labels are #73a1ff pills, text #5e6c75 on a white card (r 40). Member rows are text only. The
+  browser keeps its dark theme but uses that gradient, pills and radio style; its data rows (3D viewer,
+  motion, video: 指定なし / あり / なし) are its own.
+- **Fes×LIVE and With×MEETS share the ARCHIVES tab**, mixed, and a cell has no type marker. The only
+  split is the popup's `LiveTypeFilterItem` "LIVE種類": 指定なし / With×MEETS / Fes×LIVE, in that order.
+  The browser's All / With×MEETS / Fes×LIVE tabs above the list are the viewer's own, setting the same
+  value (with 29 concerts among 369 streams, the popup alone buried them).
 
 `scripts/build_live_index.py` writes `public/data/live_index.json` (committed) from the archive list
 (`.inspect-tmp/llll-alfa/chocoie/archive.json`), the archive details (characters, venue) and the
