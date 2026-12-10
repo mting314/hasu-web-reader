@@ -30,8 +30,8 @@ export interface CastOverride {
   head?: string;
 }
 
-/** A worn rig key: the outfit costume id, plus "+" and the head costume id when one is grafted on. */
-export const rigKey = (outfit: string, head?: string) => (head ? `${outfit}+${head}` : outfit);
+/** A worn rig key: the outfit costume id, plus "+" and the head costume id when another's is grafted on. */
+export const rigKey = (outfit: string, head?: string) => (head && head !== outfit ? `${outfit}+${head}` : outfit);
 /** The outfit costume of a rig key. */
 export const outfitOf = (key: string) => key.split("+")[0];
 /** The costume whose face the rig shows (the head's when one is grafted on). */
@@ -129,7 +129,9 @@ export function writeCast(cast: Cast, members: number[]) {
   while (tokens.length && !tokens[tokens.length - 1]) tokens.pop();
   if (tokens.length) url.searchParams.set("cast", tokens.join("."));
   else url.searchParams.delete("cast");
-  url.search = url.search.replace(/%40/g, "@").replace(/%21/g, "!").replace(/%2B/gi, "+"); // readable in a shared link
+  // readable in a shared link (only in the cast's value: another parameter's %2B must stay one)
+  url.search = url.search.replace(/([?&]cast=)([^&]*)/, (_, key: string, v: string) =>
+    key + v.replace(/%40/g, "@").replace(/%21/g, "!").replace(/%2B/gi, "+"));
   if (url.href !== window.location.href) window.history.replaceState(window.history.state, "", url);
 }
 
@@ -138,7 +140,7 @@ export function setOverride(cast: Cast, cid: number, o: CastOverride): Cast {
   const next = new Map(cast);
   const clean: CastOverride = {};
   if (o.costume) clean.costume = o.costume;
-  if (o.head) clean.head = o.head;
+  if (o.head && o.head !== o.costume) clean.head = o.head; // an outfit's own head is no graft
   if (o.source !== undefined && o.source !== cid) clean.source = o.source;
   if (clean.costume || clean.head || clean.source !== undefined) next.set(cid, clean);
   else next.delete(cid);

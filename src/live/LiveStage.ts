@@ -115,6 +115,8 @@ export interface StageDiagnostics {
 
 interface Rig {
   costume: string;
+  /** The costume whose face it shows: the grafted head's (wardrobe.faceOf), or the outfit's if that failed. */
+  faceCostume: string;
   solver: HumanoidSolver;
   model: THREE.Object3D | null;
   loading: boolean;
@@ -1032,7 +1034,7 @@ export class LiveStage {
   private faceExpression(rig: Rig, source: Member, t: number) {
     const e = expressionAt(this.expressions[String(source.cid)], t);
     const from = this.entryAt(source.costumes, t)?.costume;
-    if (!from || !rig.face || characterOf(from) === characterOf(faceOf(rig.costume))) return e;
+    if (!from || !rig.face || characterOf(from) === characterOf(rig.faceCostume)) return e;
     if (rig.remap?.from !== from || !rig.remap.table) {
       const src = this.faceReady.get(from);
       if (src === undefined) void this.faceJson(from);
@@ -1089,6 +1091,7 @@ export class LiveStage {
         // performers appear immediately as skeletons while their multi-MB GLB streams in.
         const rig: Rig = {
           costume,
+          faceCostume: outfit,
           solver,
           model: null,
           loading: true,
@@ -1108,11 +1111,16 @@ export class LiveStage {
         m.ready.set(costume, rig);
         this.invalidate(); // the skeleton can be drawn now
 
-        const facePromise = this.faceJson(head ?? outfit);
-        const loaded = await this.loadModel(outfit);
-        const donor = head && loaded ? await this.loadModel(head) : null;
-        const donorAv = head ? await this.avatar(head) : null;
-        const fj = await facePromise;
+        // a head that fails to load leaves the outfit with its own head, not the member without the outfit
+        const donorPromise = head
+          ? Promise.all([this.loadModel(head), this.avatar(head), this.faceJson(head)]).catch((e) => {
+              console.warn(`[live] ${m.name} head ${head}:`, e);
+              return null;
+            })
+          : null;
+        const ownFace = head ? null : this.faceJson(outfit);
+        const [loaded, donorParts] = await Promise.all([this.loadModel(outfit), donorPromise]);
+        const [donor, donorAv, donorFace] = donorParts?.[0] ? donorParts : [null, null, null];
         if (this.disposed) {
           rig.loading = false;
           return rig;
@@ -1121,7 +1129,7 @@ export class LiveStage {
           const { model, game } = loaded;
           rig.astc = loaded.astc;
           // the plain look in the colour of whoever the face belongs to (a cast costume can be another's)
-          const color = MEMBER_COLORS[characterOf(faceOf(costume))] ?? MEMBER_COLORS[m.cid] ?? "#ffffff";
+          const color = MEMBER_COLORS[characterOf(donor ? head! : outfit)] ?? MEMBER_COLORS[m.cid] ?? "#ffffff";
           const looks = game ? this.gameLooks(game, color, rig.astc) : this.toonify(model, color);
           rig.slots = game?.slots ?? [];
           rig.looks = looks;
@@ -1133,8 +1141,13 @@ export class LiveStage {
           rig.copyFaceBones = liveFaceCopier(model, av);
           if (donor && donorAv) {
             const donorLooks = donor.game ? this.gameLooks(donor.game, color, donor.astc) : this.toonify(donor.model, color);
-            rig.copyFaceBones = this.graftHead(rig, model, av, donor.model, donorLooks, donor.game?.slots ?? [], donorAv);
+            const grafted = this.graftHead(rig, model, av, donor.model, donorLooks, donor.game?.slots ?? [], donorAv);
+            if (grafted) {
+              rig.faceCostume = head!;
+              rig.copyFaceBones = grafted.copyFaceBones;
+            }
           }
+          const fj = rig.faceCostume === head ? donorFace : await (ownFace ?? this.faceJson(outfit));
           rig.face = fj ? new FaceRig(fj, model) : null;
           rig.sub = sub;
           rig.subRest = {
@@ -1161,21 +1174,27 @@ export class LiveStage {
   /**
    * Put another costume's head and hair on an outfit (the cast's `head`; the game never mixes them):
    * the outfit's own face rig and hair go, and the donor's face rig (`3d_face_*`) and hair meshes move
-   * onto the outfit's skeleton. Donor bones the outfit lacks (the hair's spring chains, helpers) are
-   * grafted under their nearest shared ancestor with their offset from it in the donor's rest pose, the
-   * hair skins are rebound to the outfit's bones by name, the game materials' object space is rebound to
-   * the outfit's root bones, and the donor's looks and avatar-track slots move to the rig. Returns the
-   * face copier for the grafted face (the donor's face bones on the outfit's UpperChest, neck, head and
-   * eyes), or null.
+   * onto the outfit. Only the bones the recording drives (humanoid and sub-bones) map to the outfit's by
+   * name. Every other bone the hair is weighted to (its spring chains and hair roots, even where the
+   * outfit has bones of the same name at other offsets) stays the donor's, grafted under its nearest
+   * driven ancestor at its offset from it in the donor's rest pose. The hair skins are rebound with the
+   * donor's bind inverses, the game materials' object space follows, the donor's looks and avatar-track
+   * slots move to the rig, and the rest of the donor is freed. Returns the face copier for the grafted
+   * face (the donor's face bones on the outfit's UpperChest, neck, head and eyes), or null if the head
+   * can't be grafted, leaving the outfit as it was.
    */
   private graftHead(
     rig: Rig, model: THREE.Object3D, av: AvatarJson,
     donor: THREE.Object3D, donorLooks: LookMesh[], donorSlots: MemberMaterialSlot[], donorAv: AvatarJson,
-  ): (() => void) | null {
+  ): { copyFaceBones: (() => void) | null } | null {
+    const name = THREE.PropertyBinding.sanitizeNodeName;
     const prefix = av.nodes[av.hips].name.replace(/Hips$/, ""); // e.g. CerTrA_
     const donorPrefix = donorAv.nodes[donorAv.hips].name.replace(/Hips$/, "");
-    const mapped = (o: THREE.Object3D) =>
-      o.name.startsWith(donorPrefix) ? model.getObjectByName(prefix + o.name.slice(donorPrefix.length)) ?? null : null;
+    const toOutfit = (n: string) => (n.startsWith(donorPrefix) ? prefix + n.slice(donorPrefix.length) : n);
+    const driven = new Set(
+      [...donorAv.nodes.map((n) => n.name), ...(donorAv.subBones?.move ?? []), ...(donorAv.subBones?.rotate ?? [])].map(name),
+    );
+    const mapped = (o: THREE.Object3D) => (driven.has(o.name) ? model.getObjectByName(name(toOutfit(o.name))) ?? null : null);
     const isFaceRoot = (o: THREE.Object3D) => o.name.startsWith("3d_face");
     const hairNode = (slots: MemberMaterialSlot[]) => new Set(slots.filter((x) => x.category === 1).map((x) => x.node));
     const inSubtree = (o: THREE.Object3D, roots: THREE.Object3D[]) => {
@@ -1183,89 +1202,112 @@ export class LiveStage {
       return false;
     };
 
-    // the outfit's own face rig and hair: out of the scene graph, their looks and slots dropped and freed
+    // the donor's parts, measured in its rest pose (it has never been posed)
+    donor.updateWorldMatrix(true, true);
+    const donorHair = hairNode(donorSlots);
+    let faceRoot: THREE.Object3D | null = null;
+    donor.traverse((o) => { if (!faceRoot && isFaceRoot(o)) faceRoot = o; });
+    const hairLooks = donorLooks.filter((l) => {
+      const sm = l.mesh as THREE.SkinnedMesh;
+      return sm.isSkinnedMesh && (donorHair.has(sm.name) || /^Hair/.test(sm.name));
+    });
+    const faceLooks = faceRoot ? donorLooks.filter((l) => inSubtree(l.mesh, [faceRoot!])) : [];
+    // the bones the hair is weighted to and their ancestors up to a driven bone: the donor's own
+    const own = new Set<THREE.Object3D>();
+    for (const l of hairLooks) {
+      const h = l.mesh as THREE.SkinnedMesh;
+      const idx = h.geometry.getAttribute("skinIndex");
+      const wt = h.geometry.getAttribute("skinWeight");
+      if (!idx || !wt) continue;
+      const get = [idx.getX, idx.getY, idx.getZ, idx.getW];
+      const weight = [wt.getX, wt.getY, wt.getZ, wt.getW];
+      for (let v = 0; v < idx.count; v++) {
+        for (let k = 0; k < 4; k++) {
+          if (!(weight[k].call(wt, v) > 0)) continue;
+          for (let o: THREE.Object3D | null = h.skeleton.bones[get[k].call(idx, v)]; o && o !== donor && !own.has(o) && !mapped(o); o = o.parent) own.add(o);
+        }
+      }
+    }
+    // each run of them, and the face rig, hangs from a driven bone
+    const tops = [...own].filter((b) => !own.has(b.parent!));
+    if (faceRoot) tops.push(faceRoot);
+    const anchors = tops.map((n) => {
+      let a = n.parent;
+      while (a && a !== donor && !mapped(a)) a = a.parent;
+      return a && a !== donor ? a : null;
+    });
+    if (!faceRoot || anchors.includes(null)) {
+      console.warn(`[live] ${rig.costume}: the head's ${faceRoot ? "hair bones don't hang from the body" : "costume has no face rig"}; keeping the outfit's own`);
+      this.freeParts([donor], donorLooks);
+      return null;
+    }
+    // Unity draws a skinned mesh in its root bone's space (read before the mesh leaves its parent)
+    const rootOf = new Map(hairLooks.map((l) => {
+      const n: string | undefined = l.mesh.userData.rootBone ?? l.mesh.parent?.userData.rootBone;
+      return [l, n ? donor.getObjectByName(name(n)) ?? null : null] as const;
+    }));
+
+    // the outfit's own face rig and hair: out of the scene graph, their looks and slots dropped
     const ownHair = hairNode(rig.slots);
     const drop: THREE.Object3D[] = [];
     model.traverse((o) => {
       if (isFaceRoot(o) || ((o as THREE.Mesh).isMesh && (ownHair.has(o.name) || /^Hair/.test(o.name)))) drop.push(o);
     });
     const dropped = rig.looks.filter((l) => inSubtree(l.mesh, drop));
-    for (const l of dropped) {
-      for (const mat of [...l.costume, ...l.plain]) mat.dispose();
-      l.outline?.removeFromParent();
-    }
+    for (const l of dropped) if (l.outline) drop.push(l.outline);
     rig.looks = rig.looks.filter((l) => !dropped.includes(l));
     rig.slots = rig.slots.filter((x) => !ownHair.has(x.node) && !dropped.some((l) => l.mesh.name === x.node));
     for (const o of drop) o.removeFromParent();
 
-    // the donor's parts, measured in its rest pose (it has never been posed)
-    donor.updateWorldMatrix(true, true);
-    const donorHair = hairNode(donorSlots);
-    let faceRoot: THREE.Object3D | null = null;
-    donor.traverse((o) => { if (!faceRoot && isFaceRoot(o)) faceRoot = o; });
-    const hairMeshes: THREE.SkinnedMesh[] = [];
-    donor.traverse((o) => {
-      const sm = o as THREE.SkinnedMesh;
-      if (sm.isSkinnedMesh && (donorHair.has(o.name) || /^Hair/.test(o.name)) && !o.userData.toonOutlineOf) hairMeshes.push(sm);
+    tops.forEach((n, i) => {
+      const anc = anchors[i]!;
+      const rel = anc.matrixWorld.clone().invert().multiply(n.matrixWorld);
+      mapped(anc)!.add(n);
+      rel.decompose(n.position, n.quaternion, n.scale);
     });
-    const graft = (node: THREE.Object3D) => {
-      let anc = node.parent;
-      while (anc && anc !== donor && !mapped(anc)) anc = anc.parent;
-      const target = anc ? mapped(anc) : null;
-      if (!anc || !target) return;
-      const rel = anc.matrixWorld.clone().invert().multiply(node.matrixWorld);
-      target.add(node);
-      rel.decompose(node.position, node.quaternion, node.scale);
-    };
-    // the bones the hair skins use that the outfit lacks: graft the top-most of each run
-    const lacking = new Set(hairMeshes.flatMap((h) => h.skeleton.bones).filter((b) => !mapped(b)));
-    const tops = [...lacking].filter((b) => !lacking.has(b.parent as THREE.Bone));
-    const moved = [...tops, ...(faceRoot ? [faceRoot] : [])];
-    for (const n of moved) graft(n);
 
-    // the hair skins (their outline and depth twins share the skeleton) onto the outfit's bones
+    // the hair skins (their outline and depth twins share the skeleton) onto the outfit; bones without
+    // weight only need to be somewhere on it
     const meshGroup = model.getObjectByName("Cos")?.parent ?? model;
+    const anywhere = (rig.nodes[av.hips] ?? model) as THREE.Bone;
     const skeletons = new Map<THREE.Skeleton, THREE.Skeleton>();
     const rebind = (mesh: THREE.SkinnedMesh) => {
       let sk = skeletons.get(mesh.skeleton);
       if (!sk) {
-        sk = new THREE.Skeleton(mesh.skeleton.bones.map((b) => (lacking.has(b) ? b : (mapped(b) as THREE.Bone) ?? b)), mesh.skeleton.boneInverses);
+        sk = new THREE.Skeleton(mesh.skeleton.bones.map((b) => (own.has(b) ? b : (mapped(b) as THREE.Bone) ?? anywhere)), mesh.skeleton.boneInverses);
         skeletons.set(mesh.skeleton, sk);
       }
       mesh.bind(sk, mesh.bindMatrix);
     };
-    const grafted = donorLooks.filter((l) => hairMeshes.includes(l.mesh as THREE.SkinnedMesh) || (faceRoot && inSubtree(l.mesh, [faceRoot])));
-    for (const l of grafted) {
-      const hair = hairMeshes.includes(l.mesh as THREE.SkinnedMesh);
-      if (hair) {
-        meshGroup.add(l.mesh);
-        if (l.outline) meshGroup.add(l.outline);
-      }
-      for (const mesh of [l.mesh, l.outline, l.depth]) if ((mesh as THREE.SkinnedMesh | null)?.isSkinnedMesh && hair) rebind(mesh as THREE.SkinnedMesh);
-      // Unity draws a skinned mesh in its root bone's space: the outfit's bone of that name now
-      const rootName: string | undefined = l.mesh.userData.rootBone ?? l.mesh.parent?.userData.rootBone;
-      const objectSpaced = (mesh: THREE.Mesh | null) =>
-        !!mesh && materialList(mesh.material).some((x) => (x as THREE.ShaderMaterial).uniforms?.uObjectToWorld);
-      if (rootName && objectSpaced(l.mesh)) {
-        const rootBone = model.getObjectByName(rootName.startsWith(donorPrefix) ? prefix + rootName.slice(donorPrefix.length) : rootName) ?? null;
-        bindObjectSpace(l.mesh, rootBone);
+    const objectSpaced = (mesh: THREE.Mesh | null) =>
+      !!mesh && materialList(mesh.material).some((x) => (x as THREE.ShaderMaterial).uniforms?.uObjectToWorld);
+    for (const l of hairLooks) {
+      meshGroup.add(l.mesh);
+      if (l.outline) meshGroup.add(l.outline);
+      for (const mesh of [l.mesh, l.outline, l.depth]) if ((mesh as THREE.SkinnedMesh | null)?.isSkinnedMesh) rebind(mesh as THREE.SkinnedMesh);
+      const root = rootOf.get(l);
+      if (root && objectSpaced(l.mesh)) {
+        const space = own.has(root) ? root : mapped(root);
+        bindObjectSpace(l.mesh, space);
         l.objectSpace = l.mesh.onBeforeRender;
-        if (objectSpaced(l.outline)) bindObjectSpace(l.outline!, rootBone);
+        if (objectSpaced(l.outline)) bindObjectSpace(l.outline!, space);
       }
     }
+    const grafted = [...hairLooks, ...faceLooks];
     rig.looks.push(...grafted);
     const graftedNodes = new Set(grafted.map((l) => l.mesh.name));
     rig.slots.push(...donorSlots.filter((x) => graftedNodes.has(x.node)));
+    this.freeParts(drop, dropped);
+    this.freeParts([donor], donorLooks.filter((l) => !grafted.includes(l)));
 
     // FaceBonesCopier for the grafted face: the donor's face bones, the outfit's body bones
-    const name = THREE.PropertyBinding.sanitizeNodeName;
-    const donorPairs = liveFaceBonePairs(donorAv);
     const pairs: FaceBonePairs = {};
-    for (const [k, v] of Object.entries(donorPairs) as [keyof FaceBonePairs, [string, string]][]) {
-      pairs[k] = [v[0], name(v[1].startsWith(donorPrefix) ? prefix + v[1].slice(donorPrefix.length) : v[1])];
+    for (const [k, v] of Object.entries(liveFaceBonePairs(donorAv)) as [keyof FaceBonePairs, [string, string]][]) {
+      pairs[k] = [v[0], name(toOutfit(v[1]))];
     }
     const spine = pairs.spine03;
-    return spine && model.getObjectByName(spine[0]) && model.getObjectByName(spine[1]) ? createFaceBonesCopier(model, pairs) : null;
+    const ok = spine && model.getObjectByName(spine[0]) && model.getObjectByName(spine[1]);
+    return { copyFaceBones: ok ? createFaceBonesCopier(model, pairs) : null };
   }
 
   /**
@@ -1983,6 +2025,20 @@ export class LiveStage {
         m.heldItems.delete(child);
       }
     }
+    this.scene.remove(model);
+    this.freeParts([model], rig.looks);
+    if (m.active === rig) m.active = null;
+    m.ready.delete(costume);
+    m.rigs.delete(costume);
+    this.freedRigs++;
+  }
+
+  /**
+   * Free the GPU side of the meshes under `roots` (out of the scene) and of `looks`' materials, keeping
+   * whatever is still used elsewhere: the stage's gradient, and textures, geometries and skeletons the
+   * scene or any other look shares (gameToonMaterial's 1×1 defaults, a head grafted from another model, …).
+   */
+  private freeParts(roots: THREE.Object3D[], looks: LookMesh[]) {
     const geometries = new Set<THREE.BufferGeometry>();
     const materials = new Set<THREE.Material>();
     const textures = new Set<THREE.Texture>();
@@ -1994,31 +2050,38 @@ export class LiveStage {
         for (const tex of materialTextures(x)) textures.add(tex);
       }
     };
-    model.traverse((o) => {
-      const mesh = o as THREE.Mesh;
-      if (!mesh.isMesh) return;
-      geometries.add(mesh.geometry);
-      addMaterial(mesh.material);
-      const skin = (o as THREE.SkinnedMesh).skeleton;
-      if (skin) skeletons.add(skin); // its bone texture
-    });
-    for (const l of rig.looks) {
+    for (const root of roots) {
+      root.traverse((o) => {
+        const mesh = o as THREE.Mesh;
+        if (!mesh.isMesh) return;
+        geometries.add(mesh.geometry);
+        addMaterial(mesh.material);
+        const skin = (o as THREE.SkinnedMesh).skeleton;
+        if (skin) skeletons.add(skin); // its bone texture
+      });
+    }
+    for (const l of looks) {
       addMaterial(l.costume);
       addMaterial(l.plain);
       addMaterial(l.twinSrc);
     }
-    // keep anything still used elsewhere: the stage's gradient, and textures other costumes or the venue
-    // share (gameToonMaterial's 1×1 defaults, …)
     textures.delete(this.gradient);
     const inUse = (mat: MaterialSlot) => {
       for (const x of materialList(mat)) for (const tex of materialTextures(x)) textures.delete(tex);
     };
-    this.scene.remove(model);
-    this.scene.traverse((o) => inUse((o as THREE.Mesh).isMesh ? (o as THREE.Mesh).material : null));
+    this.scene.traverse((o) => {
+      const mesh = o as THREE.Mesh;
+      if (!mesh.isMesh) return;
+      inUse(mesh.material);
+      geometries.delete(mesh.geometry);
+      const skin = (o as THREE.SkinnedMesh).skeleton;
+      if (skin) skeletons.delete(skin);
+    });
+    const freed = new Set(looks);
     for (const other of this.members.values()) {
       for (const r of other.ready.values()) {
-        if (r === rig) continue;
         for (const l of r.looks) {
+          if (freed.has(l)) continue;
           inUse(l.costume);
           inUse(l.plain);
           inUse(l.twinSrc);
@@ -2029,10 +2092,6 @@ export class LiveStage {
     for (const mat of materials) mat.dispose();
     for (const tex of textures) tex.dispose();
     for (const s of skeletons) s.dispose();
-    if (m.active === rig) m.active = null;
-    m.ready.delete(costume);
-    m.rigs.delete(costume);
-    this.freedRigs++;
   }
 
   /** Her MetaballShadow from the posed hips, feet and toes (footShadow.ts), at the avatar root's height. */
