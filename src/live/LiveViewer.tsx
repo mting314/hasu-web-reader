@@ -23,7 +23,9 @@ import { CameraDial, ViewButton } from "./CameraDial";
 import LiveBrowser from "./LiveBrowser";
 import { CrashGuard, clearCrashReports, crashReports, type CrashReport } from "./diagnostics";
 import type { StageDiagnostics } from "./LiveStage";
-import { FrameStats, deviceInfo, deviceLine, perfHints, type DeviceInfo, type PerfSnapshot } from "./perfInfo";
+import { FrameStats, deviceInfo, deviceLine, perfHints, type DeviceInfo, type PerfSnapshot } from "../engine/perfInfo";
+import { Spark } from "../components/Spark";
+import { copyText } from "../components/copyText";
 import { CostumePicker, MemberMenu, castDetail, castLabel, useCostumeCatalog } from "./CastEditor";
 import { parseCast, setOverride, writeCast, type Cast, type CastOverride } from "./wardrobe";
 
@@ -2438,25 +2440,14 @@ function DiagnosticsPanel({ diag, perf, autoStep, history, report, onClose }: {
   const [copied, setCopied] = useState(false);
   /** The report as text, shown for manual copying when the browser won't copy (plain http, no permission). */
   const [shown, setShown] = useState<string | null>(null);
-  const copy = () => {
+  const copy = async () => {
     const text = JSON.stringify(report(), null, 1);
-    const done = () => {
+    if (await copyText(text)) {
       setCopied(true);
       setTimeout(() => setCopied(false), 2000);
-    };
-    // the clipboard API needs a secure context (not http://192.168.x.x from a phone): try the old way, then show it
-    const fallback = () => {
-      const ta = document.createElement("textarea");
-      ta.value = text;
-      document.body.appendChild(ta);
-      ta.select();
-      const ok = document.execCommand("copy");
-      ta.remove();
-      if (ok) done();
-      else setShown(text);
-    };
-    if (navigator.clipboard) navigator.clipboard.writeText(text).then(done, fallback);
-    else fallback();
+    } else {
+      setShown(text);
+    }
   };
   const f = perf?.frames;
   const hasHeap = history.some((s) => s.heapMB !== null);
@@ -2600,61 +2591,6 @@ interface DiagSample {
   textures: number;
   /** Frames actually drawn per second (render on demand: 0 while nothing changes). */
   fps: number;
-}
-
-const SPARK_COLOR = "#3987e5"; // the reference palette's slot 1, dark mode (validated on the panel's surface)
-
-/**
- * One metric over the last two minutes, like Activity Monitor's graphs: an area from a zero baseline,
- * the current value and the peak in the header, and a crosshair with the value at that moment on hover.
- */
-function Spark({ label, history, pick, format }: {
-  label: string;
-  history: DiagSample[];
-  pick: (s: DiagSample) => number;
-  format: (v: number) => string;
-}) {
-  const [hover, setHover] = useState<number | null>(null);
-  const W = 100;
-  const H = 30;
-  const values = history.map(pick);
-  const max = Math.max(1e-9, ...values) * 1.1;
-  const n = values.length;
-  const x = (i: number) => (n <= 1 ? W : (i / (n - 1)) * W);
-  const y = (v: number) => H - (v / max) * (H - 2) - 1;
-  const line = values.map((v, i) => `${i ? "L" : "M"}${x(i).toFixed(2)},${y(v).toFixed(2)}`).join("");
-  const area = n ? `${line}L${x(n - 1).toFixed(2)},${H}L${x(0).toFixed(2)},${H}Z` : "";
-  const shown = hover !== null && hover < n ? hover : n - 1;
-  const ago = hover !== null && n ? Math.round((history[n - 1].at - history[shown].at) / 1000) : 0;
-  return (
-    <div>
-      <div className="flex justify-between gap-1 text-[10px] text-slate-400">
-        <span className="truncate">{label}</span>
-        <span className="shrink-0 font-mono text-slate-200">
-          {n ? format(values[shown]) : "–"}
-          {hover !== null && n ? <span className="text-slate-500"> {ago} s ago</span> : n ? <span className="text-slate-500"> · peak {format(Math.max(...values))}</span> : null}
-        </span>
-      </div>
-      <svg
-        viewBox={`0 0 ${W} ${H}`}
-        preserveAspectRatio="none"
-        className="h-[30px] w-full touch-none rounded-sm bg-slate-900/80"
-        onPointerMove={(e) => {
-          const r = e.currentTarget.getBoundingClientRect();
-          setHover(Math.round(((e.clientX - r.left) / r.width) * (n - 1)));
-        }}
-        onPointerLeave={() => setHover(null)}
-        role="img"
-        aria-label={`${label}: ${n ? format(values[n - 1]) : "no data yet"}`}
-      >
-        {n > 1 && <path d={area} fill={SPARK_COLOR} fillOpacity={0.25} />}
-        {n > 1 && <path d={line} fill="none" stroke={SPARK_COLOR} strokeWidth={2} vectorEffect="non-scaling-stroke" />}
-        {hover !== null && n > 1 && (
-          <line x1={x(shown)} x2={x(shown)} y1={0} y2={H} stroke="#cbd5e1" strokeWidth={1} vectorEffect="non-scaling-stroke" />
-        )}
-      </svg>
-    </div>
-  );
 }
 
 /** A checkbox row in the View panel, with its title as touch-screen help. */

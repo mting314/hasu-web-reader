@@ -1,14 +1,15 @@
 /**
- * Why the viewer is slow on a device: what the GPU is, how long frames take and how much of that is
- * the viewer's own work, and plain-language hints from those. Shown in the `?debug=1` panel, copied by
- * its "Copy report" button, logged once to the console, and kept in crash reports (diagnostics.ts).
+ * Why a 3D view is slow on a device: what the GPU is, how long frames take and how much of that is the
+ * page's own work, and plain-language hints from those. Shown in the `?debug=1` panels of the choreo
+ * viewer (LiveViewer, which also logs it and keeps it in crash reports, live/diagnostics.ts) and the
+ * story reader (StoryDiagnostics), and copied by their "Copy report" buttons.
  *
- * Frame timing: `work` is the viewer's render-loop tick on the main thread (posing, faces, lighting,
- * issuing the draw calls, UI state); `interval` is the time between consecutive drawn frames, which also
- * contains the GPU (or software rasterizer) finishing the previous frame, the browser compositing it and
- * React re-rendering. A frame much longer than its work means the GPU or browser is the bottleneck.
+ * Frame timing: `work` is the render-loop tick on the main thread (posing, faces, lighting, issuing the
+ * draw calls, UI state); `interval` is the time between consecutive drawn frames, which also contains the
+ * GPU (or software rasterizer) finishing the previous frame, the browser compositing it and React
+ * re-rendering. A frame much longer than its work means the GPU or browser is the bottleneck.
  */
-import type * as THREE from "three";
+import * as THREE from "three";
 
 export interface DeviceInfo {
   /** WebGL's unmasked renderer string (the GPU), where the browser exposes it. */
@@ -49,6 +50,40 @@ export function deviceInfo(renderer: THREE.WebGLRenderer): DeviceInfo {
     memoryGB: nav.deviceMemory ?? null,
     userAgent: navigator.userAgent,
   };
+}
+
+/** A mesh's materials (one or an array); none for anything that isn't a mesh. */
+export function objectMaterials(o: THREE.Object3D): THREE.Material[] {
+  const mat = (o as THREE.Mesh).isMesh ? (o as THREE.Mesh).material : null;
+  return Array.isArray(mat) ? mat : mat ? [mat] : [];
+}
+
+/** The textures a material uses: its own texture properties and, for shader materials, its uniforms. */
+export function materialTextures(mat: THREE.Material): THREE.Texture[] {
+  const out: THREE.Texture[] = [];
+  for (const v of Object.values(mat)) if (v instanceof THREE.Texture) out.push(v);
+  const uniforms = (mat as THREE.ShaderMaterial).uniforms;
+  if (uniforms) for (const u of Object.values(uniforms)) if (u?.value instanceof THREE.Texture) out.push(u.value);
+  return out;
+}
+
+/**
+ * Estimated GPU bytes of textures (no browser reports GPU memory to pages): KTX2 ones (compressed or raw
+ * RGBA) as the levels they carry, in the GPU format's own bytes; images as w × h × 4, + ⅓ for mipmaps.
+ */
+export function texturesBytes(textures: Iterable<THREE.Texture>): number {
+  let bytes = 0;
+  for (const tex of textures) {
+    const mips = (tex as THREE.CompressedTexture).mipmaps as { data?: ArrayBufferView }[] | undefined;
+    if (mips?.length && mips[0]?.data) {
+      for (const m of mips) bytes += (m as { data: ArrayBufferView }).data.byteLength;
+      continue;
+    }
+    const img = tex.image as { width?: number; height?: number } | null;
+    const mip = tex.generateMipmaps && tex.minFilter !== THREE.NearestFilter && tex.minFilter !== THREE.LinearFilter;
+    bytes += (img?.width ?? 0) * (img?.height ?? 0) * 4 * (mip ? 4 / 3 : 1);
+  }
+  return bytes;
 }
 
 /** One line for the console and the panel header. */
@@ -134,6 +169,17 @@ export interface PerfSnapshot {
   hints: string[];
 }
 
+/** What to try, per viewer: when the GPU is the bottleneck, and when the page's own work is. */
+export interface PerfAdvice {
+  gpu: string;
+  work: string;
+}
+
+const LIVE_ADVICE: PerfAdvice = {
+  gpu: "A lower resolution or quality preset helps most.",
+  work: "fewer members drawn, faces off or the Minimal preset helps most.",
+};
+
 /**
  * What the numbers point at, most important first. fpsCap is the viewer's frame-rate setting (0 = none):
  * a frame rate at the cap isn't slow. The resolution and ASTC hints only come with slow frames.
@@ -144,6 +190,7 @@ export function perfHints(
   canvas: { width: number; height: number; pixelRatio: number },
   stats: { textureMB: number; rigs: number; astcRigs: number },
   fpsCap: number,
+  advice: PerfAdvice = LIVE_ADVICE,
 ): string[] {
   const out: string[] = [];
   if (d.software) {
@@ -165,13 +212,10 @@ export function perfHints(
     } else if (slow && share < 0.4) {
       out.push(
         `Frames take ${f.intervalP50} ms (${f.fps} fps) but the viewer's own work is ${f.workP50} ms of that: the GPU or ` +
-          "browser is the bottleneck. A lower resolution or quality preset helps most.",
+          `browser is the bottleneck. ${advice.gpu}`,
       );
     } else if (slow) {
-      out.push(
-        `The viewer's own work takes ${f.workP50} ms of a ${f.intervalP50} ms frame (${f.fps} fps): ` +
-          "fewer members drawn, faces off or the Minimal preset helps most.",
-      );
+      out.push(`The viewer's own work takes ${f.workP50} ms of a ${f.intervalP50} ms frame (${f.fps} fps): ${advice.work}`);
     }
     if (f.long > f.frames / 10) out.push(`${f.long} of the last ${f.frames} frames took over ${LONG_FRAME_MS} ms (stutter).`);
   }

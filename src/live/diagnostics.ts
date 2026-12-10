@@ -10,7 +10,7 @@
  * overlay (`?debug=1`) shows.
  */
 import type { StageDiagnostics } from "./LiveStage";
-import type { PerfSnapshot } from "./perfInfo";
+import type { PerfSnapshot } from "../engine/perfInfo";
 
 const MARKER_PREFIX = "live-viewer:session:";
 const REPORTS_KEY = "live-viewer:crash-reports";
