@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
-  Bone, BookmarkPlus, ChevronLeft, ChevronRight, Circle, Crosshair, Eye, EyeOff, FlipHorizontal2, Gauge, Info, LayoutGrid, Maximize2, Minimize2, Pause, Play, Repeat,
+  Bone, BookmarkPlus, ChevronLeft, ChevronRight, Circle, Crosshair, Eye, EyeOff, FlipHorizontal2, Gauge, Info, LayoutGrid, Maximize2, Minimize2, Minus, Pause, Play, Plus, Repeat,
   RotateCcw, RotateCw, Settings, Square, StepBack, StepForward, Video, Volume2, VolumeX, X,
 } from "lucide-react";
 import { ChunkStore, type LiveIndex } from "./motion";
@@ -1937,7 +1937,7 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
                 >
                   <div>
                     <div className="mb-1.5 font-medium text-slate-400">Speed</div>
-                    <div className="flex flex-wrap gap-1">{speedButtons}</div>
+                    <SpeedSlider rate={rate} onChange={(r) => update({ rate: r })} />
                   </div>
                   <div>
                     <div className="mb-1.5 font-medium text-slate-400">Loop</div>
@@ -2571,6 +2571,66 @@ function Spark({ label, history, pick, format }: {
 }
 
 /** A checkbox row in the View panel, with its title as touch-screen help. */
+/**
+ * Phones' speed control (the gear panel), like YouTube's and Netflix's: the speed in large type, a slider
+ * that snaps to RATES with a notch and label at each, and − / + a notch at a time. The notches are evenly
+ * spaced by index, not value, so 0.1× and 0.25× aren't crammed together.
+ */
+function SpeedSlider({ rate, onChange }: { rate: number; onChange: (rate: number) => void }) {
+  const i = Math.max(0, RATES.findIndex((r) => Math.abs(rate - r) < 1e-6));
+  const at = (k: number) => onChange(RATES[Math.min(RATES.length - 1, Math.max(0, k))]);
+  // the notches sit under the thumb's centre, which travels half a thumb (12 px, h-6) in from each end
+  const notch = (k: number) => `calc(12px + (100% - 24px) * ${k / (RATES.length - 1)})`;
+  return (
+    <div>
+      <div className="mb-1 flex items-center justify-between">
+        <button onClick={() => at(i - 1)} disabled={i === 0} className="rounded-full bg-slate-800 p-2 disabled:opacity-40" aria-label="Slower">
+          <Minus size={14} />
+        </button>
+        <span className="font-mono text-lg font-semibold text-slate-100">{RATES[i]}×</span>
+        <button onClick={() => at(i + 1)} disabled={i === RATES.length - 1} className="rounded-full bg-slate-800 p-2 disabled:opacity-40" aria-label="Faster">
+          <Plus size={14} />
+        </button>
+      </div>
+      <div className="relative">
+        <div className="pointer-events-none absolute inset-x-0 top-1/2 h-0">
+          {RATES.map((r, k) => (
+            <span
+              key={r}
+              className={`absolute h-2 w-0.5 -translate-x-1/2 -translate-y-1/2 rounded ${k <= i ? "bg-amber-400" : "bg-slate-500"}`}
+              style={{ left: notch(k) }}
+            />
+          ))}
+        </div>
+        <input
+          type="range"
+          min={0}
+          max={RATES.length - 1}
+          step={1}
+          value={i}
+          onChange={(e) => at(Number(e.target.value))}
+          className="relative h-6 w-full accent-amber-500"
+          aria-label="Speed"
+          aria-valuetext={`${RATES[i]}×`}
+        />
+      </div>
+      <div className="relative h-4 text-[10px] text-slate-400">
+        {RATES.map((r, k) => (
+          <button
+            key={r}
+            onClick={() => at(k)}
+            className={`absolute -translate-x-1/2 ${k === i ? "font-semibold text-amber-300" : ""}`}
+            style={{ left: notch(k) }}
+            tabIndex={-1}
+          >
+            {r}
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+}
+
 function LabeledCheckbox({ label, title, checked, onChange, disabled }: {
   label: string;
   title: string;
