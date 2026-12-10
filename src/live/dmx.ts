@@ -218,6 +218,8 @@ export class Fixture {
   /** Frame counter of the engine, for once-per-frame setters. */
   frame = 0;
   dt = 0;
+  /** Pan/tilt writes by the cues so far: an aimed light holds its last aim until the next one (lightLookAt.ts). */
+  aimWrites = 0;
 
   constructor(j: DmxFixtureJson) {
     this.j = j;
@@ -298,8 +300,8 @@ export class Fixture {
     const s = this.s;
     switch (p) {
       case 101: s.dim = v; break;
-      case 201: s.pan = v; break;
-      case 202: s.tilt = v; break;
+      case 201: s.pan = v; this.aimWrites++; break;
+      case 202: s.tilt = v; this.aimWrites++; break;
       case 203: s.roll = v; break;
       case 301: s.r = v; break;
       case 302: s.g = v; break;

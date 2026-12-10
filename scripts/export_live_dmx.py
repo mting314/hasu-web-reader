@@ -366,20 +366,28 @@ class StageFixtures:
         RegisterDependency's canUseCache: a FixturePropertySetter (in play mode), whose current pan/tilt
         LightLookAtMixerBehaviour.CalcCurrentLocalDirection reads from the setter's cache; for any other
         setter it reads the pan/tilt transforms' localEulerAngles."""
-        ids = {e["path"]: e["id"] for e in fixtures}
-        out = {}
+        paths = collections.Counter(e["path"] for e in fixtures)
+        ids = {e["path"]: e["id"] for e in fixtures if paths[e["path"]] == 1}
+        for p, n in sorted(paths.items()):
+            if n > 1:
+                self.notes.append(f"{n} fixtures at {p}: a look-at track named after it can't be bound")
+        out, seen = {}, collections.Counter()
         for o in self.by.values():
             if o.type.name != "Transform":
                 continue
             path = self.path(o.path_id)
             if path not in ids:
                 continue
+            seen[path] += 1
             for c in o.read().m_GameObject.read().m_Components:
-                co = self.by.get(c.path_id)
+                co = self.by.get(c.path_id if hasattr(c, "path_id") else c.m_PathID)
                 cls = self.script(co) if co is not None and co.type.name == "MonoBehaviour" else None
                 if cls in ("FixturePropertySetter", "CompoundFixturePropertySetter", "VlbFixturePropertySetter"):
                     out[path] = {"fixture": ids[path], "node": o.path_id, "cache": cls == "FixturePropertySetter"}
                     break
+        for p in sorted(p for p, n in seen.items() if n > 1):
+            self.notes.append(f"{seen[p]} objects at {p}: a look-at track named after it can't be bound")
+            out.pop(p, None)
         return out
 
 

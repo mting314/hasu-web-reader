@@ -31,10 +31,11 @@
  *
  * The viewer applies the aim over the cues' pan/tilt when it draws a frame, rather than inside the
  * engine's frames. The game runs it after the cues in the same frame, so its Slerp starts from the cue's
- * direction, as here, when a cue sets the light's pan/tilt. Where no cue does, the game's light keeps the
- * look-at's last aim after the clip (the setter holds it), while here it goes back to the cues' values.
+ * direction, as here, when a cue sets the light's pan/tilt. After a clip the game's setter holds the last
+ * aim until a cue writes the light's pan/tilt again (The Buds' Spot_20 at 193 s has no such cue for a
+ * while); here the last aim is held until the fixture's next pan/tilt write (Fixture.aimWrites).
  */
-import { qconj, qrot, type Quat, type Vec3 } from "./humanoid.ts";
+import { cross, qconj, qrot, type Quat, type Vec3 } from "./humanoid.ts";
 import { smoothDamp } from "./unityMath.ts";
 
 export interface LookAtClipJson {
@@ -74,6 +75,8 @@ export interface LookAtEnv {
 export interface AimedFixture {
   j: { pan?: [number, number[]]; tilt?: [number, number[]] };
   s: { pan: number; tilt: number };
+  /** Pan/tilt writes by the cues so far. */
+  aimWrites: number;
 }
 
 /** [pan, tilt] in degrees */
@@ -87,8 +90,9 @@ const WEIGHT_EPSILON = 1.17549435e-38;
 const FULL_WEIGHT = 0.99;
 /** A game frame: a clip with a mix-in first has weight one frame after its start. */
 const FRAME = 1 / 60;
-/** A step longer than this (or backwards) is a jump: a seek, a step back, a long pause. */
-const MAX_STEP = 0.25;
+/** A step longer than this (or backwards) is a jump (a seek, a step back). Shorter ones, hitches and slow
+ *  frames included, play on: the points are kept, and SmoothDamp takes the long step as Unity would. */
+const MAX_STEP = 2;
 
 /** Timeline's default mix curve (AnimationCurve.EaseInOut(0, 0, 1, 1)). */
 const easeIn = (x: number) => x * x * (3 - 2 * x);
@@ -104,7 +108,6 @@ function clipWeight(c: LookAtClipJson, t: number): number {
 const dot = (a: Vec3, b: Vec3) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
 const len = (a: Vec3) => Math.sqrt(dot(a, a));
 const lerp3 = (a: Vec3, b: Vec3, k: number): Vec3 => [a[0] + (b[0] - a[0]) * k, a[1] + (b[1] - a[1]) * k, a[2] + (b[2] - a[2]) * k];
-const cross = (a: Vec3, b: Vec3): Vec3 => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
 
 /** Unity's Vector3.Slerp: the direction rotated from a towards b by t of the angle, the length lerped. */
 function slerp3(a: Vec3, b: Vec3, t: number): Vec3 {
@@ -156,11 +159,15 @@ interface Trace {
   pos: Vec3;
   vel: Vec3;
   reset: boolean;
+  /** Taken without every bone (her motion or rig still loading): taken again until it has them all. */
+  pending: boolean;
 }
 
 /** Plays one segment's look-at tracks. Stateful like the game (the points and their damping). */
 export class LightLookAt {
   private traces = new Map<LookAtTrackJson, (Trace | null)[]>();
+  /** Each aimed light's last aim and the cue writes it was made over: held after the clip (see header). */
+  private held = new Map<number, { aim: PanTilt; writes: number }>();
   private lastT = NaN;
   readonly tracks: LookAtTrackJson[];
 
@@ -175,7 +182,10 @@ export class LightLookAt {
   aim(t: number, segStart: number, fixtures: Map<number, AimedFixture>, env: LookAtEnv, out: Map<number, PanTilt>): Map<number, PanTilt> {
     const step = t - this.lastT;
     const jump = !(step >= 0 && step < MAX_STEP);
-    if (jump) this.traces.clear(); // points taken anew (at their clips' starts where possible)
+    if (jump) {
+      this.traces.clear(); // points taken anew (at their clips' starts where possible)
+      this.held.clear();
+    }
     const dt = jump ? 0 : step;
     this.lastT = t;
     for (const track of this.tracks) {
@@ -194,7 +204,12 @@ export class LightLookAt {
           break;
         }
       }
-      if (!c1 || w1 === 0) continue;
+      if (!c1 || w1 === 0) {
+        const h = this.held.get(track.fixture);
+        if (h && h.writes === fx.aimWrites) out.set(track.fixture, h.aim);
+        else this.held.delete(track.fixture);
+        continue;
+      }
       const pose = env.node(track.node);
       if (!pose) continue;
       let traces = this.traces.get(track);
@@ -202,7 +217,9 @@ export class LightLookAt {
       for (let i = 0; i < 2; i++) if (traces[i] && traces[i]!.clip !== c1 && traces[i]!.clip !== c2) traces[i] = null;
       const p1 = this.trace(traces, c1, t, segStart, dt, env);
       const p2 = c2 ? this.trace(traces, c2, t, segStart, dt, env) : null;
-      out.set(track.fixture, this.direction(track, fx, p2 ? lerp3(p2, p1, Math.min(1, Math.max(0, w1))) : p1, pose, w1, !!p2));
+      const aim = this.direction(track, fx, p2 ? lerp3(p2, p1, Math.min(1, Math.max(0, w1))) : p1, pose, w1, !!p2);
+      out.set(track.fixture, aim);
+      this.held.set(track.fixture, { aim, writes: fx.aimWrites });
     }
     return out;
   }
@@ -210,13 +227,21 @@ export class LightLookAt {
   /** UpdateLookAtClipState: the clip's point, taken at its start, then damped (IsFollowing) or kept. */
   private trace(traces: (Trace | null)[], clip: LookAtClipJson, t: number, segStart: number, dt: number, env: LookAtEnv): Vec3 {
     let tr = traces.find((x) => x?.clip === clip) ?? null;
-    if (!tr) {
+    if (!tr || tr.pending) {
       // SetForNewClip, when the clip first has weight. Joined later (a seek into the clip), a clip that keeps
-      // its point takes it at its start, where the motion is loaded; a following one snaps to now.
+      // its point takes it at its start, where the motion is loaded; a following one snaps to now. A member
+      // the stage can't place yet (loading) would give the game's missing-member point (the origin) for the
+      // whole clip, so such a point is taken again until every bone is there.
       const t0 = clip.start + (clip.mixIn > 1e-6 ? FRAME : 0);
       let p = !clip.follow && t - t0 > FRAME * 1.5 ? this.point(clip, segStart + t0, env, true) : null;
       p ??= this.point(clip, segStart + t, env);
-      tr = { clip, pos: p!.pos, vel: [0, 0, 0], reset: false };
+      const pending = p!.missing > 0;
+      if (tr) {
+        tr.pos = p!.pos;
+        tr.pending = pending;
+        return tr.pos;
+      }
+      tr = { clip, pos: p!.pos, vel: [0, 0, 0], reset: false, pending };
       const i = traces.indexOf(null);
       if (i >= 0) traces[i] = tr;
       return tr.pos;
@@ -239,14 +264,16 @@ export class LightLookAt {
    * CalculateBasePositionWithComplexSetting at video time t. `strict`: null if any bone is unknown (a lookup
    * away from now whose motion isn't loaded), rather than the game's missing-member fallbacks.
    */
-  private point(clip: LookAtClipJson, t: number, env: LookAtEnv, strict = false): { pos: Vec3; complete: boolean } | null {
+  private point(clip: LookAtClipJson, t: number, env: LookAtEnv, strict = false): { pos: Vec3; complete: boolean; missing: number } | null {
     const pts = clip.points;
     let pos: Vec3 = [0, 0, 0];
     let complete = true;
+    let missing = 0;
     if (pts.length === 1) {
       const b = env.bone(pts[0][0], pts[0][1], t);
       if (!b && strict) return null;
       if (b) pos = [b[0], b[1], b[2]];
+      else missing++;
     } else if (pts.length > 1) {
       let sum = 0;
       const acc: Vec3 = [0, 0, 0];
@@ -255,16 +282,17 @@ export class LightLookAt {
         if (!b) {
           if (strict) return null;
           complete = false;
+          missing++;
           continue;
         }
         sum += w;
         for (let i = 0; i < 3; i++) acc[i] += b[i] * w;
       }
-      if (sum === 0) return { pos, complete };
+      if (sum === 0) return { pos, complete, missing };
       pos = [acc[0] / sum, acc[1] / sum, acc[2] / sum];
     }
     if (clip.zeroHeight) pos[1] = 0;
-    return { pos, complete };
+    return { pos, complete, missing };
   }
 
   /** OverwriteLightDirection + LocalDirectionToRot: the pan/tilt aiming the light at `target`. */
