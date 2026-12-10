@@ -44,12 +44,15 @@ const onArc = (p: number, r = RADIUS) => [r * Math.cos(Math.PI - p * Math.PI), r
 /**
  * A member's icon as the game's CommonCharaIcon draws it: a white back, the face icon masked to the circle and a
  * frame in her colour, all on one element's round edge (separate circles stacked on top of each other
- * anti-alias their edges separately, leaving a light seam round the face). frame: the ring's width in pixels.
+ * anti-alias their edges separately, leaving a light seam round the face). frame: the ring's width and size the
+ * icon's outer width, in pixels.
  */
-function MemberIcon({ src, color, frame }: { src: string; color: string; frame: number }) {
+function MemberIcon({ src, srcSet, size, color, frame }: { src: string; srcSet: string; size: number; color: string; frame: number }) {
   return (
     <span className="block h-full w-full overflow-hidden rounded-full bg-white" style={{ border: `${frame}px solid ${color}` }}>
-      <img src={src} alt="" className="h-full w-full object-cover" draggable={false} />
+      {/* srcSet: copies already shrunk with Lanczos, so the browser picks one near the drawn size instead of
+          shrinking the 256 px icon itself (its filtering speckles the line art: hair, lashes) */}
+      <img src={src} srcSet={srcSet} sizes={`${size - 2 * frame}px`} alt="" className="h-full w-full object-cover" draggable={false} />
     </span>
   );
 }
@@ -68,6 +71,8 @@ export function CameraDial(props: {
   height: number;
   uiBase: string;
   iconUrl: (cid: number) => string;
+  /** The icon's copies at several widths, for srcSet ("url 64w, …"). */
+  iconSrcSet: (cid: number) => string;
   allowed: Record<DialView, boolean>;
   current: DialView | null;
   members: { characterId: number; name: string }[];
@@ -119,7 +124,7 @@ export function CameraDial(props: {
                 aria-pressed={on}
               >
                 {face ? (
-                  <MemberIcon src={props.iconUrl(focused!)} color={MEMBER_COLORS[focused!]} frame={2} />
+                  <MemberIcon src={props.iconUrl(focused!)} srcSet={props.iconSrcSet(focused!)} size={Math.round(px(NODE))} color={MEMBER_COLORS[focused!]} frame={2} />
                 ) : (
                   <>
                     <img src={`${uiBase}/${SPRITES[v]}.png`} alt="" className="object-contain" style={{ width: px(56), height: px(42), marginTop: px(20), opacity: ok ? 1 : 0.35 }} />
@@ -158,7 +163,7 @@ export function CameraDial(props: {
                 aria-pressed={on}
                 title={m.name}
               >
-                <MemberIcon src={props.iconUrl(m.characterId)} color={MEMBER_COLORS[m.characterId]} frame={on ? 3 : 2} />
+                <MemberIcon src={props.iconUrl(m.characterId)} srcSet={props.iconSrcSet(m.characterId)} size={Math.round(px(MEMBER_ICON))} color={MEMBER_COLORS[m.characterId]} frame={on ? 3 : 2} />
               </button>
             );
           })}

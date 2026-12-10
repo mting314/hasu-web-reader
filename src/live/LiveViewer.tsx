@@ -1826,6 +1826,10 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
                 height={stageBox.h}
                 uiBase={`${ASSET_BASE}/ui`}
                 iconUrl={(cid) => `${ASSET_BASE}/ui/face/icon_face_${cid}_01.webp`}
+                iconSrcSet={(cid) =>
+                  [64, 96, 128, 192].map((w) => `${ASSET_BASE}/ui/face/icon_face_${cid}_01_${w}.webp ${w}w`).join(", ") +
+                  `, ${ASSET_BASE}/ui/face/icon_face_${cid}_01.webp 256w`
+                }
                 allowed={{ dynamic: hasOnAir, arena: fixedViews.includes("arena"), stand: fixedViews.includes("stand"), focus: index.members.length > 0 }}
                 current={onAir ? "dynamic" : fixedView ?? (fanCam ? "focus" : null)}
                 members={index.members}
