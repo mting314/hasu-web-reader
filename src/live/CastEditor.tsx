@@ -99,13 +99,15 @@ function defaultCostume(catalog: CostumeCatalog, cid: number, liveId: string): s
 
 /** Closes on Escape and on a pointer down outside `ref`. */
 function useDismiss(open: boolean, ref: React.RefObject<HTMLElement | null>, close: () => void) {
+  const closeRef = useRef(close); // the latest close, so the listeners aren't re-added on every render
+  closeRef.current = close;
   useEffect(() => {
     if (!open) return;
-    const down = (e: PointerEvent) => !ref.current?.contains(e.target as Node) && close();
+    const down = (e: PointerEvent) => !ref.current?.contains(e.target as Node) && closeRef.current();
     const key = (e: KeyboardEvent) => {
       if (e.key !== "Escape") return;
       e.stopPropagation();
-      close();
+      closeRef.current();
     };
     document.addEventListener("pointerdown", down);
     window.addEventListener("keydown", key, true);
@@ -113,7 +115,7 @@ function useDismiss(open: boolean, ref: React.RefObject<HTMLElement | null>, clo
       document.removeEventListener("pointerdown", down);
       window.removeEventListener("keydown", key, true);
     };
-  }, [open, ref, close]);
+  }, [open, ref]);
 }
 
 /** The member menu: who her slot is drawn as (the recorded motion on that character's body). */
@@ -187,7 +189,12 @@ export function CostumePicker({ slot, name, override, members, recorded, liveId,
 }) {
   const [open, setOpen] = useState(false);
   const panelRef = useRef<HTMLDivElement>(null);
-  useDismiss(open, panelRef, () => setOpen(false));
+  const triggerRef = useRef<HTMLButtonElement>(null);
+  const close = () => {
+    setOpen(false);
+    triggerRef.current?.focus(); // keyboard focus back on her row, not the top of the page
+  };
+  useDismiss(open, panelRef, close);
   const costume = override?.costume;
   const head = override?.head;
   /** Which part the grid picks: the outfit, or the costume whose head and hair she wears. */
@@ -203,17 +210,19 @@ export function CostumePicker({ slot, name, override, members, recorded, liveId,
     return out.sort((a, b) => Number(b.exported) - Number(a.exported) || a.seriesId - b.seriesId || a.hair - b.hair);
   }, [catalog, character]);
 
-  // a pick is the picker's answer: apply it and close
+  // a pick is the picker's answer: apply it (unless it's already hers) and close
   const wear = (id: string | undefined) => {
-    onChange(tab === "head" ? { ...override, head: id } : { ...override, costume: id });
-    setOpen(false);
+    if (id !== picked) onChange(tab === "head" ? { ...override, head: id } : { ...override, costume: id });
+    close();
   };
   const card = "group relative flex flex-col overflow-hidden rounded-md text-left ring-1 transition";
   return (
     <>
       <button
+        ref={triggerRef}
         onClick={() => {
           onOpen();
+          setTab("outfit");
           setOpen(true);
         }}
         className={`touch:p-2.5 ${costume || head ? "text-amber-300" : "text-slate-400 hover:text-white"}`}
@@ -239,7 +248,7 @@ export function CostumePicker({ slot, name, override, members, recorded, liveId,
                   </button>
                 ))}
               </div>
-              <button onClick={() => setOpen(false)} className="text-slate-400 hover:text-white" title="Close (Esc)">
+              <button onClick={close} className="text-slate-400 hover:text-white" title="Close (Esc)">
                 <X size={18} />
               </button>
             </div>
@@ -326,7 +335,7 @@ export function CostumePicker({ slot, name, override, members, recorded, liveId,
                   <RotateCcw size={12} /> Reset her
                 </button>
               )}
-              <button onClick={() => setOpen(false)} className="rounded bg-amber-500 px-3 py-1 font-medium text-slate-950 hover:bg-amber-400">
+              <button onClick={close} className="rounded bg-amber-500 px-3 py-1 font-medium text-slate-950 hover:bg-amber-400">
                 Done
               </button>
             </div>
