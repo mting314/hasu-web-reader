@@ -180,6 +180,15 @@ recordings: the show timelines (`3d_timeline_*`) hold stage and camera clips, no
 - **BGP extras.** The viewer doesn't read `lighting/` (the older per-timeline format), `live/cloth/`,
   `beats.json` / `keyposes.json` (no committed producer; rhythm-game chart beats, then key poses) or
   `videoDelay`, but keep them: about 20 MB, and older branches read `lighting/`.
+- **BGP's clock is 1 s later than the exporter's.** The 2026-11-27 export (index.json, motion, lip,
+  sub, expressions) used `packetClockOffset` 45186.498, where `alst_export.py` now calibrates 45187.498
+  from the same recording and `liveStart`, so everything in it is on record time + 1 s (`videoDelay`).
+  The later `--items` run wrote `items.json` and `camera.json` on record time, which hid Izumi's
+  encore mic (`placeItems` gives a prop to the costume worn when it spawned, and on the two clocks it
+  spawned before her change). Both files were moved 1 s later to match (originals in
+  `.inspect-tmp/live-backups/`). Rerunning `--items` writes them on record time again, and
+  `--index-only` recomputes the offset while keeping the old chunks: either one desyncs the live. Rerun
+  the whole export instead.
 
 The app reads assets as `/assets/<path>`. With `VITE_ASSET_BASE_URL` set (see `.env.local`),
 `src/remoteAssets.ts` rewrites those URLs to the bucket: scenario data on load, plus Three.js
