@@ -109,6 +109,8 @@ live/
       index.json timelineCameras; so far fes-20260330)
     camera.json (the switcher's cameras, alst_export.py): the With×MEETS, and fes-20260330
     With×MEETS only: props.json (room props, screen pictures)
+    With×MEETS only: subs.json (machine-made Japanese + English subtitles, withmeets_subs.py; named
+      by index.json subs)
   costume/<costumeId>/     465 live costumes shared by every live: every member costume model in the
                            masterdata (the 262 not worn in an exported live added 2026-12-09 for the
                            cast editor; the NPCs' 8 aren't exported):
