@@ -63,6 +63,13 @@ BUCKET = "gs://hasu-web-reader-assets"
 WORK = ROOT / ".inspect-tmp" / "withmeets-subs"
 STAGES = ["transcribe", "lip", "format", "translate", "postprocess", "report", "subs"]
 
+# Cost guard for transcription. Prices per 1M tokens: Gemini 3.8 Flash on the Gemini API's paid tier
+# (December 2026 promo; $1.50 / $7.50 from 2027-01-01). Flash used 136k input and 77k output tokens
+# per audio hour on the Vertex tests (wm-20250529, wm-20251115): $0.39 per hour.
+PRICE_IN, PRICE_OUT = 0.75, 3.75
+EXPECTED_PER_HOUR = 0.39
+COST_LOG = WORK / "costs.jsonl"
+
 # Character id → (English name, colour). Colours as src/live/memberColors.ts; Sachi has none there.
 CHARACTERS = {
     1011: ("Sachi Ogami", "#c8a0d8"),
@@ -102,6 +109,10 @@ VAD_MODEL_URL = "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-mod
 NO_SPEECH_PAD = 10.0
 NO_SPEECH_MIN = 0.15
 VOICE_MODEL_DIRS = [Path.home() / "github/autosub/subtitling-projects/.cache/voice_models", ROOT / ".inspect-tmp/voice_models"]
+
+
+class CostGuard(Exception):
+    """Transcription costs more than expected or would pass the budget: stop the batch."""
 
 
 class DailyQuota(Exception):
@@ -413,6 +424,40 @@ def write_subs(postprocessed: Path, out: Path, cids: list[int], source: dict) ->
     return len(cues)
 
 
+_cost_lock = threading.Lock()
+
+
+def logged_costs() -> list[dict]:
+    if not COST_LOG.exists():
+        return []
+    return [json.loads(line) for line in COST_LOG.read_text().splitlines() if line.strip()]
+
+
+def account(live_id: str, transcript: Path, live_dir: Path, a: argparse.Namespace) -> None:
+    """Price a fresh transcription from the tokens Gemini reported, log it, and stop the batch when the
+    streams so far cost over a.max_ratio times the estimate per audio hour (after a.check_after of
+    them) or the total reaches a.budget."""
+    usage = (json.loads(transcript.read_text()).get("metadata") or {}).get("usage") or {}
+    hours = float(json.loads((live_dir / "index.json").read_text()).get("duration") or 0) / 3600
+    cost = (usage.get("prompt", 0) * a.price_in + (usage.get("output", 0) + usage.get("thoughts", 0)) * a.price_out) / 1e6
+    with _cost_lock:
+        entry = {"live": live_id, "model": a.gemini_model, "hours": round(hours, 3), "usd": round(cost, 4), **usage}
+        with COST_LOG.open("a") as f:
+            f.write(json.dumps(entry) + "\n")
+        runs = [c for c in logged_costs() if c.get("model") == a.gemini_model]
+        total = sum(c["usd"] for c in runs)
+        rate = total / (sum(c["hours"] for c in runs) or 1e-9)
+        note = f" ({usage['uncounted_chunks']} chunks from checkpoints not counted)" if usage.get("uncounted_chunks") else ""
+        print(f"{live_id}: transcription ${cost:.3f} for {hours:.2f} h (${cost / max(hours, 1e-9):.2f}/h); "
+              f"so far ${total:.2f} for {len(runs)} streams, ${rate:.2f}/h vs ${a.expected_per_hour:.2f}/h expected{note}",
+              flush=True)
+        if len(runs) >= a.check_after and rate > a.max_ratio * a.expected_per_hour:
+            raise CostGuard(f"COST WARNING: ${rate:.2f} per audio hour over {len(runs)} streams, "
+                            f"{rate / a.expected_per_hour:.1f}x the ${a.expected_per_hour:.2f} expected. Batch stopped.")
+        if total >= a.budget:
+            raise CostGuard(f"COST WARNING: ${total:.2f} spent reaches the ${a.budget:.2f} budget. Batch stopped.")
+
+
 def process(live_id: str, a: argparse.Namespace, autosub_dir: Path, log: Path | None) -> bool:
     """Run one stream's stages; True when its subs.json exists."""
     autosub = ["uv", "run", "--project", autosub_dir, "autosub"]
@@ -440,6 +485,7 @@ def process(live_id: str, a: argparse.Namespace, autosub_dir: Path, log: Path | 
         if stage == "transcribe":
             run(autosub + ["transcribe", audio, "--backend", "gemini", "--gemini-model", a.gemini_model,
                            "--profile", a.profile, "--speaker-map", smap, "--out", f["transcribe"]], log, cwd=autosub_dir)
+            account(live_id, f["transcribe"], live_dir, a)
         elif stage == "lip":
             stats = attribute(f["transcribe"], f["lip"], live_dir, cids, work)
             (work / "speakers.json").write_text(json.dumps(stats, ensure_ascii=False, indent=1))
@@ -484,6 +530,12 @@ def main() -> None:
     ap.add_argument("--gemini-model", default="gemini-3.8-flash",
                     help="transcription model; with GEMINI_API_KEY set it runs on the Gemini API (free tier for Flash)")
     ap.add_argument("--translator", default="claude-cli", help="autosub --llm-provider for translation")
+    ap.add_argument("--price-in", type=float, default=PRICE_IN, help="USD per 1M input tokens (cost guard)")
+    ap.add_argument("--price-out", type=float, default=PRICE_OUT, help="USD per 1M output + thinking tokens")
+    ap.add_argument("--expected-per-hour", type=float, default=EXPECTED_PER_HOUR, help="USD per audio hour expected")
+    ap.add_argument("--max-ratio", type=float, default=1.5, help="stop when the cost per hour passes this x expected")
+    ap.add_argument("--check-after", type=int, default=2, help="streams transcribed before the ratio check applies")
+    ap.add_argument("--budget", type=float, default=20.0, help="stop once this much (USD) is spent on transcription")
     ap.add_argument("--redo", choices=STAGES, help="rerun this stage and the ones after it")
     ap.add_argument("--until", choices=STAGES, default="subs", help="stop after this stage")
     ap.add_argument("--upload", action="store_true", help="upload subs.json + index.json, refresh assetVersions.ts")
@@ -509,6 +561,10 @@ def main() -> None:
         try:
             if process(live_id, a, autosub_dir, log):
                 done.append(live_id)
+        except CostGuard as e:
+            stop.set()
+            failed[live_id] = str(e)
+            print(f"{live_id}: {e}", flush=True)
         except DailyQuota:
             stop.set()
             failed[live_id] = "daily Gemini quota used up"
