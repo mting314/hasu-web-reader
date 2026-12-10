@@ -577,10 +577,16 @@ const _quat = new THREE.Quaternion();
 const _scale = new THREE.Vector3();
 const _one = new THREE.Vector3(1, 1, 1);
 
+/** The object each mesh's object space was bound to (bindObjectSpace), so a clone can bind its own copy. */
+const objectSpaces = new WeakMap<THREE.Object3D, THREE.Object3D>();
+export const objectSpaceOf = (mesh: THREE.Object3D) => objectSpaces.get(mesh) ?? null;
+
 export function bindObjectSpace(mesh: THREE.Mesh, rootBone: THREE.Object3D | null) {
   const space = rootBone ?? mesh;
+  objectSpaces.set(mesh, space);
   const update = (_r: unknown, _s: unknown, _c: unknown, _g: unknown, material: THREE.Material) => {
     const u = (material as THREE.ShaderMaterial).uniforms;
+    if (!u?.uObjectToWorld) return; // drawn with another material (a scene's overrideMaterial)
     space.matrixWorld.decompose(_pos, _quat, _scale);
     (u.uObjectToWorld.value as THREE.Matrix4).compose(_pos, _quat, _one);
     (u.uWorldToObject.value as THREE.Matrix4).copy(u.uObjectToWorld.value).invert();
