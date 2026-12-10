@@ -695,6 +695,8 @@ def main() -> None:
     if a.voice_bank:
         build_voice_bank()
     autosub_dir = a.autosub.expanduser().resolve()
+    # the hasu profile's vocab ends with all 163 song titles: let Gemini see them (about +$0.07 per hour)
+    os.environ.setdefault("AUTOSUB_GEMINI_VOCAB_LIMIT", "250")
     lives = list(a.lives)
     if a.all:
         index = json.loads((ROOT / "public/data/live_index.json").read_text())["lives"]
