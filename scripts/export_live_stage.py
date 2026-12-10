@@ -414,9 +414,13 @@ class StageExporter:
             tt = o.read_typetree()
             r = o.read()
             field = "m_CustomReflection" if tt.get("m_DefaultReflectionMode") == 1 else "m_GeneratedSkyboxReflection"
-            cube = try_deref(getattr(r, field, None)) if getattr(r, field, None) is not None else None
+            ref = getattr(r, field, None)
+            if ref is None or not ref.m_PathID:
+                return False  # unset: the scene has no skybox reflection
+            cube = try_deref(ref)
             if cube is None:
-                return False
+                self.notes.append(f"RenderSettings.{field}: reference not resolved; skybox reflection left out")
+                return None
             faces = self.cubemap_faces(cube)
             if faces is None:
                 return None

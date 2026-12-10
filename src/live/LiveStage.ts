@@ -19,7 +19,7 @@ import { SubBoneStore } from "./subbones";
 import { InspixBloom } from "./bloom";
 import {
   StageLighting, copyGlassMaterial, copyLightbakeMaterial, createGlassMaterial, createLightbakeMaterial, createRoomBgMaterial,
-  bindProbe, copyOceanMaterial, createOceanMaterial, createSkyDomeMaterial, createUnlitGraphMaterial, RealtimeProbe, type RealtimeProbeJson, isGlass, isGlow, isLightbake, isOcean, isRoomBg,
+  bindProbe, readsProbe, copyOceanMaterial, createOceanMaterial, createSkyDomeMaterial, createUnlitGraphMaterial, RealtimeProbe, type RealtimeProbeJson, isGlass, isGlow, isLightbake, isOcean, isRoomBg,
   isSkyDome, isVertexWindAlpha, lightReaches, probeFor, type MainLight, type ReflectionProbe, type RendererTrack,
   type RenderersJson, type AvatarValues,
 } from "./stageLighting";
@@ -462,6 +462,7 @@ export class LiveStage {
   /** Re-render the realtime probes before the next frame (venue loaded, lighting changed). */
   private probesDirty = false;
   private probesRenderedAt = 0;
+  private probesCapturedAt = NaN;
   /** Venue materials left out because the viewer doesn't port their shader: shader -> material count. */
   private venueHidden: Record<string, number> = {};
   /** The venue's renderer materials by scene path, and the timelines' material lighting on them. */
@@ -672,6 +673,8 @@ export class LiveStage {
   }
 
   dispose() {
+    for (const r of this.realtimeProbes) r.dispose();
+    this.realtimeProbes = [];
     this.idolInput.dispose();
     this.disposed = true;
     this.controls.dispose();
@@ -1788,7 +1791,7 @@ export class LiveStage {
       for (const r of this.realtimeProbes) r.dispose();
       this.realtimeProbes = realtime;
       this.probesDirty = true;
-    }
+    } else for (const r of realtime) r.dispose(); // only the main venue's probes are rendered
     const meshes: THREE.Mesh[] = [];
     gltf.scene.traverse((o) => {
       if ((o as THREE.Mesh).isMesh) meshes.push(o as THREE.Mesh);
@@ -1858,25 +1861,24 @@ export class LiveStage {
         const probe = probeFor(probes, bounds(mesh), sky);
         const mats = await Promise.all(
           srcs.map(async (s) => {
-            // one conversion per material, light state and probe: batches group renderers by it (batchVenue).
-            // By probe object, not name: stage 18 has two probes called "Reflection Probe"
-            const key = `${s.uuid}|${lit}|${probe ? (probeIds.get(probe) ?? probeIds.set(probe, probeIds.size).get(probe)) : ""}`;
-            if (!converted.has(key)) converted.set(key, convert(s as THREE.MeshStandardMaterial, lit, probe));
+            // one conversion per material, light state and (for the materials that reflect one) probe:
+            // batches group renderers by it (batchVenue). By probe object, not name: stage 18 has two
+            // probes called "Reflection Probe"
+            const own = readsProbe(s) ? probe : undefined;
+            const key = `${s.uuid}|${lit}|${own ? (probeIds.get(own) ?? probeIds.set(own, probeIds.size).get(own)) : ""}`;
+            if (!converted.has(key)) converted.set(key, convert(s as THREE.MeshStandardMaterial, lit, own));
             const m = await converted.get(key)!;
             // one instance per renderer: the timelines set properties per renderer, like Unity's
             // material instances
             if (m === off) return m;
-            if (m.userData.glass) return copyGlassMaterial(m as THREE.ShaderMaterial, probe);
-            if (m.userData.ocean) return copyOceanMaterial(m as THREE.ShaderMaterial, probe, !!mesh.geometry.attributes.tangent);
+            if (m.userData.glass) return copyGlassMaterial(m as THREE.ShaderMaterial, own);
+            if (m.userData.ocean) return copyOceanMaterial(m as THREE.ShaderMaterial, own, !!mesh.geometry.attributes.tangent);
             const copy = m.userData.lightbake || m.userData.roomBg || m.userData.skyDome || m.userData.unlitGraph
               ? copyLightbakeMaterial(m as THREE.ShaderMaterial) : m.clone();
             // the copy's uniforms are its own: give the swaying ones the stage's clock back, and register
             // the reflecting ones with their probe (a realtime probe hands its users each new render)
             if (m.userData.unlitGraph) (copy as THREE.ShaderMaterial).uniforms.uTime = this.venueClock;
-            if (m.userData.lightbake) {
-              bindProbe(copy as THREE.ShaderMaterial, probe);
-              bindProbe(m as THREE.ShaderMaterial, probe); // the source, which batches draw with
-            }
+            if (m.userData.lightbake && own) bindProbe(copy as THREE.ShaderMaterial, own);
             this.venueSources.set(copy, m);
             return copy;
           }),
@@ -1948,6 +1950,31 @@ export class LiveStage {
     this.invalidate();
   }
 
+  /**
+   * The realtime reflection probes (stages 01, 18), after this frame's venue lighting: the engine
+   * re-renders them every frame, and the venue changes only with the timelines' lighting (a function of
+   * t), so recapture after loading and whenever the lighting's time moved, at most 10 times a second. A
+   * skipped capture asks for another frame, so a paused seek still ends with a current one.
+   */
+  private captureProbes(t: number) {
+    if (!this.realtimeProbes.length || !this.venue) return;
+    const moved = !!this.lighting && t !== this.probesCapturedAt;
+    if (!this.probesDirty && !moved) return;
+    const now = performance.now();
+    if (!this.probesDirty && now - this.probesRenderedAt < 100) {
+      this.dirty = true;
+      return;
+    }
+    // world matrices are current after posing; don't let each of the six renders recompute them
+    const auto = this.scene.matrixWorldAutoUpdate;
+    this.scene.matrixWorldAutoUpdate = false;
+    for (const r of this.realtimeProbes) r.capture(this.renderer, this.scene, this.venue);
+    this.scene.matrixWorldAutoUpdate = auto;
+    this.probesDirty = false;
+    this.probesRenderedAt = now;
+    this.probesCapturedAt = t;
+  }
+
   /** Per-segment material lighting of the live (renderers.json), once the venue is in. */
   private async loadStageLighting() {
     const data: RenderersJson | null = await fetch(`${this.liveBase}/renderers.json`)
@@ -1960,6 +1987,7 @@ export class LiveStage {
       (track, values) => this.applyAvatarTrack(track, values),
       () => this.invalidate(),
     );
+    this.probesDirty = true; // the venue's look changed
     this.invalidate();
   }
 
@@ -2640,18 +2668,12 @@ export class LiveStage {
     this.avatarWriter.reset();
     if (this.venue?.visible) {
       this.venueClock.value = t;
-      // the engine renders realtime probes every frame; the venue only changes with the timelines'
-      // lighting, so re-render when it may have (at most 10 times a second) and once after loading
-      if (this.realtimeProbes.length && (this.probesDirty || (this.lighting && performance.now() - this.probesRenderedAt > 100))) {
-        for (const r of this.realtimeProbes) r.capture(this.renderer, this.scene, this.venue);
-        this.probesDirty = false;
-        this.probesRenderedAt = performance.now();
-      }
       for (const p of this.roomProps) {
         p.root.visible = placeProp(p.root, p.rest, p.entry, t);
         p.screens?.show(imagesAt(p.entry, t));
       }
       this.lighting?.update(t);
+      this.captureProbes(t);
       if (this.dmxRender) this.dmxRender.pools = this.movingLights === "full";
       if (this.movingLights === "off") this.dmxRender?.hide();
       else {

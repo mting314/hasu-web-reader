@@ -263,6 +263,15 @@ export function probeFor(probes: ReflectionProbe[], bounds: THREE.Box3, sky?: Re
     !a || box(r).distanceToPoint(centre) < box(a).distanceToPoint(centre) ? r : a, undefined);
 }
 
+/**
+ * Does this exported venue material reflect a probe? The URP Lit variants: RS_LightBake_Ref (and
+ * _NmlUV1), RS_FlowerSeal, RS_Glass, RS_Ocean. Only they are converted per probe.
+ */
+export function readsProbe(src: THREE.Material): boolean {
+  const shader: string = src.userData.unityShader ?? "";
+  return /RS_LightBake_Ref|RS_FlowerSeal/.test(shader) ? isLightbake(src) : isGlass(src) || isOcean(src);
+}
+
 /** Point a material's probe uniforms (uEnv, uEnvIntensity, uEnvFlip) at a probe, and register it. */
 export function bindProbe(m: THREE.ShaderMaterial, probe: ReflectionProbe | undefined) {
   if (!m.uniforms.uEnv) return;
