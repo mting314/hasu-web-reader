@@ -26,8 +26,9 @@ export function LiveSubtitles({ cues, mode, lift = 0, style = "box" }: {
   if (mode === "off" || !cues.length) return null;
   if (style === "named") return <Named cues={cues} mode={mode} lift={lift} />;
   const backdrop = style === "outline" ? "bg-gradient-to-t from-slate-950/60 via-slate-950/25 to-transparent pt-[6%]" : "";
-  const line = (c: SubCue, text: string, ja?: boolean, small?: boolean) => (
-    <Line key={`${c.s}-${c.c}-${ja ? "ja" : "en"}`} cue={c} text={text} ja={ja} small={small} style={style} />
+  // keyed by position among the cues on screen: two cues can share a start and a speaker
+  const line = (i: number, c: SubCue, text: string, ja?: boolean, small?: boolean) => (
+    <Line key={`${i}-${ja ? "ja" : "en"}`} cue={c} text={text} ja={ja} small={small} style={style} />
   );
   return (
     <div className="pointer-events-none absolute inset-0 [container-type:size]">
@@ -38,20 +39,24 @@ export function LiveSubtitles({ cues, mode, lift = 0, style = "box" }: {
         {mode === "both" ? (
           <>
             <div className="live-subs-wide">
-              {cues.flatMap((c) => [line(c, c.en), line(c, c.ja, true)])}
+              {/* two cells per cue, an empty one for a missing language, so the columns stay aligned */}
+              {cues.flatMap((c, i) => [
+                c.en ? line(i, c, c.en) : <span key={`${i}-en`} />,
+                c.ja ? line(i, c, c.ja, true) : <span key={`${i}-ja`} />,
+              ])}
             </div>
             <div className="live-subs-narrow">
-              {cues.map((c) => (
-                <div key={`${c.s}-${c.c}`} className="flex flex-col items-center gap-[0.5cqmin] text-center">
-                  {line(c, c.en)}
-                  {line(c, c.ja, true, true)}
+              {cues.map((c, i) => (
+                <div key={i} className="flex flex-col items-center gap-[0.5cqmin] text-center">
+                  {line(i, c, c.en)}
+                  {line(i, c, c.ja, true, true)}
                 </div>
               ))}
             </div>
           </>
         ) : (
           <div className="flex flex-col items-center gap-[1.6cqmin] text-center">
-            {cues.map((c) => line(c, mode === "ja" ? c.ja : c.en, mode === "ja"))}
+            {cues.map((c, i) => line(i, c, mode === "ja" ? c.ja : c.en, mode === "ja"))}
           </div>
         )}
       </div>
@@ -67,7 +72,7 @@ function Named({ cues, mode, lift }: { cues: SubCue[]; mode: SubMode; lift: numb
         className="absolute inset-x-0 flex flex-col items-center gap-[1.6cqmin] px-[6%] pb-[5%] transition-[bottom] duration-300"
         style={{ bottom: lift }}
       >
-        {cues.map((c) => {
+        {cues.map((c, i) => {
           const name = c.c !== null ? MEMBER_NAMES_EN[c.c] : undefined;
           const tag = name && (
             <span className="mr-[0.4em] font-bold" style={{ color: MEMBER_COLORS[c.c as number] }}>
@@ -77,7 +82,7 @@ function Named({ cues, mode, lift }: { cues: SubCue[]; mode: SubMode; lift: numb
           const showEn = mode !== "ja" && c.en;
           const showJa = mode !== "en" && c.ja;
           return (
-            <div key={`${c.s}-${c.c}`} className="cleista-stroke max-w-full text-center font-semibold leading-snug text-white">
+            <div key={i} className="cleista-stroke max-w-full text-center font-semibold leading-snug text-white">
               {showEn && (
                 <div className="whitespace-pre-line text-[clamp(14px,4.2cqmin,40px)]">
                   {tag}

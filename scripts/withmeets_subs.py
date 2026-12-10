@@ -99,7 +99,8 @@ LIP_HZ = 30
 LIP_MIN, LIP_RATIO = 0.25, 1.5
 LIP_STRICT = (0.4, 2.5)  # voice training labels
 LIP_LOOSE = (0.15, 1.2)
-LIP_SILENT = 0.2  # every avatar below this: someone without one may be talking
+LIP_SILENT = 0.2
+LIP_NORM_FLOOR = 0.1  # mouth opening (0-1) a member's 90th percentile is never taken below  # every avatar below this: someone without one may be talking
 VOICE_P = 0.7
 VOICE_MIN_SECONDS = 1.0  # fingerprints of shorter lines are unreliable (57% vs 94%, voice_speaker_check.py)
 VOICE_MODELS = ["3dspeaker_speech_campplus_sv_zh_en_16k-common_advanced.onnx",
@@ -208,12 +209,15 @@ def read_lip(live_dir: Path) -> dict[int, tuple[np.ndarray, np.ndarray]]:
 
 
 def lip_activity(lip: dict, duration: float) -> dict[int, np.ndarray]:
-    """Per member, mouth opening on a LIP_HZ grid, normalised by her 90th percentile."""
+    """Per member, mouth opening on a LIP_HZ grid, normalised by her 90th percentile over the frames she
+    has data for (floored at LIP_NORM_FLOOR, so a member who barely talks doesn't have her lip noise
+    blown up to look like speech)."""
     grid = np.arange(int(duration * LIP_HZ) + 1) / LIP_HZ
     act = {}
     for cid, (t, m) in lip.items():
-        a = np.interp(grid, t, m[:, :5].max(1), left=0, right=0)
-        act[cid] = a / max(np.percentile(a, 90), 1e-3)
+        mouth = m[:, :5].max(1)
+        a = np.interp(grid, t, mouth, left=0, right=0)
+        act[cid] = a / max(float(np.percentile(mouth, 90)), LIP_NORM_FLOOR)
     return act
 
 
@@ -359,16 +363,17 @@ def attribute(transcript: Path, out: Path, live_dir: Path, cids: list[int], work
     doc = json.loads(transcript.read_text())
     segs = doc["segments"]
     stats: dict = {"segments": len(segs), "by": {}, "agree_gemini": 0, "examples": []}
+    # write_subs relabels from these: only a fresh voice-bank run below may leave them
+    (work / "voice_bank_labels.json").unlink(missing_ok=True)
     # lines in long stretches without speech (waiting music) are made up
     speech = speech_mask(live_dir / "audio.m4a", work / "speech.npy")
-    heard = []
+    heard, dropped = [], []
     for seg in segs:
         a = max(0, int((seg["start_time"] - NO_SPEECH_PAD) * 100))
         b = int((seg["end_time"] + NO_SPEECH_PAD) * 100)
-        if speech[a:b].mean() >= NO_SPEECH_MIN:
-            heard.append(seg)
-    stats["no_speech_dropped"] = len(segs) - len(heard)
-    stats["no_speech_examples"] = [f'{s["start_time"]:.1f} {s["text"][:30]}' for s in segs if s not in heard][:40]
+        (heard if speech[a:b].mean() >= NO_SPEECH_MIN else dropped).append(seg)
+    stats["no_speech_dropped"] = len(dropped)
+    stats["no_speech_examples"] = [f'{s["start_time"]:.1f} {s["text"][:30]}' for s in dropped[:40]]
     segs = heard
     # a line said in unison comes back once per voice: keep one (the first)
     kept = []
@@ -479,7 +484,7 @@ def attribute(transcript: Path, out: Path, live_dir: Path, cids: list[int], work
 
 # Backchannels (うん, はい, うーん …): a third of all cues. Marked "r" in subs.json so the viewer can drop
 # the ones that play under someone else's line; on their own they're often an answer and stay.
-BACKCHANNEL = re.compile(r"(うん|うーん|ううん|ん|はい|ええ|ああ|あ|へえ|へー|ふーん|おお|わあ|あは|は|ね|そう)+")
+BACKCHANNEL = re.compile(r"(うん|ううん|ん|はい|ええ|ああ|あ|へえ|へ|ふん|ふふ|ほう|お|おお|わあ|あは|は|ね|そう)+")
 
 
 # Official English song titles (llernote) and spellings Gemini writes by sound (data_cache, committed).
@@ -542,7 +547,7 @@ def fix_song_title(ja: str, en: str) -> str:
     if not (heard or quoted) and score((a, b)) < 0.55:
         return en
     # several quotes: the one like the title; a lone one from a mishearing is the title however it's spelled
-    if score((a, b)) < (0.0 if heard and len(spans) == 1 else 0.35 if len(spans) > 1 else 0.2):
+    if score((a, b)) < (0.25 if heard and len(spans) == 1 else 0.35 if len(spans) > 1 else 0.2):
         return en
     trail = re.search(r"[,.]*$", en[a:b]).group(0)
     return en[:a] + official + trail + en[b:]
@@ -552,9 +557,9 @@ def is_backchannel(ja: str) -> bool:
     return bool(BACKCHANNEL.fullmatch(re.sub(r"[、。！？!?ー〜…\s]", "", ja)))
 
 
-def bank_speaker_for(cue: dict, segs: list[tuple[float, float, str]]) -> str | None:
-    """The voice-bank speaker of the labelled segment that is the same line as the cue (overlap at least
-    half their combined span). A short line inside someone else's longer one has no fingerprint of its
+def speaker_for(cue: dict, segs: list[tuple[float, float, str]]) -> str | None:
+    """The speaker of the labelled segment that is the same line as the cue (overlap at least half their
+    combined span). A short line inside someone else's longer one has no fingerprint of its
     own and keeps its speaker: it's usually another member reacting."""
     best, best_iou = None, 0.5
     for a, b, name in segs:
@@ -570,7 +575,16 @@ def bank_speaker_for(cue: dict, segs: list[tuple[float, float, str]]) -> str | N
 def write_subs(postprocessed: Path, out: Path, cids: list[int], source: dict, work: Path | None = None) -> int:
     doc = json.loads(postprocessed.read_text())
     cid_of = {CHARACTERS[c][0]: c for c in cids}
-    # streams translated before their voice-bank labels existed: take cue speakers from the labels
+    # a lip stage redone after formatting changed speakers without retranslating: take cue speakers from
+    # its segments, then from the voice-bank labels (streams translated before those existed). Only then:
+    # crosstalk and repeated backchannels make the match ambiguous for ~0.2% of cues.
+    attributed: dict[str, list[tuple[float, float, str]]] = {}
+    lip, formatted = (work / "transcript_lip.json", work / "formatted.json") if work is not None else (None, None)
+    if lip and lip.exists() and formatted.exists() and lip.stat().st_mtime > formatted.stat().st_mtime:
+        for seg in json.loads(lip.read_text())["segments"]:
+            if seg.get("speaker"):
+                attributed.setdefault(_norm(seg.get("text", "")), []).append((seg["start_time"], seg["end_time"], seg["speaker"]))
+    every = [x for v in attributed.values() for x in v]
     labelled: list[tuple[float, float, str]] = []
     if work is not None and (work / "voice_bank_labels.json").exists():
         for key, label in json.loads((work / "voice_bank_labels.json").read_text()).items():
@@ -580,8 +594,11 @@ def write_subs(postprocessed: Path, out: Path, cids: list[int], source: dict, wo
                 labelled.append((float(a), float(b), name))
     cues = []
     for cue in doc["cues"]:
+        if attributed:  # the segment with the cue's words (crosstalk overlaps several), else the nearest
+            cue["speaker"] = (speaker_for(cue, attributed.get(_norm(cue.get("source_text") or ""), []))
+                              or speaker_for(cue, every) or cue.get("speaker"))
         if labelled:
-            cue["speaker"] = bank_speaker_for(cue, labelled) or cue.get("speaker")
+            cue["speaker"] = speaker_for(cue, labelled) or cue.get("speaker")
         ja = (cue.get("source_text") or "").strip()
         en = (cue.get("final_text") or cue.get("translated_text") or "").strip()
         if not ja and not en:
@@ -617,7 +634,7 @@ def account(live_id: str, transcript: Path, live_dir: Path, a: argparse.Namespac
     # chunks loaded from older checkpoints carry no token counts: price only the share that was billed
     # (chunks are ~60 s, so a stream has about duration/60 of them)
     if usage.get("uncounted_chunks"):
-        hours *= max(0.0, 1 - usage["uncounted_chunks"] / max(1.0, hours * 60))
+        hours *= max(0.1, 1 - usage["uncounted_chunks"] / max(1.0, hours * 60))
     cost = (usage.get("prompt", 0) * a.price_in + (usage.get("output", 0) + usage.get("thoughts", 0)) * a.price_out) / 1e6
     with _cost_lock:
         entry = {"live": live_id, "model": a.gemini_model, "hours": round(hours, 3), "usd": round(cost, 4),
