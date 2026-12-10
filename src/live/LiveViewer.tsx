@@ -1734,7 +1734,8 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
           )}
           {/* right-aligned, and kept on screen: bounded on both sides, it wraps rather than spilling off the
               left edge (it did on phones under ~380 px wide, taking the Front button with it) */}
-          <div className={`absolute flex flex-wrap justify-end gap-1 text-xs transition-opacity duration-300 ${fs ? SAFE_TOP_RIGHT : "left-3 right-3 top-3"} ${chromeHidden ? "pointer-events-none opacity-0" : ""}`}>
+          {/* the row spans the stage so it can wrap, but only its buttons take taps: the rest of it is still stage */}
+          <div className={`pointer-events-none absolute flex flex-wrap justify-end gap-1 text-xs transition-opacity duration-300 ${fs ? SAFE_TOP_RIGHT : "left-3 right-3 top-3"} ${chromeHidden ? "opacity-0" : "[&>*]:pointer-events-auto"}`}>
             {CAMERAS.map((c, i) => (
               <button
                 key={c}
