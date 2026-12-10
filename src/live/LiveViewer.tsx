@@ -19,7 +19,8 @@ import { freezeFrame, offlineRenderSupported, renderClip } from "./shareRender";
 import { ReplayBuffer } from "./replayBuffer";
 import { LiveSubtitles } from "./LiveSubtitles";
 import {
-  SUB_LAST_STORAGE_KEY, SUB_MODES, SUB_MODE_STORAGE_KEY, activeCues, loadSubtitles, type SubMode, type Subtitles,
+  SUB_LAST_STORAGE_KEY, SUB_MODES, SUB_MODE_STORAGE_KEY, SUB_STYLES, SUB_STYLE_STORAGE_KEY, activeCues, loadSubtitles,
+  type SubMode, type SubStyle, type Subtitles,
 } from "./subtitles";
 import { StageTaps } from "./stageTaps";
 import { stageCameras, type FixedView } from "./fixedCamera";
@@ -574,6 +575,28 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
       window.removeEventListener("keydown", onKey);
     };
   }, [gearOpen, camMenuOpen]);
+  // full screen with the controls up: lift the subtitles just clear of the scrub bar drawn over the picture
+  const pictureRef = useRef<HTMLDivElement>(null);
+  const scrubRef = useRef<HTMLDivElement>(null);
+  const [subLift, setSubLift] = useState(0);
+  useEffect(() => {
+    if (fs === null || chromeHidden) {
+      setSubLift(0);
+      return;
+    }
+    const measure = () => {
+      const pic = pictureRef.current?.getBoundingClientRect();
+      const bar = scrubRef.current?.getBoundingClientRect();
+      if (pic && bar) setSubLift(Math.max(0, Math.round(pic.bottom - bar.top + 6)));
+    };
+    measure();
+    const t = setTimeout(measure, 350); // after the controls' fade-in and any layout change
+    window.addEventListener("resize", measure);
+    return () => {
+      clearTimeout(t);
+      window.removeEventListener("resize", measure);
+    };
+  }, [fs, chromeHidden, portrait]);
   useEffect(() => {
     localStorage.setItem(storageKey, JSON.stringify(settings));
     localStorage.setItem(DETAIL_STORAGE_KEY, JSON.stringify(pick(settings)));
@@ -638,6 +661,13 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
   };
   const toggleSubs = () =>
     setSubMode(subMode === "off" ? ((localStorage.getItem(SUB_LAST_STORAGE_KEY) as SubMode | null) ?? "en") : "off");
+  const [subStyle, setSubStyleState] = useState<SubStyle>(
+    () => (localStorage.getItem(SUB_STYLE_STORAGE_KEY) as SubStyle | null) ?? "outline",
+  );
+  const setSubStyle = (st: SubStyle) => {
+    setSubStyleState(st);
+    localStorage.setItem(SUB_STYLE_STORAGE_KEY, st);
+  };
   useEffect(() => {
     setSubs(null);
     if (!index?.subs) return;
@@ -1508,7 +1538,6 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
   });
 
   const pct = (t: number) => `${duration ? (Math.max(0, t) / duration) * 100 : 0}%`;
-  const scrubRef = useRef<HTMLDivElement>(null);
   const scrubTo = (x: number) => {
     const el = scrubRef.current;
     if (!el || !duration) return;
@@ -1705,6 +1734,7 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
         >
           {/* the picture: the whole stage, or for an upright stream the largest 9:16 frame that fits, centred */}
           <div
+            ref={pictureRef}
             className={
               portrait
                 ? "absolute left-1/2 top-1/2 h-[min(100cqh,calc(100cqw*16/9))] w-[min(100cqw,calc(100cqh*9/16))] -translate-x-1/2 -translate-y-1/2"
@@ -1724,7 +1754,7 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
                 onLoad={(e) => ((e.currentTarget as HTMLImageElement).style.display = "")}
               />
             )}
-            {subs && <LiveSubtitles cues={subCues} mode={subMode} raised={fs !== null && !chromeHidden} />}
+            {subs && <LiveSubtitles cues={subCues} mode={subMode} lift={subLift} style={subStyle} />}
           </div>
           {(!index || buffering) && (
             <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
@@ -2227,6 +2257,13 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
                 value={subMode}
                 options={SUB_MODES}
                 onChange={setSubMode}
+              />
+              <LabeledSelect
+                label="Subtitle style"
+                title="How the lines are drawn; either way the colour is who is speaking"
+                value={subStyle}
+                options={SUB_STYLES}
+                onChange={setSubStyle}
               />
               <div className="text-[11px] text-slate-500">
                 Auto-translated, not checked by a person{subs.source.asr || subs.source.mt ? ` (${[subs.source.asr, subs.source.mt].filter(Boolean).join(", ")})` : ""}: expect mistakes, especially names and who is speaking.

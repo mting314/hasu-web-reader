@@ -30,6 +30,17 @@ export const SUB_MODES: { value: SubMode; label: string }[] = [
   { value: "off", label: "Off" },
 ];
 
+/**
+ * How a line is drawn: white text outlined in the speaker's colour (autosub's style), or YouTube's —
+ * text in the speaker's colour on a translucent dark box.
+ */
+export type SubStyle = "outline" | "box";
+export const SUB_STYLES: { value: SubStyle; label: string; title: string }[] = [
+  { value: "outline", label: "Outlined", title: "White text outlined in the speaker's colour" },
+  { value: "box", label: "Boxed (YouTube)", title: "Text in the speaker's colour on a translucent dark box" },
+];
+export const SUB_STYLE_STORAGE_KEY = "live-viewer:subtitle-style";
+
 /** The language choice is the viewer's, not the live's: one key for every stream. */
 export const SUB_MODE_STORAGE_KEY = "live-viewer:subtitles";
 /** The language to come back to when subtitles are switched back on. */

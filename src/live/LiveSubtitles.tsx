@@ -1,48 +1,53 @@
 import type { CSSProperties } from "react";
 import { MEMBER_COLORS } from "./memberColors";
-import type { SubCue, SubMode } from "./subtitles";
+import type { SubCue, SubMode, SubStyle } from "./subtitles";
 
 /**
- * Subtitles over the With×MEETS picture. Who is speaking is the outline's colour, the way autosub styles
- * its subtitles (docs/speaker_colors.md there): white text outlined in the member's colour, which reads
- * equally well for every colour (a dark one is unreadable as a fill), with a thin dark ring outside it so
- * the light ones still stand off the bright rooms. No name labels, so the lines take less of the picture.
+ * Subtitles over the With×MEETS picture, the speaker shown by colour rather than a name label (as autosub
+ * does), so the lines take less of the picture. Two styles:
+ * - outline (autosub, docs/speaker_colors.md there): white text outlined in the member's colour, which
+ *   reads equally well for every colour, with a thin dark ring outside it; colours too light for that
+ *   (Kosuzu's yellow, Ginko's pale blue) are deepened, hue kept;
+ * - box (YouTube): text in the member's colour on a translucent dark box, too-dark colours lightened.
  * Sized in container units of its own box, so they scale with the 16:9 or 9:16 frame.
  * English + 日本語 puts the languages side by side in a wide frame (the story reader's layout, a row per
  * cue on screen) and English over smaller Japanese in a narrow one (index.css `.live-subs-wide/-narrow`).
  */
-export function LiveSubtitles({ cues, mode, raised }: {
+export function LiveSubtitles({ cues, mode, lift = 0, style = "outline" }: {
   cues: SubCue[];
   mode: SubMode;
-  /** Lift above the transport bar drawn over the picture (full screen, controls showing). */
-  raised?: boolean;
+  /** Pixels to keep clear at the bottom of the picture (full screen's scrub bar over it). */
+  lift?: number;
+  style?: SubStyle;
 }) {
   if (mode === "off" || !cues.length) return null;
-  const box = `absolute inset-x-0 bg-gradient-to-t from-slate-950/60 via-slate-950/25 to-transparent px-[6%] pb-[4%] pt-[6%] transition-[bottom] duration-300 ${raised ? "bottom-[22%]" : "bottom-0"}`;
+  const backdrop = style === "outline" ? "bg-gradient-to-t from-slate-950/60 via-slate-950/25 to-transparent pt-[6%]" : "";
+  const line = (c: SubCue, text: string, ja?: boolean, small?: boolean) => (
+    <Line key={`${c.s}-${c.c}-${ja ? "ja" : "en"}`} cue={c} text={text} ja={ja} small={small} style={style} />
+  );
   return (
     <div className="pointer-events-none absolute inset-0 [container-type:size]">
-      <div className={box}>
+      <div
+        className={`absolute inset-x-0 px-[6%] pb-[4%] transition-[bottom] duration-300 ${backdrop}`}
+        style={{ bottom: lift }}
+      >
         {mode === "both" ? (
           <>
             <div className="live-subs-wide">
-              {cues.map((c) => (
-                <BilingualCue key={`${c.s}-${c.c}`} cue={c} />
-              ))}
+              {cues.flatMap((c) => [line(c, c.en), line(c, c.ja, true)])}
             </div>
             <div className="live-subs-narrow">
               {cues.map((c) => (
                 <div key={`${c.s}-${c.c}`} className="text-center">
-                  <Line cue={c} text={c.en} />
-                  <Line cue={c} text={c.ja} ja small />
+                  {line(c, c.en)}
+                  {line(c, c.ja, true, true)}
                 </div>
               ))}
             </div>
           </>
         ) : (
           <div className="flex flex-col items-center gap-[1.6cqmin] text-center">
-            {cues.map((c) => (
-              <Line key={`${c.s}-${c.c}`} cue={c} text={mode === "ja" ? c.ja : c.en} ja={mode === "ja"} />
-            ))}
+            {cues.map((c) => line(c, mode === "ja" ? c.ja : c.en, mode === "ja"))}
           </div>
         )}
       </div>
@@ -50,24 +55,30 @@ export function LiveSubtitles({ cues, mode, raised }: {
   );
 }
 
-/** One cue in the wide layout: its English and Japanese side by side. */
-function BilingualCue({ cue }: { cue: SubCue }) {
-  return (
-    <>
-      <Line cue={cue} text={cue.en} />
-      <Line cue={cue} text={cue.ja} ja />
-    </>
-  );
-}
-
-function Line({ cue, text, ja, small }: { cue: SubCue; text: string; ja?: boolean; small?: boolean }) {
+function Line({ cue, text, ja, small, style }: { cue: SubCue; text: string; ja?: boolean; small?: boolean; style: SubStyle }) {
   if (!text) return null;
   const size = small ? "text-[clamp(11px,2.8cqmin,28px)]" : "text-[clamp(13px,3.4cqmin,34px)]";
+  const color = cue.c !== null ? MEMBER_COLORS[cue.c] : undefined;
+  const lang = ja ? "ja" : undefined;
+  const font = `whitespace-pre-line font-semibold leading-snug ${ja ? "font-jp" : ""} ${size}`;
+  if (style === "box") {
+    // each wrapped line gets its own box, as on YouTube
+    return (
+      <p lang={lang} className={`${font} !leading-[1.6]`}>
+        <span
+          className="rounded-[0.15em] bg-black/75 px-[0.35em] py-[0.05em] [box-decoration-break:clone] [-webkit-box-decoration-break:clone]"
+          style={{ color: color ? atLeast(color, 0.42) : "#fff" }}
+        >
+          {text}
+        </span>
+      </p>
+    );
+  }
   return (
     <p
-      lang={ja ? "ja" : undefined}
-      className={`whitespace-pre-line font-semibold leading-snug text-white ${ja ? "font-jp" : ""} ${size} ${cue.c === null ? "cleista-stroke" : ""}`}
-      style={cue.c !== null ? outline(MEMBER_COLORS[cue.c]) : undefined}
+      lang={lang}
+      className={`${font} text-white ${color ? "" : "cleista-stroke"}`}
+      style={color ? outline(atMost(color, 0.4)) : undefined}
     >
       {text}
     </p>
@@ -84,4 +95,55 @@ function outline(color: string): CSSProperties {
       .map(([x, y]) => `${(x * r).toFixed(3)}em ${(y * r).toFixed(3)}em 0 ${c}`)
       .join(", ");
   return { textShadow: `${ring(0.05, color)}, ${ring(0.085, "rgba(10,14,22,0.85)")}, 0 0.1em 0.25em rgba(0,0,0,0.7)` };
+}
+
+// --- colour: a member's colour moved in HSL lightness (hue and saturation kept) to a luminance bound ---
+
+type Rgb = [number, number, number];
+const toLinear = (c: number) => (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4);
+const luminance = ([r, g, b]: Rgb) => 0.2126 * toLinear(r) + 0.7152 * toLinear(g) + 0.0722 * toLinear(b);
+const fromHex = (hex: string): Rgb => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255) as Rgb;
+const toHex = (rgb: Rgb) => "#" + rgb.map((c) => Math.round(c * 255).toString(16).padStart(2, "0")).join("");
+
+function toHsl([r, g, b]: Rgb): Rgb {
+  const max = Math.max(r, g, b), min = Math.min(r, g, b), l = (max + min) / 2;
+  if (max === min) return [0, 0, l];
+  const d = max - min, s = l > 0.5 ? d / (2 - max - min) : d / (max + min);
+  const h = max === r ? (g - b) / d + (g < b ? 6 : 0) : max === g ? (b - r) / d + 2 : (r - g) / d + 4;
+  return [h / 6, s, l];
+}
+
+function fromHsl([h, s, l]: Rgb): Rgb {
+  if (s === 0) return [l, l, l];
+  const q = l < 0.5 ? l * (1 + s) : l + s - l * s, p = 2 * l - q;
+  const f = (t: number) => {
+    t = (t + 1) % 1;
+    return t < 1 / 6 ? p + (q - p) * 6 * t : t < 1 / 2 ? q : t < 2 / 3 ? p + (q - p) * (2 / 3 - t) * 6 : p;
+  };
+  return [f(h + 1 / 3), f(h), f(h - 1 / 3)];
+}
+
+const cache = new Map<string, string>();
+
+/** The colour darkened until its luminance is at most `max`: an outline around white text needs contrast. */
+function atMost(hex: string, max: number): string {
+  return shift(hex, max, -1);
+}
+
+/** The colour lightened until its luminance is at least `min`: text on a dark box needs to stand out. */
+function atLeast(hex: string, min: number): string {
+  return shift(hex, min, 1);
+}
+
+function shift(hex: string, bound: number, dir: 1 | -1): string {
+  const key = `${hex}:${bound}:${dir}`;
+  const hit = cache.get(key);
+  if (hit) return hit;
+  const [h, s, l0] = toHsl(fromHex(hex));
+  const wrong = (l: number) => (dir < 0 ? luminance(fromHsl([h, s, l])) > bound : luminance(fromHsl([h, s, l])) < bound);
+  let l = l0;
+  while (wrong(l) && l > 0.15 && l < 0.95) l += dir * 0.01;
+  const out = toHex(fromHsl([h, s, l]));
+  cache.set(key, out);
+  return out;
 }
