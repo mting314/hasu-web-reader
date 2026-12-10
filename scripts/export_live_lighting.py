@@ -42,6 +42,17 @@ highlight). "vectors" are the track's textureStPropertyNames, which RendererTrac
 Material.SetVector (e.g. _MainLightOffset); the clip's 6th entry holds their values, present only
 when the track has vectors.
 
+A timeline's "probes" are its plain AnimationTracks on a reflection probe's m_IntensityMultiplier (BG:
+the hall's `ReflectionProbe/Reflection Probe_LIVE`, which is all the stage floor shows, and `_Seal`; 0.2
+to 4.0 per segment in Bloom Garden Party, each segment blending in from the last over its first second):
+  "probes": [{"path": scene path (the track name; the last part names the probe),
+              "clips": [[start, end, value, mixIn, mixOut, holdFrom, holdTo]]}]
+value is a number, or for a clip that fades within itself, samples every 1/30 s from start (the last at end;
+the holds keep the first / last). mixIn / mixOut are the clip's blend (or ease) spans in seconds, weighted
+with Timeline's default EaseInOut; before start (from holdFrom) the clip weighs EvaluateMixIn(start), after
+end (up to holdTo) EvaluateMixOut(end): 0 with a mix span, else 1. The viewer normalizes the weights like Timeline's AnimationOutputWeightProcessor
+(WeightUtility.NormalizeMixer) and gives what the clamped total leaves to the probe's own intensity.
+
 Usage (main checkout's uv environment):
   uv run python -I scripts/export_live_lighting.py public/assets/live/fes-20260330
 The dump is untrusted input: always run with `python -I`.
@@ -53,7 +64,10 @@ import collections
 import json
 import math
 import sys
+import zlib
 from pathlib import Path
+
+import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))  # python -I leaves the script dir off sys.path
 import unity_assets as UA  # noqa: E402
@@ -118,6 +132,7 @@ class TimelineReader:
         director_of = {d.read().m_GameObject.m_PathID: d for d in directors}
         root_tl = self.get(rtt["m_PlayableAsset"])
         out = [(root_tl.read_typetree(), 0.0, math.inf)]
+        self.begins = [0.0]  # root time each sub-timeline starts playing (> offset when its clip has a clipIn)
         for o, tt in self.tracks(out[0][0]):
             if self.script(o) != "ControlTrack":
                 continue
@@ -135,6 +150,7 @@ class TimelineReader:
                 if sub is None:
                     continue
                 out.append((sub.read_typetree(), c["m_Start"] - c.get("m_ClipIn", 0.0), c["m_Start"] + c["m_Duration"]))
+                self.begins.append(c["m_Start"])
         return out
 
     @staticmethod
@@ -203,18 +219,136 @@ class TimelineReader:
         track["clips"].sort(key=lambda k: (k[0], k[1]))
         return track if track["clips"] else None
 
+    def export_probe_track(self, o, tt: dict, offset: float, begin: float, end: float) -> dict | None:
+        """A plain AnimationTrack on a reflection probe's m_IntensityMultiplier (see "probes" in the module doc).
+        The weights follow Timeline 1.7.7 (Unity 2022.3's): RuntimeClip.EvaluateAt, TimelineClip.EvaluateMixIn/
+        EvaluateMixOut (mix span = blend span if > 0, else ease span; null mix curves = the default EaseInOut)
+        and Extrapolation.CalculateExtrapolationTimes (how far a clip holds before and after itself)."""
+        if self.script(o) != "AnimationTrack" or tt.get("m_Name", "").startswith("Root/"):
+            return None  # Root/...: the timeline prefab's own objects (MirrorBall_anm), not the venue's probes
+        clips = []
+        for c in tt.get("m_Clips", []):
+            asset = self.get(c["m_Asset"])
+            clip = self.get(asset.read_typetree().get("m_Clip")) if asset else None
+            if clip is None:
+                continue
+            ct = clip.read_typetree()
+            bindings = ct["m_ClipBindingConstant"]["genericBindings"]
+            if not any(b["typeID"] == PROBE_TYPE_ID for b in bindings):
+                return None
+            if [(b["typeID"], b["attribute"], b["path"]) for b in bindings] != [(PROBE_TYPE_ID, PROBE_INTENSITY, 0)]:
+                self.notes.append(f"{tt.get('m_Name')}: probe clip binds more than m_IntensityMultiplier, skipped")
+                return None
+            times, values, _ = UA.decode_clip(ct)
+            v = values[0]
+            if float(v.max() - v.min()) <= 1e-6:
+                value = float(v[0])
+            else:
+                # a fade within the clip (4 in the five lives): sampled every 1/30 s of timeline time from the
+                # clip's start to its end. Clip time = (t - start) × timeScale + clipIn, clamped to the
+                # AnimationClip (or wrapped when it loops), as AnimationPlayableAsset plays it
+                n = max(2, int(math.ceil(c["m_Duration"] * PROBE_RATE)) + 1)
+                tt_local = np.minimum(np.arange(n) / PROBE_RATE, c["m_Duration"]) * c.get("m_TimeScale", 1.0) \
+                    + c.get("m_ClipIn", 0.0)
+                t0, t1 = float(times[0]), float(times[-1])
+                if ct["m_MuscleClip"].get("m_LoopTime") and t1 > t0:
+                    tt_local = t0 + np.mod(tt_local - t0, t1 - t0)
+                value = [r6(x) for x in np.interp(tt_local, times, v)]
+                if {c.get("m_PreExtrapolationMode", 0), c.get("m_PostExtrapolationMode", 0)} - {0, 1}:
+                    self.notes.append(f"{tt.get('m_Name')}: a fading probe clip loops outside itself; held instead")
+            for side in ("m_MixInCurve", "m_MixOutCurve"):
+                keys = (c.get(side) or {}).get("m_Curve") or []
+                if len(keys) >= 2 and not default_mix_curve(keys, side == "m_MixInCurve"):
+                    self.notes.append(f"{tt.get('m_Name')}: custom {side[2:]}, mixed with the default EaseInOut")
+            blend_in, blend_out = c.get("m_BlendInDuration", -1.0), c.get("m_BlendOutDuration", -1.0)
+            clips.append({
+                "start": c["m_Start"], "end": c["m_Start"] + c["m_Duration"], "value": value,
+                "mixIn": blend_in if blend_in > 0 else max(c.get("m_EaseInDuration", 0.0), 0.0),
+                "mixOut": blend_out if blend_out > 0 else max(c.get("m_EaseOutDuration", 0.0), 0.0),
+                "pre": c.get("m_PreExtrapolationMode", 0), "post": c.get("m_PostExtrapolationMode", 0)})
+        if not clips:
+            inf = self.get(tt.get("m_InfiniteClip") or {})
+            if inf is not None and any(b["typeID"] == PROBE_TYPE_ID for b in
+                                       inf.read_typetree()["m_ClipBindingConstant"]["genericBindings"]):
+                self.notes.append(f"{tt.get('m_Name')}: probe keys recorded on the track (infinite clip), not read")
+            return None
+        clips.sort(key=lambda k: k["start"])
+        # Extrapolation.CalculateExtrapolationTimes: a clip holds after itself up to the nearest later start
+        # (0 if another clip overlaps its end; the last holds on); the first holds back to 0, a later one back
+        # to the nearest earlier end unless that clip holds forward (or it overlaps an earlier clip)
+        time_eps = 1e-14  # TimeUtility.kTimeEpsilon
+        eps = time_eps * 1000  # Extrapolation.kMinExtrapolationTime
+        for i, a in enumerate(clips):
+            post = math.inf
+            for j, b in enumerate(clips):
+                if i == j:
+                    continue
+                d = b["start"] - a["end"]
+                if d >= -time_eps and d < post:
+                    post = d
+                if b["start"] <= a["end"] < b["end"]:
+                    post = 0.0
+            a["postTime"] = 0.0 if post <= eps else post
+        clips[0]["preTime"] = max(0.0, clips[0]["start"])
+        for i in range(1, len(clips)):
+            pre, prev = 0.0, -1
+            for j in range(i):
+                if clips[j]["end"] > clips[i]["start"]:
+                    pre, prev = 0.0, -1
+                    break
+                gap = clips[i]["start"] - clips[j]["end"]
+                if prev == -1 or gap < pre:
+                    pre, prev = gap, j
+            if prev >= 0 and clips[prev]["post"] != 0:
+                pre = 0.0
+            clips[i]["preTime"] = 0.0 if pre <= eps else pre
+        out = []
+        for k in clips:
+            # e stays the clip's own end (its mix-out is measured from it); the sub-timeline's window
+            # [begin, end] cuts the clip through holdFrom / holdTo
+            s, e = offset + k["start"], offset + k["end"]
+            # any extrapolation mode holds a constant clip's value; mode None = no hold
+            hold_from = max(begin, s - k["preTime"] if k["pre"] else s)
+            hold_to = min(e + k["postTime"] if k["post"] else e, end)
+            if hold_from >= hold_to:
+                continue  # not in force anywhere in the sub-timeline's window
+            value = k["value"] if isinstance(k["value"], list) else r6(k["value"])
+            out.append([r6(s), r6(e), value, r6(k["mixIn"]), r6(k["mixOut"]), r6(hold_from), r6(hold_to)])
+        return {"path": tt.get("m_Name"), "clips": out} if out else None
+
+
+PROBE_TYPE_ID = 215  # ReflectionProbe
+PROBE_RATE = 30.0  # samples per second of a probe clip that fades within itself
+PROBE_INTENSITY = zlib.crc32(b"m_IntensityMultiplier")  # generic binding attribute = CRC32 of the property path
+
+
+def default_mix_curve(keys: list, mix_in: bool) -> bool:
+    """Is this TimelineClip mix curve AnimationCurve.EaseInOut(0, 0, 1, 1) (in) / (0, 1, 1, 0) (out)?"""
+    want = [(0.0, 0.0), (1.0, 1.0)] if mix_in else [(0.0, 1.0), (1.0, 0.0)]
+    return len(keys) == 2 and all(abs(k["time"] - t) < 1e-4 and abs(k["value"] - v) < 1e-4
+                                  and abs(k.get("inSlope", 0)) < 1e-4 and abs(k.get("outSlope", 0)) < 1e-4
+                                  for k, (t, v) in zip(keys, want))
+
 
 def export_timeline(index: UA.BundleIndex, container: str, textures: dict) -> dict:
     env, _ = index.load_closure(container)
     rd = TimelineReader(env)
-    tracks = []
-    for tl_tt, offset, end in rd.sub_timelines():
+    tracks, probes = [], []
+    for (tl_tt, offset, end), begin in zip(rd.sub_timelines(), rd.begins):
         for o, tt in rd.tracks(tl_tt):
             t = rd.export_track(o, tt, offset, end)
             if t:
                 tracks.append(t)
+            p = rd.export_probe_track(o, tt, offset, begin, end)
+            if p:
+                probes.append(p)
     textures.update(rd.textures)
-    return {"tracks": tracks}
+    for n in dict.fromkeys(rd.notes):
+        print(f"  {container}: {n}")
+    out = {"tracks": tracks}
+    if probes:
+        out["probes"] = probes
+    return out
 
 
 HALL_STAGES = {26, 35, 37, 38, 39}  # one hall scene (Sc_bg026_Hall_2); every other venue is its own
