@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
-  Bone, BookmarkPlus, ChevronLeft, ChevronRight, Circle, Crosshair, Eye, EyeOff, FlipHorizontal2, Gauge, Info, LayoutGrid, Maximize2, Minimize2, Pause, Play, Repeat,
-  RotateCcw, RotateCw, Square, StepBack, StepForward, Video, Volume2, VolumeX, X,
+  Bone, BookmarkPlus, ChevronLeft, ChevronRight, Circle, Crosshair, Eye, EyeOff, FlipHorizontal2, Gauge, Info, LayoutGrid, Maximize2, Minimize2, Minus, Pause, Play, Plus, Repeat,
+  RotateCcw, RotateCw, Settings, Square, StepBack, StepForward, Video, Volume2, VolumeX, X,
 } from "lucide-react";
 import { ChunkStore, type LiveIndex } from "./motion";
 import { LiveStage, MEMBER_COLORS, isTouch, type CameraPreset } from "./LiveStage";
@@ -55,6 +55,19 @@ const LOOP_GAPS = [0, 1, 2, 3, 5];
 const skipFor = (shift: boolean) => (shift ? 1 : 5);
 /** A second tap within this of the first is a double tap (Android's ViewConfiguration.DOUBLE_TAP_TIMEOUT). */
 const DOUBLE_TAP_MS = 300;
+/**
+ * Full screen's overlays sit at least 12 px (1 rem at the bottom) in from each edge, and clear of an iPhone's
+ * status bar, notch, rounded corners and home indicator (env(safe-area-inset-*), with viewport-fit=cover):
+ * on phones the camera row's Front button ran off the left edge, and the transport sat on the home indicator.
+ */
+const SAFE_TOP_LEFT = "left-[max(0.75rem,env(safe-area-inset-left))] top-[max(0.75rem,env(safe-area-inset-top))]";
+const SAFE_LEFT = "left-[max(0.75rem,env(safe-area-inset-left))]";
+/** Below the full-screen camera bar (its buttons are about 2.5 rem tall on touch screens). */
+const SAFE_BELOW_BAR = "top-[calc(max(0.75rem,env(safe-area-inset-top))+3rem)]";
+const SAFE_TOP_RIGHT =
+  "left-[max(0.75rem,env(safe-area-inset-left))] right-[max(0.75rem,env(safe-area-inset-right))] top-[max(0.75rem,env(safe-area-inset-top))]";
+const SAFE_BOTTOM =
+  "pb-[max(1rem,env(safe-area-inset-bottom))] pl-[max(0.75rem,env(safe-area-inset-left))] pr-[max(0.75rem,env(safe-area-inset-right))] wide:pl-[max(1rem,env(safe-area-inset-left))] wide:pr-[max(1rem,env(safe-area-inset-right))]";
 
 /** Costumes still being set up: the render loop's "busy" (phones load them as needed). */
 function modelsLoading(stage: LiveStage): boolean {
@@ -436,7 +449,18 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
   const rootRef = useRef<HTMLDivElement>(null);
   const [fs, setFs] = useState<"native" | "fake" | null>(null);
   const [homeTip, setHomeTip] = useState(false);
+  // phones under 430 px wide: the camera row's buttons drop their extra touch padding to fit on one line
+  const [narrow, setNarrow] = useState(() => matchMedia("(max-width: 429px)").matches);
+  useEffect(() => {
+    const mq = matchMedia("(max-width: 429px)");
+    const on = () => setNarrow(mq.matches);
+    mq.addEventListener("change", on);
+    return () => mq.removeEventListener("change", on);
+  }, []);
   const [chromeShown, setChromeShown] = useState(true);
+  /** Phones: the transport's gear panel (speed, loop, mute, mirror, skeleton, record) is open. */
+  const [gearOpen, setGearOpen] = useState(false);
+  const gearRef = useRef<HTMLDivElement>(null);
   const chromeTimerRef = useRef(0);
   const pokeChrome = useCallback(() => {
     setChromeShown(true);
@@ -501,7 +525,25 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
     if (done) done.then(lock, fake);
     else window.setTimeout(() => !fullscreenElement() && fake(), 150); // old WebKit returns nothing
   };
-  const chromeHidden = fs !== null && !chromeShown && playing;
+  // the controls stay up while the gear panel is open
+  const chromeHidden = fs !== null && !chromeShown && playing && !gearOpen;
+  // the gear panel closes on a tap or click anywhere outside it (a tap on the stage closes it through
+  // tapRef, without also toggling the controls) and on Escape
+  useEffect(() => {
+    if (!gearOpen) return;
+    const onDown = (e: PointerEvent) => {
+      const t = e.target as Node;
+      if (gearRef.current?.contains(t) || t === stageRef.current?.renderer.domElement) return;
+      setGearOpen(false);
+    };
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && setGearOpen(false);
+    document.addEventListener("pointerdown", onDown);
+    window.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("pointerdown", onDown);
+      window.removeEventListener("keydown", onKey);
+    };
+  }, [gearOpen]);
   useEffect(() => {
     localStorage.setItem(storageKey, JSON.stringify(settings));
     localStorage.setItem(DETAIL_STORAGE_KEY, JSON.stringify(pick(settings)));
@@ -870,6 +912,7 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
   // buttons' 5 s (and puts the controls back the way they were before its first tap), each further tap
   // there adding 5 more
   tapRef.current = (x, y, now) => {
+    if (gearOpen) return setGearOpen(false); // a tap outside the open gear panel only closes it
     const r = containerRef.current?.getBoundingClientRect();
     if (!r) return;
     const f = (x - r.left) / r.width;
@@ -1413,6 +1456,110 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
     );
   }
 
+  // Speed, loop and the choreo toggles: in the transport row on wide screens, behind the gear on phones
+  // (inPanel: with their labels, which the row shows only on wide screens)
+  const label = (text: string, inPanel: boolean) => <span className={inPanel ? "" : "hidden wide:inline"}>{text}</span>;
+  const speedButtons = RATES.map((r) => (
+    <button
+      key={r}
+      onClick={() => update({ rate: r })}
+      className={`rounded px-1.5 py-0.5 touch:px-3 touch:py-2 text-xs ${Math.abs(rate - r) < 1e-6 ? "bg-amber-500 text-black" : "bg-slate-800 text-slate-300 hover:bg-slate-700"}`}
+    >
+      {r}×
+    </button>
+  ));
+  const loopControls = (inPanel: boolean) => (
+    <>
+      <button onClick={() => setPoint("A")} className="rounded bg-slate-800 px-1.5 py-0.5 touch:min-h-9 touch:px-3 touch:py-2 hover:bg-slate-700" aria-label={`Set loop start A (${fmt(loopA)})`}>
+        A<span className={inPanel ? "" : "hidden wide:inline"}> {fmt(loopA)}</span>
+      </button>
+      <button onClick={() => setPoint("B")} className="rounded bg-slate-800 px-1.5 py-0.5 touch:min-h-9 touch:px-3 touch:py-2 hover:bg-slate-700" aria-label={`Set loop end B (${fmt(loopB)})`}>
+        B<span className={inPanel ? "" : "hidden wide:inline"}> {fmt(loopB)}</span>
+      </button>
+      <button
+        onClick={() => setLoopOn((v) => !v)}
+        disabled={loopA === null || loopB === null}
+        aria-label="Loop"
+        className={`flex items-center gap-1 rounded px-1.5 py-0.5 touch:min-h-9 touch:px-3 touch:py-2 disabled:opacity-40 ${loopOn ? "bg-emerald-600 text-white" : "bg-slate-800 hover:bg-slate-700"}`}
+      >
+        <Repeat size={12} />{label("Loop", inPanel)}
+      </button>
+      {choreo && (
+        <button
+          onClick={saveSegment}
+          disabled={loopA === null || loopB === null}
+          className="flex items-center gap-1 rounded bg-slate-800 px-1.5 py-0.5 touch:min-h-9 touch:px-3 touch:py-2 hover:bg-slate-700 disabled:opacity-40"
+          title="Save this loop to Practice loops (S)"
+          aria-label="Save loop"
+        >
+          <BookmarkPlus size={12} />{label("Save", inPanel)}
+        </button>
+      )}
+      {(loopA !== null || loopB !== null) && (
+        <button
+          onClick={() => {
+            setLoopA(null);
+            setLoopB(null);
+            setLoopOn(false);
+          }}
+          className="flex items-center gap-1 rounded bg-slate-800 px-1.5 py-0.5 touch:min-h-9 touch:px-3 touch:py-2 hover:bg-slate-700"
+          title="Clear A, B and the loop (C)"
+          aria-label="Clear loop"
+        >
+          <X size={12} />{label("Clear", inPanel)}
+        </button>
+      )}
+    </>
+  );
+  const toolButtons = (inPanel: boolean) => (
+    <>
+      {/* phones set the volume with their buttons; mute lives in the gear panel there (the row has a volume slider on wide screens) */}
+      {inPanel && (
+        <button
+          onClick={() => update({ muted: !muted })}
+          className={`flex items-center gap-1 rounded px-1.5 py-0.5 touch:min-h-9 touch:px-3 touch:py-2 text-xs ${muted ? "bg-slate-600 text-white" : "bg-slate-800 hover:bg-slate-700"}`}
+        >
+          {muted || volume === 0 ? <VolumeX size={12} /> : <Volume2 size={12} />}{muted ? "Unmute" : "Mute"}
+        </button>
+      )}
+      {choreo && (
+        <button
+          onClick={() => update({ mirror: !mirror })}
+          aria-label="Mirror"
+          className={`flex items-center gap-1 rounded px-1.5 py-0.5 touch:min-h-9 touch:px-3 touch:py-2 text-xs ${mirror ? "bg-sky-600 text-white" : "bg-slate-800 hover:bg-slate-700"}`}
+        >
+          <FlipHorizontal2 size={12} />{label("Mirror", inPanel)}
+        </button>
+      )}
+      {choreo && (
+        <button
+          onClick={() => update({ skeleton: !skeleton })}
+          aria-label="Skeleton"
+          className={`flex items-center gap-1 rounded px-1.5 py-0.5 touch:min-h-9 touch:px-3 touch:py-2 text-xs ${skeleton ? "bg-violet-600 text-white" : "bg-slate-800 hover:bg-slate-700"}`}
+        >
+          <Bone size={12} />{label("Skeleton", inPanel)}
+        </button>
+      )}
+      <button
+        onClick={() => {
+          if (inPanel) setGearOpen(false); // the recording should show the stage, not the panel
+          toggleRecording();
+        }}
+        aria-label={rec ? "Stop recording" : "Record"}
+        disabled={!recSupported || rec?.phase === "saving"}
+        className={`flex items-center gap-1 rounded px-1.5 py-0.5 touch:min-h-9 touch:px-3 touch:py-2 text-xs disabled:opacity-40 ${rec ? "bg-rose-600 text-white" : "bg-slate-800 hover:bg-slate-700"}`}
+        title={
+          !recSupported
+            ? "This browser can't record the canvas"
+            : "Save what's on screen as a video: one pass of the A/B loop if set, else until you stop (R). Keep this tab in front while it records."
+        }
+      >
+        {rec ? <Square size={11} fill="currentColor" /> : <Circle size={11} className="text-rose-400" fill="currentColor" />}
+        {label(rec ? "Stop" : loopA !== null && loopB !== null && loopB > loopA ? "Record loop" : "Record", inPanel)}
+      </button>
+    </>
+  );
+
   return (
     // Wide screens: header, stage beside the settings, transport along the bottom (a grid). Phones,
     // either way up: the stage full width at the top with the transport under it, then the settings,
@@ -1422,7 +1569,9 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
       // a finger on the stage shows or hides the controls when it lifts as a tap (tapRef), not here
       onPointerDown={fs ? (e) => (e.pointerType !== "touch" || e.target !== stageRef.current?.renderer.domElement) && pokeChrome() : undefined}
       onPointerMove={fs ? (e) => e.pointerType === "mouse" && pokeChrome() : undefined}
-      className={fs ? `fixed inset-0 z-50 bg-black ${chromeHidden ? "cursor-none" : ""}` : "min-h-dvh wide:grid wide:h-dvh wide:grid-cols-[minmax(0,1fr)_18rem] wide:grid-rows-[auto_minmax(0,1fr)_auto] wide:[grid-template-areas:'header_header'_'stage_panel'_'transport_transport']"}
+      // with viewport-fit=cover the page reaches under an iPhone's notch in landscape: the page is padded
+      // by the safe area, full screen keeps the picture edge to edge and pads its overlays instead
+      className={fs ? `fixed inset-0 z-50 bg-black ${chromeHidden ? "cursor-none" : ""}` : "min-h-dvh pl-[env(safe-area-inset-left)] pr-[env(safe-area-inset-right)] wide:grid wide:h-dvh wide:grid-cols-[minmax(0,1fr)_18rem] wide:grid-rows-[auto_minmax(0,1fr)_auto] wide:[grid-template-areas:'header_header'_'stage_panel'_'transport_transport']"}
     >
       <header className={`${fs ? "hidden" : "flex"} min-w-0 items-center gap-3 border-b border-slate-800 px-3 py-2 text-sm wide:px-4 wide:[grid-area:header]`}>
         <span className="hidden shrink-0 font-semibold text-amber-300 wide:inline">Fes×LIVE Choreo Viewer</span>
@@ -1504,7 +1653,7 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
             </div>
           )}
           {index && !buffering && (loadingStageModels.length > 0 || loadingVenue) && (
-            <div className={`pointer-events-none absolute ${narrowStage ? "bottom-12 left-3" : "left-1/2 top-3 -translate-x-1/2"}`}>
+            <div className={`pointer-events-none absolute ${narrowStage ? (fs ? `${SAFE_LEFT} top-[calc(max(0.75rem,env(safe-area-inset-top))+5.25rem)]` : "bottom-12 left-3") : "left-1/2 top-3 -translate-x-1/2"}`}>
               <div className="flex items-center gap-2 rounded-full border border-slate-700/80 bg-slate-950/85 px-3 py-1 text-xs text-slate-200 shadow-lg backdrop-blur-sm">
                 <span className="h-3 w-3 animate-spin rounded-full border-2 border-amber-400 border-t-transparent" />
                 <span>
@@ -1527,7 +1676,9 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
               </span>
             </>
           )}
-          <div className={`pointer-events-none absolute left-3 flex flex-wrap gap-1.5 text-xs ${narrowStage ? "bottom-3 max-w-[55%]" : "top-3"}`}>
+          {/* full screen: clear of the safe area, and on a narrow stage below the camera bar (the bottom-left corner
+              the page uses is under the transport there) */}
+          <div className={`pointer-events-none absolute flex flex-wrap gap-1.5 text-xs ${fs ? (narrowStage ? `${SAFE_LEFT} ${SAFE_BELOW_BAR} max-w-[70%]` : SAFE_TOP_LEFT) : narrowStage ? "bottom-3 left-3 max-w-[55%]" : "left-3 top-3"}`}>
             {playRate !== 1 && (
               <span className="rounded bg-black/70 px-1.5 py-0.5 text-amber-300">
                 {playRate}×{slowHeld && " (holding Z)"}
@@ -1581,12 +1732,15 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
               stage={stageRef.current}
             />
           )}
-          <div className={`absolute right-3 top-3 flex gap-1 text-xs transition-opacity duration-300 ${chromeHidden ? "pointer-events-none opacity-0" : ""}`}>
+          {/* right-aligned, and kept on screen: bounded on both sides, it wraps rather than spilling off the
+              left edge (it did on phones under ~380 px wide, taking the Front button with it) */}
+          {/* the row spans the stage so it can wrap, but only its buttons take taps: the rest of it is still stage */}
+          <div className={`pointer-events-none absolute flex flex-wrap justify-end gap-1 text-xs transition-opacity duration-300 ${fs ? SAFE_TOP_RIGHT : "left-3 right-3 top-3"} ${chromeHidden ? "opacity-0" : "[&>*]:pointer-events-auto"}`}>
             {CAMERAS.map((c, i) => (
               <button
                 key={c}
                 onClick={() => setCamera(c)}
-                className={`rounded px-2 py-0.5 capitalize touch:px-3 touch:py-2 ${camera === c && !onAir ? "bg-amber-500 text-black" : "bg-black/60 text-slate-200 hover:bg-black/80"}`}
+                className={`rounded px-2 py-0.5 capitalize touch:py-2 ${narrow ? "" : "touch:px-3"} ${camera === c && !onAir ? "bg-amber-500 text-black" : "bg-black/60 text-slate-200 hover:bg-black/80"}`}
                 title={`Camera: ${c} (${i + 1})`}
               >
                 {c}
@@ -1595,7 +1749,7 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
             {hasOnAir && (
               <button
                 onClick={() => setOnAir(!onAir)}
-                className={`rounded px-2 py-0.5 touch:px-3 touch:py-2 ${onAir ? "bg-rose-500 text-white" : "bg-black/60 text-slate-200 hover:bg-black/80"}`}
+                className={`rounded px-2 py-0.5 touch:py-2 ${narrow ? "" : "touch:px-3"} ${onAir ? "bg-rose-500 text-white" : "bg-black/60 text-slate-200 hover:bg-black/80"}`}
                 title="The stream's own camera: whichever camera its switcher had on air (6)"
               >
                 On air
@@ -1603,7 +1757,7 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
             )}
             <button
               onClick={toggleFullscreen}
-              className="rounded bg-black/60 px-2 text-slate-200 hover:bg-black/80 touch:px-3"
+              className={`rounded bg-black/60 px-2 text-slate-200 hover:bg-black/80 ${narrow ? "" : "touch:px-3"}`}
               title={fs ? "Exit full screen" : "Full screen"}
               aria-label={fs ? "Exit full screen" : "Full screen"}
             >
@@ -1623,7 +1777,7 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
             />
           )}
           {(autoNote || crashNote || (homeTip && fs === "fake")) && (
-            <div className="absolute left-1/2 top-14 z-10 flex w-max max-w-[90%] -translate-x-1/2 flex-col items-center gap-2 text-xs">
+            <div className={`absolute left-1/2 z-10 flex w-max max-w-[90%] -translate-x-1/2 flex-col items-center gap-2 text-xs ${fs ? "top-[calc(env(safe-area-inset-top)+3.5rem)]" : "top-14"}`}>
               {crashNote && (
                 <div className="flex items-center gap-2 rounded-lg bg-slate-900/95 py-1 pl-3 pr-1 text-slate-200 shadow-lg ring-1 ring-slate-700">
                   <span>
@@ -1696,7 +1850,7 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
         <footer
           className={
             fs
-              ? `absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/90 via-black/60 to-transparent px-3 pb-2 pt-10 transition-opacity duration-300 wide:px-4 ${chromeHidden ? "pointer-events-none opacity-0" : ""}`
+              ? `absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/90 via-black/60 to-transparent pt-10 transition-opacity duration-300 ${SAFE_BOTTOM} ${chromeHidden ? "pointer-events-none opacity-0" : ""}`
               : "border-t border-slate-800 px-3 py-2 wide:px-4 wide:[grid-area:transport]"
           }
         >
@@ -1744,7 +1898,7 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
             )}
             <div className="absolute top-1/2 h-3.5 w-3.5 -translate-x-1/2 -translate-y-1/2 rounded-full bg-white shadow touch:h-5 touch:w-5" style={{ left: pct(time) }} />
           </div>
-          <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-sm wide:gap-x-3 wide:gap-y-2">
+          <div className="relative mt-1 flex flex-wrap items-center gap-x-1 gap-y-1 text-sm wide:gap-x-3 wide:gap-y-2">
             {/* ±5 s like a video app (the arrow keys); holding Shift makes them 1 s, and the number says so */}
             <SkipButton seconds={-skipStep} onClick={(e) => seekBy(-skipFor(e.shiftKey || shiftHeld))} />
             <button onClick={() => step(-1)} className="text-slate-300 hover:text-white touch:p-2.5" aria-label="Previous frame">
@@ -1761,103 +1915,42 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
               {fmt(time)}
               <span className="hidden wide:inline"> / {fmt(duration)}</span>
             </span>
-            <button onClick={() => update({ muted: !muted })} className="text-slate-300 touch:p-2.5 wide:hidden" aria-label={muted ? "Unmute" : "Mute"}>
-              {muted || volume === 0 ? <VolumeX size={16} /> : <Volume2 size={16} />}
-            </button>
-            <select
-              value={RATES.findIndex((r) => Math.abs(rate - r) < 1e-6)}
-              onChange={(e) => update({ rate: RATES[Number(e.target.value)] })}
-              className="rounded bg-slate-800 px-1.5 py-1 text-xs text-slate-200 touch:py-2 wide:hidden"
-              aria-label="Speed"
-            >
-              {RATES.map((r, i) => (
-                <option key={r} value={i}>{r}×</option>
-              ))}
-            </select>
-            <div className="hidden items-center gap-1 wide:flex">
-              {RATES.map((r) => (
-                <button
-                  key={r}
-                  onClick={() => update({ rate: r })}
-                  className={`rounded px-1.5 py-0.5 touch:px-3 touch:py-2 text-xs ${Math.abs(rate - r) < 1e-6 ? "bg-amber-500 text-black" : "bg-slate-800 text-slate-300 hover:bg-slate-700"}`}
-                >
-                  {r}×
-                </button>
-              ))}
-            </div>
-            <div className="flex items-center gap-1 text-xs">
-              <button onClick={() => setPoint("A")} className="rounded bg-slate-800 px-1.5 py-0.5 touch:min-h-9 touch:px-3 touch:py-2 hover:bg-slate-700" aria-label={`Set loop start A (${fmt(loopA)})`}>
-                A<span className="hidden wide:inline"> {fmt(loopA)}</span>
-              </button>
-              <button onClick={() => setPoint("B")} className="rounded bg-slate-800 px-1.5 py-0.5 touch:min-h-9 touch:px-3 touch:py-2 hover:bg-slate-700" aria-label={`Set loop end B (${fmt(loopB)})`}>
-                B<span className="hidden wide:inline"> {fmt(loopB)}</span>
-              </button>
+            {/* phones: speed, loop, mute and the tools behind a gear, so the row is just playback; its panel
+                opens down over the settings on the page and up in full screen */}
+            <div ref={gearRef} className="ml-auto wide:hidden">
               <button
-                onClick={() => setLoopOn((v) => !v)}
-                disabled={loopA === null || loopB === null}
-                aria-label="Loop"
-                className={`flex items-center gap-1 rounded px-1.5 py-0.5 touch:min-h-9 touch:px-3 touch:py-2 disabled:opacity-40 ${loopOn ? "bg-emerald-600 text-white" : "bg-slate-800 hover:bg-slate-700"}`}
+                onClick={() => setGearOpen((v) => !v)}
+                aria-label="Speed, loop and tools"
+                aria-expanded={gearOpen}
+                className={`flex items-center gap-1 rounded p-2.5 ${gearOpen ? "bg-slate-700 text-white" : "text-slate-300"}`}
               >
-                <Repeat size={12} /><span className="hidden wide:inline">Loop</span>
+                {/* what the panel has on, so it isn't hidden state: the speed when it isn't 1×, a loop */}
+                {Math.abs(rate - 1) > 1e-6 && <span className="font-mono text-xs text-amber-300">{rate}×</span>}
+                {loopOn && <Repeat size={12} className="text-emerald-400" />}
+                {muted && <VolumeX size={12} className="text-slate-400" />}
+                <Settings size={18} />
               </button>
-              {choreo && (
-                <button
-                  onClick={saveSegment}
-                  disabled={loopA === null || loopB === null}
-                  className="flex items-center gap-1 rounded bg-slate-800 px-1.5 py-0.5 touch:min-h-9 touch:px-3 touch:py-2 hover:bg-slate-700 disabled:opacity-40"
-                  title="Save this loop to Practice loops (S)"
-                  aria-label="Save loop"
+              {gearOpen && (
+                <div
+                  role="dialog"
+                  aria-label="Speed, loop and tools"
+                  className={`absolute right-0 z-30 w-[min(20rem,calc(100vw-1.5rem))] space-y-3 ${fs ? "bottom-full mb-2" : "top-full mt-2"} rounded-lg bg-slate-900/95 p-3 text-xs text-slate-300 shadow-2xl ring-1 ring-slate-700`}
                 >
-                  <BookmarkPlus size={12} /><span className="hidden wide:inline">Save</span>
-                </button>
-              )}
-              {(loopA !== null || loopB !== null) && (
-                <button
-                  onClick={() => {
-                    setLoopA(null);
-                    setLoopB(null);
-                    setLoopOn(false);
-                  }}
-                  className="flex items-center gap-1 rounded bg-slate-800 px-1.5 py-0.5 touch:min-h-9 touch:px-3 touch:py-2 hover:bg-slate-700"
-                  title="Clear A, B and the loop (C)"
-                  aria-label="Clear loop"
-                >
-                  <X size={12} /><span className="hidden wide:inline">Clear</span>
-                </button>
+                  <div>
+                    <div className="mb-1.5 font-medium text-slate-400">Speed</div>
+                    <SpeedSlider rate={rate} onChange={(r) => update({ rate: r })} />
+                  </div>
+                  <div>
+                    <div className="mb-1.5 font-medium text-slate-400">Loop</div>
+                    <div className="flex flex-wrap items-center gap-1">{loopControls(true)}</div>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-1">{toolButtons(true)}</div>
+                </div>
               )}
             </div>
-            {choreo && (
-              <button
-                onClick={() => update({ mirror: !mirror })}
-                aria-label="Mirror"
-                className={`flex items-center gap-1 rounded px-1.5 py-0.5 touch:min-h-9 touch:px-3 touch:py-2 text-xs ${mirror ? "bg-sky-600 text-white" : "bg-slate-800 hover:bg-slate-700"}`}
-              >
-                <FlipHorizontal2 size={12} /><span className="hidden wide:inline">Mirror</span>
-              </button>
-            )}
-            {choreo && (
-              <button
-                onClick={() => update({ skeleton: !skeleton })}
-                aria-label="Skeleton"
-                className={`flex items-center gap-1 rounded px-1.5 py-0.5 touch:min-h-9 touch:px-3 touch:py-2 text-xs ${skeleton ? "bg-violet-600 text-white" : "bg-slate-800 hover:bg-slate-700"}`}
-              >
-                <Bone size={12} /><span className="hidden wide:inline">Skeleton</span>
-              </button>
-            )}
-            <button
-              onClick={() => toggleRecording()}
-              aria-label={rec ? "Stop recording" : "Record"}
-              disabled={!recSupported || rec?.phase === "saving"}
-              className={`flex items-center gap-1 rounded px-1.5 py-0.5 touch:min-h-9 touch:px-3 touch:py-2 text-xs disabled:opacity-40 ${rec ? "bg-rose-600 text-white" : "bg-slate-800 hover:bg-slate-700"}`}
-              title={
-                !recSupported
-                  ? "This browser can't record the canvas"
-                  : "Save what's on screen as a video: one pass of the A/B loop if set, else until you stop (R). Keep this tab in front while it records."
-              }
-            >
-              {rec ? <Square size={11} fill="currentColor" /> : <Circle size={11} className="text-rose-400" fill="currentColor" />}
-              <span className="hidden wide:inline">{rec ? "Stop" : loopA !== null && loopB !== null && loopB > loopA ? "Record loop" : "Record"}</span>
-            </button>
+            <div className="hidden items-center gap-1 wide:flex">{speedButtons}</div>
+            <div className="hidden items-center gap-1 text-xs wide:flex">{loopControls(false)}</div>
+            <div className="hidden items-center gap-x-2 wide:flex wide:gap-x-3">{toolButtons(false)}</div>
             {recNote && (
               <span className="flex items-center gap-1 text-xs text-slate-400">
                 {recNote}
@@ -1967,7 +2060,7 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
                 step={0.05}
                 value={othersOpacity}
                 onChange={(e) => update({ othersOpacity: Number(e.target.value) })}
-                className="min-w-0 flex-1 accent-amber-500"
+                className="min-w-0 flex-1 accent-amber-500 touch:h-6"
               />
               <span className="w-8 text-right font-mono text-slate-400">{Math.round(othersOpacity * 100)}%</span>
             </label>
@@ -2479,6 +2572,66 @@ function Spark({ label, history, pick, format }: {
 }
 
 /** A checkbox row in the View panel, with its title as touch-screen help. */
+/**
+ * Phones' speed control (the gear panel), like YouTube's and Netflix's: the speed in large type, a slider
+ * that snaps to RATES with a notch and label at each, and − / + a notch at a time. The notches are evenly
+ * spaced by index, not value, so 0.1× and 0.25× aren't crammed together.
+ */
+function SpeedSlider({ rate, onChange }: { rate: number; onChange: (rate: number) => void }) {
+  const i = Math.max(0, RATES.findIndex((r) => Math.abs(rate - r) < 1e-6));
+  const at = (k: number) => onChange(RATES[Math.min(RATES.length - 1, Math.max(0, k))]);
+  // the notches sit under the thumb's centre, which travels half a thumb (12 px, h-6) in from each end
+  const notch = (k: number) => `calc(12px + (100% - 24px) * ${k / (RATES.length - 1)})`;
+  return (
+    <div>
+      <div className="mb-1 flex items-center justify-between">
+        <button onClick={() => at(i - 1)} disabled={i === 0} className="rounded-full bg-slate-800 p-2 disabled:opacity-40" aria-label="Slower">
+          <Minus size={14} />
+        </button>
+        <span className="font-mono text-lg font-semibold text-slate-100">{RATES[i]}×</span>
+        <button onClick={() => at(i + 1)} disabled={i === RATES.length - 1} className="rounded-full bg-slate-800 p-2 disabled:opacity-40" aria-label="Faster">
+          <Plus size={14} />
+        </button>
+      </div>
+      <div className="relative">
+        <div className="pointer-events-none absolute inset-x-0 top-1/2 h-0">
+          {RATES.map((r, k) => (
+            <span
+              key={r}
+              className={`absolute h-2 w-0.5 -translate-x-1/2 -translate-y-1/2 rounded ${k <= i ? "bg-amber-400" : "bg-slate-500"}`}
+              style={{ left: notch(k) }}
+            />
+          ))}
+        </div>
+        <input
+          type="range"
+          min={0}
+          max={RATES.length - 1}
+          step={1}
+          value={i}
+          onChange={(e) => at(Number(e.target.value))}
+          className="relative h-6 w-full accent-amber-500"
+          aria-label="Speed"
+          aria-valuetext={`${RATES[i]}×`}
+        />
+      </div>
+      <div className="relative h-4 text-[10px] text-slate-400">
+        {RATES.map((r, k) => (
+          <button
+            key={r}
+            onClick={() => at(k)}
+            className={`absolute -translate-x-1/2 ${k === i ? "font-semibold text-amber-300" : ""}`}
+            style={{ left: notch(k) }}
+            tabIndex={-1}
+          >
+            {r}
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+}
+
 function LabeledCheckbox({ label, title, checked, onChange, disabled }: {
   label: string;
   title: string;
@@ -2489,7 +2642,7 @@ function LabeledCheckbox({ label, title, checked, onChange, disabled }: {
   return (
     <div className="relative flex items-center gap-2" title={title}>
       <label className={`flex min-w-0 flex-1 items-center gap-2 ${disabled ? "opacity-60" : ""}`}>
-        <input type="checkbox" checked={checked} disabled={disabled} onChange={(e) => onChange(e.target.checked)} className="accent-amber-500 touch:h-5 touch:w-5" />
+        <input type="checkbox" checked={checked} disabled={disabled} onChange={(e) => onChange(e.target.checked)} className="accent-amber-500 touch:h-6 touch:w-6" />
         {label}
       </label>
       <Help />
