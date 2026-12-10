@@ -203,7 +203,11 @@ export function CostumePicker({ slot, name, override, members, recorded, liveId,
     return out.sort((a, b) => Number(b.exported) - Number(a.exported) || a.seriesId - b.seriesId || a.hair - b.hair);
   }, [catalog, character]);
 
-  const wear = (id: string | undefined) => onChange(tab === "head" ? { ...override, head: id } : { ...override, costume: id });
+  // a pick is the picker's answer: apply it and close
+  const wear = (id: string | undefined) => {
+    onChange(tab === "head" ? { ...override, head: id } : { ...override, costume: id });
+    setOpen(false);
+  };
   const card = "group relative flex flex-col overflow-hidden rounded-md text-left ring-1 transition";
   return (
     <>
