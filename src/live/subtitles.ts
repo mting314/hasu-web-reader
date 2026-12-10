@@ -31,13 +31,15 @@ export const SUB_MODES: { value: SubMode; label: string }[] = [
 ];
 
 /**
- * How a line is drawn: white text outlined in the speaker's colour (autosub's style), or YouTube's —
- * text in the speaker's colour on a translucent dark box.
+ * How a line is drawn: YouTube's (text in the speaker's colour on a translucent dark box, the default),
+ * white text outlined in the speaker's colour (autosub's), or the first look: the speaker's name before
+ * the line, in larger outlined text.
  */
-export type SubStyle = "outline" | "box";
+export type SubStyle = "box" | "outline" | "named";
 export const SUB_STYLES: { value: SubStyle; label: string; title: string }[] = [
-  { value: "outline", label: "Outlined", title: "White text outlined in the speaker's colour" },
   { value: "box", label: "Boxed (YouTube)", title: "Text in the speaker's colour on a translucent dark box" },
+  { value: "outline", label: "Outlined", title: "White text outlined in the speaker's colour" },
+  { value: "named", label: "Names (large)", title: "The speaker's name before each line, in larger text" },
 ];
 export const SUB_STYLE_STORAGE_KEY = "live-viewer:subtitle-style";
 

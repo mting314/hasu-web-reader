@@ -1,19 +1,22 @@
 import type { CSSProperties } from "react";
-import { MEMBER_COLORS } from "./memberColors";
+import { MEMBER_COLORS, MEMBER_NAMES_EN } from "./memberColors";
 import type { SubCue, SubMode, SubStyle } from "./subtitles";
 
 /**
- * Subtitles over the With×MEETS picture, the speaker shown by colour rather than a name label (as autosub
- * does), so the lines take less of the picture. Two styles:
+ * Subtitles over the With×MEETS picture. In the box and outline styles the speaker is shown by colour
+ * rather than a name label (as autosub does), so the lines take less of the picture:
  * - outline (autosub, docs/speaker_colors.md there): white text outlined in the member's colour, which
  *   reads equally well for every colour, with a thin dark ring outside it; colours too light for that
  *   (Kosuzu's yellow, Ginko's pale blue) are deepened, hue kept;
- * - box (YouTube): text in the member's colour on a translucent dark box, too-dark colours lightened.
+ * - box (YouTube, the default): text in the member's colour on a translucent dark box, too-dark colours
+ *   lightened;
+ * - named: the first look, the speaker's name in her colour before the line, larger outlined text, the
+ *   Japanese under the English.
  * Sized in container units of its own box, so they scale with the 16:9 or 9:16 frame.
  * English + 日本語 puts the languages side by side in a wide frame (the story reader's layout, a row per
  * cue on screen) and English over smaller Japanese in a narrow one (index.css `.live-subs-wide/-narrow`).
  */
-export function LiveSubtitles({ cues, mode, lift = 0, style = "outline" }: {
+export function LiveSubtitles({ cues, mode, lift = 0, style = "box" }: {
   cues: SubCue[];
   mode: SubMode;
   /** Pixels to keep clear at the bottom of the picture (full screen's scrub bar over it). */
@@ -21,6 +24,7 @@ export function LiveSubtitles({ cues, mode, lift = 0, style = "outline" }: {
   style?: SubStyle;
 }) {
   if (mode === "off" || !cues.length) return null;
+  if (style === "named") return <Named cues={cues} mode={mode} lift={lift} />;
   const backdrop = style === "outline" ? "bg-gradient-to-t from-slate-950/60 via-slate-950/25 to-transparent pt-[6%]" : "";
   const line = (c: SubCue, text: string, ja?: boolean, small?: boolean) => (
     <Line key={`${c.s}-${c.c}-${ja ? "ja" : "en"}`} cue={c} text={text} ja={ja} small={small} style={style} />
@@ -50,6 +54,45 @@ export function LiveSubtitles({ cues, mode, lift = 0, style = "outline" }: {
             {cues.map((c) => line(c, mode === "ja" ? c.ja : c.en, mode === "ja"))}
           </div>
         )}
+      </div>
+    </div>
+  );
+}
+
+/** The first look: a block per cue, the name in her colour before the English, the Japanese under it. */
+function Named({ cues, mode, lift }: { cues: SubCue[]; mode: SubMode; lift: number }) {
+  return (
+    <div className="pointer-events-none absolute inset-0 [container-type:size]">
+      <div
+        className="absolute inset-x-0 flex flex-col items-center gap-[1.6cqmin] px-[6%] pb-[5%] transition-[bottom] duration-300"
+        style={{ bottom: lift }}
+      >
+        {cues.map((c) => {
+          const name = c.c !== null ? MEMBER_NAMES_EN[c.c] : undefined;
+          const tag = name && (
+            <span className="mr-[0.4em] font-bold" style={{ color: MEMBER_COLORS[c.c as number] }}>
+              {name}
+            </span>
+          );
+          const showEn = mode !== "ja" && c.en;
+          const showJa = mode !== "en" && c.ja;
+          return (
+            <div key={`${c.s}-${c.c}`} className="cleista-stroke max-w-full text-center font-semibold leading-snug text-white">
+              {showEn && (
+                <div className="whitespace-pre-line text-[clamp(14px,4.2cqmin,40px)]">
+                  {tag}
+                  {c.en}
+                </div>
+              )}
+              {showJa && (
+                <div lang="ja" className={`font-jp ${showEn ? "text-[clamp(12px,3.3cqmin,32px)] text-slate-100" : "text-[clamp(14px,4.2cqmin,40px)]"}`}>
+                  {!showEn && tag}
+                  {c.ja}
+                </div>
+              )}
+            </div>
+          );
+        })}
       </div>
     </div>
   );

@@ -662,7 +662,7 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
   const toggleSubs = () =>
     setSubMode(subMode === "off" ? ((localStorage.getItem(SUB_LAST_STORAGE_KEY) as SubMode | null) ?? "en") : "off");
   const [subStyle, setSubStyleState] = useState<SubStyle>(
-    () => (localStorage.getItem(SUB_STYLE_STORAGE_KEY) as SubStyle | null) ?? "outline",
+    () => (localStorage.getItem(SUB_STYLE_STORAGE_KEY) as SubStyle | null) ?? "box",
   );
   const setSubStyle = (st: SubStyle) => {
     setSubStyleState(st);
@@ -2260,7 +2260,7 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
               />
               <LabeledSelect
                 label="Subtitle style"
-                title="How the lines are drawn; either way the colour is who is speaking"
+                title="How the lines are drawn; the colour is who is speaking"
                 value={subStyle}
                 options={SUB_STYLES}
                 onChange={setSubStyle}
