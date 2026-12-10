@@ -1114,7 +1114,12 @@ def compile_script(
 
         # 7. Audio (BGM & SE)
         if cmd in ("BGM再生", "BGMクロスフェード再生") and args:
-            bgm_id = normalize_bgm_id(args[0])
+            # The game loads the BGM by its cue (BgmPlayCommand.CueName -> SoundPlayCommand.GetAssetName
+            # -> CriAcbName.GetAcbNameDefault, 5.1.0 RVAs 0x412F05C / 0x4140BB4); the sheet argument
+            # only keys the title lookup. They normally agree, but 10300103 has
+            # `[BGM再生 bgm_adv_evening_0001_0001 bgm_adv_evening_0001 …]`, so use a full cue id when given.
+            cue = args[1] if len(args) > 1 else ""
+            bgm_id = normalize_bgm_id(cue if cue.startswith("bgm_") else args[0])
             vol = float(args[2]) if len(args) > 2 and re.match(r"^[\d.]+$", args[2]) else 1.0
             fade_sec = float(args[3]) if len(args) > 3 and re.match(r"^[\d.]+$", args[3]) else 0.0
             bgm_url, bgm_loop, bgm_fallback = bgm_source(bgm_id, script_id)

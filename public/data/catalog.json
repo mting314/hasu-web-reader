@@ -876,10 +876,10 @@
         "backgrounds": 12,
         "props": 6,
         "motions": 93,
-        "bgm": 5,
+        "bgm": 4,
         "se": 5,
         "voices": 121,
-        "total": 246
+        "total": 245
       },
       "castCharacters": [
         {
@@ -47038,10 +47038,10 @@
         "backgrounds": 7,
         "props": 3,
         "motions": 90,
-        "bgm": 3,
+        "bgm": 4,
         "se": 5,
         "voices": 128,
-        "total": 245
+        "total": 246
       },
       "castCharacters": [
         {
