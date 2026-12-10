@@ -538,16 +538,14 @@ class CostumeExporter:
         # template's face meshes under her head with every bone null (and no root bone), two of them with every
         # slot empty too (audit_costumes.py finds no other such renderer): nothing places them, and the empty
         # ones drew in glTF's default material. What the game shows for them is unchecked (that costume isn't in
-        # any recording), so they're left out. Empty slots among filled ones would shift the primitives off
-        # their Unity slot indices, which tracks address, and a slot whose material won't load is a broken
+        # any recording), so they're left out. Submeshes past the material list aren't drawn by Unity and are
+        # dropped (from the end: no slot index moves). Empty slots among filled ones would shift the primitives
+        # off their Unity slot indices, which tracks address, and a slot whose material won't load is a broken
         # export, not an empty slot: both stop the export.
         if r.m_Bones and not any(b.m_PathID for b in r.m_Bones) and not r.m_RootBone.m_PathID:
             self.notes.append(f"SMR {go.m_Name}: no bones, skipped")
             return
-        slots = []
-        for k in range(len(mesh.m_SubMeshes)):
-            pptr = r.m_Materials[k] if k < len(r.m_Materials) else None
-            slots.append(pptr.deref() if pptr is not None and pptr.m_PathID else None)
+        slots = [p.deref() if p.m_PathID else None for p in r.m_Materials[:len(mesh.m_SubMeshes)]]
         if not any(slots):
             self.notes.append(f"SMR {go.m_Name}: no materials, skipped")
             return
@@ -643,7 +641,7 @@ class CostumeExporter:
         tris = h.get_triangles()
         prims, tri_total = [], 0
         mats = list(r.m_Materials)
-        for k, (sm, tri) in enumerate(zip(mesh.m_SubMeshes, tris)):
+        for k, (sm, tri) in enumerate(zip(mesh.m_SubMeshes[:len(slots)], tris)):
             tri = np.asarray(tri, np.int64).reshape(-1, 3) + int(getattr(sm, "baseVertex", 0) or 0)
             tri_total += len(tri)
             if len(tri) == 0:
@@ -674,7 +672,7 @@ class CostumeExporter:
         self.node_extras(node, **extras)
         self.mesh_report.append({
             "node": go.m_Name, "mesh": mesh.m_Name, "unity_vertices": int(mesh.m_VertexData.m_VertexCount),
-            "unity_triangles": int(sum(s.indexCount for s in mesh.m_SubMeshes) // 3), "vertices": int(V),
+            "unity_triangles": int(sum(s.indexCount for s in mesh.m_SubMeshes[:len(slots)]) // 3), "vertices": int(V),
             "triangles": int(tri_total), "submeshes": len(mesh.m_SubMeshes), "bones": len(joints_nodes),
             "morphs": len(targets), "enabled": bool(r.m_Enabled),
             "materials": [self.out.g.materials[p.material].name for p in prims],

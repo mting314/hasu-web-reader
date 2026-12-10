@@ -338,23 +338,28 @@ class CostumeExporter:
         # template's face meshes under her head with every bone null (and no root bone), two of them with
         # every slot empty too: nothing places them, and exported unskinned they floated by her head, the
         # empty ones in three's default material (audit_costumes.py finds no other such renderer). What
-        # the game shows for them is unchecked, so they're left out. Empty slots among filled ones would
-        # shift the primitives off their Unity slot indices, and a material in no bundle is a broken export.
+        # the game shows for them is unchecked, so they're left out. Submeshes past the material list
+        # aren't drawn by Unity and are dropped (from the end: no slot index moves). An empty slot among
+        # filled ones, or a material in no bundle, stops the export of a renderer the reader would draw;
+        # a hidden one (inactive or disabled) is just left out.
         bones_pptr = tt.get("m_Bones", [])
         root_pptr = tt.get("m_RootBone")
         if bones_pptr and not any(b["m_PathID"] for b in bones_pptr) and not (root_pptr and root_pptr["m_PathID"]):
             print(f"  [skip] renderer on {go['m_Name']}: no bones")
             return
         slots = tt["m_Materials"]
-        empty = [k for k in range(len(mesh.m_SubMeshes)) if k >= len(slots) or not slots[k]["m_PathID"]]
-        if len(empty) == len(mesh.m_SubMeshes):
+        drawn = min(len(mesh.m_SubMeshes), len(slots))
+        empty = [k for k in range(drawn) if not slots[k]["m_PathID"]]
+        missing = [k for k in range(drawn) if k not in empty and self.resolve(robj.assets_file, slots[k]) is None]
+        if len(empty) == drawn:
             print(f"  [skip] renderer on {go['m_Name']}: no materials")
             return
-        if empty:
-            raise ValueError(f"renderer on {go['m_Name']}: material slots {empty} empty among filled ones")
-        for k in range(len(mesh.m_SubMeshes)):
-            if self.resolve(robj.assets_file, slots[k]) is None:
-                raise ValueError(f"renderer on {go['m_Name']}: material slot {k} in no loaded bundle")
+        if empty or missing:
+            problem = f"material slots {empty} empty among filled ones" if empty else f"material slots {missing} in no loaded bundle"
+            if self.hidden(robj, tt, go_obj):
+                print(f"  [skip] hidden renderer on {go['m_Name']}: {problem}")
+                return
+            raise ValueError(f"renderer on {go['m_Name']}: {problem}")
         h = MeshHandler(mesh)
         h.process()
         nv = h.m_VertexCount
@@ -428,7 +433,7 @@ class CostumeExporter:
         # one primitive per sub-mesh, with the renderer's material for that slot
         idx = np.array(h.m_IndexBuffer, dtype=np.int64)
         prims = []
-        for si, sm in enumerate(mesh.m_SubMeshes):
+        for si, sm in enumerate(mesh.m_SubMeshes[:drawn]):
             stride = 2 if h.m_Use16BitIndices else 4
             first = sm.firstByte // stride
             tri = idx[first:first + sm.indexCount].reshape(-1, 3)[:, [0, 2, 1]]  # reverse winding
@@ -454,6 +459,20 @@ class CostumeExporter:
         root_bone = self.node_of.get(self._tkey(robj.assets_file, root_pptr)) if root_pptr and root_pptr["m_PathID"] else None
         if root_bone is not None:
             node.setdefault("extras", {})["rootBone"] = g["nodes"][root_bone]["name"]
+
+    def hidden(self, robj, tt, go_obj) -> bool:
+        """A disabled renderer, or one under an inactive GameObject: neither reader draws it."""
+        if not tt.get("m_Enabled", 1):
+            return True
+        go = go_obj.read_typetree()
+        t = next(self.resolve(go_obj.assets_file, c["component"]) for c in go["m_Component"]
+                 if self.resolve(go_obj.assets_file, c["component"]).type.name == "Transform")
+        while t is not None:
+            ttt = t.read_typetree()
+            if not t.assets_file.objects[ttt["m_GameObject"]["m_PathID"]].read_typetree().get("m_IsActive", True):
+                return True
+            t = self.resolve(t.assets_file, ttt["m_Father"])
+        return False
 
     def _tkey(self, assets_file, pptr):
         obj = self.resolve(assets_file, pptr)
@@ -520,28 +539,39 @@ def main() -> None:
                          "see CLAUDE.md before using this for a prop)")
     args = ap.parse_args()
     index = UA.BundleIndex(args.index)
+    failed = []
     for cid in args.costumes:
-        # A few early props are hamproductions files (main GLB + extra GLBs + textures) that the
-        # build uses as their index describes while every file is in the store. Writing our
-        # self-contained GLB over their main file would make the reader load both.
-        others = [p.name for p in (Path(args.out) / cid).glob("*.glb") if p.name not in (f"{cid}.glb", f"{cid}_astc.glb")]
-        if others and not args.replace:
-            print(f"[skip] {cid}: {Path(args.out) / cid} holds other GLBs ({', '.join(others[:3])}); "
-                  "pass --replace to export alongside them")
-            continue
-        env, costume_file = index.load_closure(cid)
-        glb = Glb()
-        ex = CostumeExporter(env, costume_file, glb)
-        ex.run()
-        out = Path(args.out) / cid / f"{cid}.glb"
-        out.parent.mkdir(parents=True, exist_ok=True)
-        glb.write(out)
-        g = glb.gltf
-        print(f"{cid}: {len(g['nodes'])} nodes, {len(g.get('meshes', []))} meshes, {len(g.get('materials', []))} materials, "
-              f"{len(g.get('textures', []))} textures -> {out} ({out.stat().st_size / 1e6:.1f} MB)")
-        # costumes get their ASTC version too (props aren't loaded that way)
-        if cid.startswith("3d_costume_"):
-            export_astc.after_export(cid, index, Path(args.out), env, skip=args.no_astc)
+        try:
+            export_one(cid, args, index)
+        except ValueError as e:  # a renderer the exporter won't guess at: report it, export the rest
+            print(f"[FAILED] {cid}: {e}")
+            failed.append(cid)
+    if failed:
+        sys.exit(f"{len(failed)} failed: {', '.join(failed)}")
+
+
+def export_one(cid: str, args, index) -> None:
+    # A few early props are hamproductions files (main GLB + extra GLBs + textures) that the
+    # build uses as their index describes while every file is in the store. Writing our
+    # self-contained GLB over their main file would make the reader load both.
+    others = [p.name for p in (Path(args.out) / cid).glob("*.glb") if p.name not in (f"{cid}.glb", f"{cid}_astc.glb")]
+    if others and not args.replace:
+        print(f"[skip] {cid}: {Path(args.out) / cid} holds other GLBs ({', '.join(others[:3])}); "
+              "pass --replace to export alongside them")
+        return
+    env, costume_file = index.load_closure(cid)
+    glb = Glb()
+    ex = CostumeExporter(env, costume_file, glb)
+    ex.run()
+    out = Path(args.out) / cid / f"{cid}.glb"
+    out.parent.mkdir(parents=True, exist_ok=True)
+    glb.write(out)
+    g = glb.gltf
+    print(f"{cid}: {len(g['nodes'])} nodes, {len(g.get('meshes', []))} meshes, {len(g.get('materials', []))} materials, "
+          f"{len(g.get('textures', []))} textures -> {out} ({out.stat().st_size / 1e6:.1f} MB)")
+    # costumes get their ASTC version too (props aren't loaded that way)
+    if cid.startswith("3d_costume_"):
+        export_astc.after_export(cid, index, Path(args.out), env, skip=args.no_astc)
 
 
 if __name__ == "__main__":

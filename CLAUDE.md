@@ -1228,7 +1228,7 @@ The build prints referenced assets that aren't in the store. Currently unavailab
   converts, except one: Tsukasa's `3d_costume_2007900801` has a third Eye submesh (12 triangles)
   with `Universal Render Pipeline/Lit`'s `Default_Material`. The reader hides meshes with unknown
   shaders (`prepareGameCostume`), so it isn't drawn; what the game draws there is unverified.
-  `scripts/audit_costumes.py` reads every prefab for renderers the exporters can't take as they are
+  `scripts/audit_costumes.py` (`--props` for the props too) reads every prefab for renderers the exporters can't take as they are
   (empty or missing material slots, unconverted shaders, another character's materials, bones outside the
   prefab, face parts off the face rig). On 2026-12-10 the only visible ones, of 475 costumes and 1,125 props,
   were that Eye submesh and Tsuzuri's `3005102203` template face meshes under her body's head (every bone
