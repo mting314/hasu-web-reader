@@ -229,6 +229,11 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
   const storageKey = `live-viewer:${liveId}`;
 
   const containerRef = useRef<HTMLDivElement>(null);
+  /**
+   * The stage is too narrow for the status pills beside the camera buttons (a phone; a portrait tablet's stage beside
+   * the side panel), so they go to its bottom-left corner, which nothing else uses there.
+   */
+  const [narrowStage, setNarrowStage] = useState(false);
   const audioRef = useRef<HTMLAudioElement>(null);
   const clockRef = useRef<PlaybackClock | null>(null);
   const [silent, setSilent] = useState<string | null>(null);
@@ -565,7 +570,11 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
     (window as unknown as { __liveReport?: () => object }).__liveReport = () => reportRef.current();
     stage.onPosed = (t) =>
       arrowsRef.current.update(stage, t, cueRef.current.events, cueRef.current.cid, cueRef.current.lead);
-    const onResize = () => stage.resize();
+    const onResize = () => {
+      stage.resize();
+      setNarrowStage((containerRef.current?.clientWidth ?? 1000) < (isTouch() ? 560 : 440)); // the camera bar's width, roughly
+    };
+    onResize();
     window.addEventListener("resize", onResize);
     const ro = new ResizeObserver(onResize);
     ro.observe(containerRef.current);
@@ -1495,8 +1504,7 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
             </div>
           )}
           {index && !buffering && (loadingStageModels.length > 0 || loadingVenue) && (
-            // below the camera buttons on a phone, which they'd cover
-            <div className="pointer-events-none absolute left-1/2 top-3 -translate-x-1/2 [@media(max-width:639px)]:top-10 [@media(max-width:639px)_and_(pointer:coarse)]:top-14">
+            <div className={`pointer-events-none absolute ${narrowStage ? "bottom-12 left-3" : "left-1/2 top-3 -translate-x-1/2"}`}>
               <div className="flex items-center gap-2 rounded-full border border-slate-700/80 bg-slate-950/85 px-3 py-1 text-xs text-slate-200 shadow-lg backdrop-blur-sm">
                 <span className="h-3 w-3 animate-spin rounded-full border-2 border-amber-400 border-t-transparent" />
                 <span>
@@ -1519,7 +1527,7 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
               </span>
             </>
           )}
-          <div className="pointer-events-none absolute left-3 top-3 flex flex-wrap gap-1.5 text-xs [@media(max-width:639px)]:top-10 [@media(max-width:639px)_and_(pointer:coarse)]:top-14">
+          <div className={`pointer-events-none absolute left-3 flex flex-wrap gap-1.5 text-xs ${narrowStage ? "bottom-3 max-w-[55%]" : "top-3"}`}>
             {playRate !== 1 && (
               <span className="rounded bg-black/70 px-1.5 py-0.5 text-amber-300">
                 {playRate}×{slowHeld && " (holding Z)"}

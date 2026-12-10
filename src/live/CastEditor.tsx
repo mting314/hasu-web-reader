@@ -310,6 +310,7 @@ export function CostumePicker({ slot, name, override, members, recorded, liveId,
                   {CHARACTERS.map((cid) => (
                     <button
                       key={cid}
+                      ref={cid === character ? (el) => el?.scrollIntoView({ block: "nearest", inline: "nearest" }) : undefined}
                       onClick={() => setCharacter(cid)}
                       className={`flex shrink-0 items-center gap-1.5 rounded-full px-2.5 py-1 ring-1 ${cid === character ? "bg-slate-800 text-white ring-slate-500" : "text-slate-400 ring-slate-800 hover:text-white"}`}
                     >
@@ -372,7 +373,8 @@ export function CostumePicker({ slot, name, override, members, recorded, liveId,
                               <span className="absolute inset-x-0 bottom-1 text-center text-[10px] uppercase tracking-wide text-slate-500">not exported</span>
                             )}
                             {c.exported && here && (
-                              <span className="absolute left-1 top-1 rounded bg-slate-950/80 px-1 text-[10px] uppercase tracking-wide text-slate-300">this live</span>
+                              // a phone's narrow tile has room for one top badge: "wearing" wins
+                              <span className={`absolute left-1 top-1 rounded bg-slate-950/80 px-1 text-[10px] uppercase tracking-wide text-slate-300 ${group.some((x) => x.id === worn) ? "hidden sm:inline" : ""}`}>this live</span>
                             )}
                             {group.some((x) => x.id === worn) && (
                               <span className="absolute right-1 top-1 rounded bg-amber-400 px-1 text-[10px] font-medium uppercase tracking-wide text-slate-950">wearing</span>
@@ -400,10 +402,10 @@ export function CostumePicker({ slot, name, override, members, recorded, liveId,
                       return (
                         <div
                           data-balloon
-                          className="absolute z-10 flex gap-2 rounded-lg bg-slate-800 p-2 shadow-xl ring-1 ring-slate-600"
+                          className="absolute z-10 flex max-w-full gap-2 overflow-x-auto rounded-lg bg-slate-800 p-2 shadow-xl ring-1 ring-slate-600"
                           style={{
                             top: tile.offsetTop + tile.offsetHeight + 6,
-                            // under the tile, kept inside the grid (each choice is w-20 plus the gap)
+                            // under the tile, kept inside the grid (each choice is w-20 plus the gap; a long row scrolls)
                             left: Math.max(0, Math.min(tile.offsetLeft, ((tile.offsetParent as HTMLElement | null)?.clientWidth ?? 0) - (group.length * 88 + 16))),
                           }}
                         >
@@ -417,7 +419,7 @@ export function CostumePicker({ slot, name, override, members, recorded, liveId,
                               }}
                               onDoubleClick={() => wear(withPick(draft, v.id))}
                               title={`${v.nameJa} (${v.id})`}
-                              className={`flex w-20 flex-col overflow-hidden rounded ring-1 ${v.id === picked ? "ring-2 ring-amber-400" : v.exported ? "ring-slate-700 hover:ring-slate-400" : "cursor-not-allowed opacity-40 ring-slate-800"}`}
+                              className={`flex w-20 shrink-0 flex-col overflow-hidden rounded ring-1 ${v.id === picked ? "ring-2 ring-amber-400" : v.exported ? "ring-slate-700 hover:ring-slate-400" : "cursor-not-allowed opacity-40 ring-slate-800"}`}
                             >
                               <div className="aspect-[3/4] w-full bg-[#1c2230]">
                                 {v.thumb && <img src={thumbUrl(v.id)} alt="" className="h-full w-full object-cover" />}
@@ -444,6 +446,7 @@ export function CostumePicker({ slot, name, override, members, recorded, liveId,
                   <select
                     value={override?.source ?? slot}
                     onChange={(e) => onChange({ ...override, source: Number(e.target.value) })}
+                    aria-label="Motion"
                     className="max-w-[8.5rem] rounded bg-slate-900 px-1 py-0.5 text-slate-200 ring-1 ring-slate-700 touch:py-2 sm:max-w-none"
                   >
                     {members.map((m) => (
@@ -505,7 +508,7 @@ function CostumePreviewPane({ stage, worn, tint }: { stage: LiveStage; worn: str
   }, [worn, stage]);
   useEffect(() => previewRef.current?.setTint(tint), [tint, stage]);
   return (
-    <div className="relative h-52 shrink-0 overflow-hidden border-b border-slate-800 md:h-auto md:w-[36%] md:border-b-0 md:border-r">
+    <div className="relative h-52 shrink-0 overflow-hidden border-b border-slate-800 sm:h-64 md:h-auto md:w-[36%] md:border-b-0 md:border-r">
       <div ref={boxRef} className="absolute inset-0" />
       {status !== "ready" && (
         <div className="pointer-events-none absolute inset-x-0 top-3 flex justify-center">
