@@ -2708,13 +2708,14 @@ function LabeledSelect<T extends string | number>({ label, title, help, value, o
 }
 
 /**
- * Touch screens can't hover for a title: an (i) button that shows the text (default: the enclosing
- * element's title) in a box under its row, until tapped again or anywhere else. Put it in a
+ * Touch screens can't hover for a title: an (i) button that shows its children, else the text, else the
+ * enclosing element's title, in a box under its row, until tapped again or anywhere else. Put it in a
  * `relative` row, outside the row's label (or the label's control would be named after it).
  */
 function Help({ text, children }: { text?: string; children?: ReactNode }) {
   const ref = useRef<HTMLSpanElement>(null);
-  const [shown, setShown] = useState<string | null>(null);
+  /** What the open box shows; null while closed. */
+  const [shown, setShown] = useState<ReactNode>(null);
   useEffect(() => {
     if (shown === null) return;
     const close = (e: PointerEvent) => !ref.current?.contains(e.target as Node) && setShown(null);
@@ -2726,8 +2727,8 @@ function Help({ text, children }: { text?: string; children?: ReactNode }) {
       <button
         type="button"
         onClick={() => {
-          const title = (ref.current?.parentElement?.closest("[title]") as HTMLElement | null)?.title ?? "";
-          setShown((s) => (s === null ? text ?? title : null));
+          const title = () => (ref.current?.parentElement?.closest("[title]") as HTMLElement | null)?.title ?? "";
+          setShown((s: ReactNode) => (s === null ? children ?? text ?? title() : null));
         }}
         className={`-my-1.5 ml-auto shrink-0 p-1.5 ${shown !== null ? "text-amber-300" : "text-slate-500"}`}
         aria-label="What's this?"
@@ -2740,7 +2741,7 @@ function Help({ text, children }: { text?: string; children?: ReactNode }) {
           role="tooltip"
           className="absolute inset-x-0 top-full z-30 mt-1 rounded bg-slate-800 px-2.5 py-2 text-xs font-normal leading-snug text-slate-200 shadow-lg ring-1 ring-slate-700"
         >
-          {children ?? shown}
+          {shown}
         </span>
       )}
     </span>
@@ -2751,7 +2752,7 @@ function Help({ text, children }: { text?: string; children?: ReactNode }) {
 function MemberButtonsHelp() {
   const rows: [ReactNode, string][] = [
     [<Users size={14} />, "Replace her with another member (her motion on their body)"],
-    [<Shirt size={14} />, "Her costume, and whose motion she dances"],
+    [<Shirt size={14} />, "Her costume or head & hair, and whose motion she dances"],
     [<Eye size={14} />, "Show or hide her"],
     [<span className="text-xs font-medium">S</span>, "Solo: hide everyone else"],
     [<Crosshair size={14} />, "Follow her with the camera"],
