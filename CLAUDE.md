@@ -829,7 +829,7 @@ drives autosub (github.com/mting314/autosub, profiles `hasu/base` + `hasu/withme
 writes `live/<id>/subs.json` (`{version, source, cues: [{s, e, c, ja, en, r?}]}`, archive-video seconds
 = audio time, `c` character id, `r` a backchannel) plus `index.json` `subs`. Work files are in
 `.inspect-tmp/withmeets-subs/<id>/` (report.html is autosub's QC page). The viewer draws the cues over
-the picture (CC button, C key, English / 日本語 / both, member-coloured names, at most 2 at once; a
+the picture (CC button, C key, English / 日本語 / both; the speaker is the outline colour, autosub-style, at most 2 at once; a
 backchannel is hidden while another member's line is up). All 84 ALST streams were done 2026-12-10.
 - **Transcription**: Gemini 3.8 Flash (`--gemini-model`), $0.32 per audio hour on the Gemini API's paid
   tier (December 2026 promo; 44 h for $14). The free tier allows 20 requests a day per model (a stream is

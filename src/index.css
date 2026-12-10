@@ -123,8 +123,8 @@ ruby > rt {
 
 /* With×MEETS bilingual subtitles (src/live/LiveSubtitles.tsx). The container is the picture (16:9 or
    9:16), not the window: a wide one gets the story reader's side-by-side layout, a row per cue on
-   screen; a narrow one (an upright stream, a phone) a compact block per cue, since two columns there
-   wrap into a stack covering half the picture. */
+   screen; a narrow one (an upright stream, a phone) English over smaller Japanese per cue, since two
+   columns there wrap into a stack covering half the picture. */
 .live-subs-wide {
   display: none;
   grid-template-columns: 1fr 1fr;
@@ -146,12 +146,6 @@ ruby > rt {
   .live-subs-narrow {
     display: none;
   }
-}
-
-.live-line-text {
-  min-height: 0;
-  margin-top: 0.6cqmin;
-  line-height: 1.4;
 }
 
 /* Cleista fullscreen side Prev/Next buttons (.stage-nav-btn) */
