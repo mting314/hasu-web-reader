@@ -58,6 +58,9 @@ function chapterLabel(name: string): string {
   return name;
 }
 const RATES = [0.1, 0.25, 0.5, 0.75, 1, 1.25, 1.5, 2];
+/** tailwind.config's `wide`: the side-by-side layout. */
+const WIDE_QUERY = "(min-width: 768px) and (min-height: 520px)";
+const isPhone = () => matchMedia("(pointer: coarse)").matches && !matchMedia(WIDE_QUERY).matches;
 const CAMERAS: CameraPreset[] = ["front", "back", "left", "right", "top"];
 const FRAME = 1 / 30;
 const LOOP_GAPS = [0, 1, 2, 3, 5];
@@ -465,6 +468,15 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
   const [homeTip, setHomeTip] = useState(false);
   // phones under 430 px wide: the camera row's buttons drop their extra touch padding to fit on one line
   const [narrow, setNarrow] = useState(() => matchMedia("(max-width: 429px)").matches);
+  /** A phone (touch and not the wide layout): the play bar is one row, like YouTube's mobile player. */
+  const [phone, setPhone] = useState(isPhone);
+  useEffect(() => {
+    // the window crossing the wide breakpoint, or the pointer changing (a tablet's keyboard and trackpad)
+    const mqs = [matchMedia(WIDE_QUERY), matchMedia("(pointer: coarse)")];
+    const on = () => setPhone(isPhone());
+    for (const mq of mqs) mq.addEventListener("change", on);
+    return () => mqs.forEach((mq) => mq.removeEventListener("change", on));
+  }, []);
   useEffect(() => {
     const mq = matchMedia("(max-width: 429px)");
     const on = () => setNarrow(mq.matches);
@@ -1959,14 +1971,17 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
                 On air
               </button>
             )}
-            <button
-              onClick={toggleFullscreen}
-              className={`rounded bg-black/60 px-2 text-slate-200 hover:bg-black/80 ${narrow ? "" : "touch:px-3"}`}
-              title={fs ? "Exit full screen" : "Full screen"}
-              aria-label={fs ? "Exit full screen" : "Full screen"}
-            >
-              {fs ? <Minimize2 size={14} /> : <Maximize2 size={14} />}
-            </button>
+            {/* phones have it at the play bar's right end, as YouTube does (here while the camera dial hides that) */}
+            {(!phone || camMenuOpen) && (
+              <button
+                onClick={toggleFullscreen}
+                className={`rounded bg-black/60 px-2 text-slate-200 hover:bg-black/80 ${narrow ? "" : "touch:px-3"}`}
+                title={fs ? "Exit full screen" : "Full screen"}
+                aria-label={fs ? "Exit full screen" : "Full screen"}
+              >
+                {fs ? <Minimize2 size={14} /> : <Maximize2 size={14} />}
+              </button>
+            )}
           </div>
           {index && !camMenuOpen && (
             // the game's View button (CameraSelectMenuButton, in its footer's right group)
@@ -2141,20 +2156,26 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
             )}
             <div className="absolute top-1/2 h-3.5 w-3.5 -translate-x-1/2 -translate-y-1/2 rounded-full bg-white shadow touch:h-5 touch:w-5" style={{ left: pct(time) }} />
           </div>
-          <div className="relative mt-1 flex flex-wrap items-center gap-x-1 gap-y-1 text-sm wide:gap-x-3 wide:gap-y-2">
+          {/* phones: one row like YouTube's mobile player (skip, play, skip, time … gear, subtitles, full screen),
+              the frame steps behind the gear; elsewhere the row wraps */}
+          <div className={`relative mt-1 flex items-center gap-x-1 gap-y-1 text-sm wide:gap-x-3 wide:gap-y-2 ${phone ? "flex-nowrap" : "flex-wrap"}`}>
             {/* ±5 s like a video app (the arrow keys); holding Shift makes them 1 s, and the number says so */}
             <SkipButton seconds={-skipStep} onClick={(e) => seekBy(-skipFor(e.shiftKey || shiftHeld))} />
-            <button onClick={() => step(-1)} className="text-slate-300 hover:text-white touch:p-2.5" aria-label="Previous frame">
-              <StepBack size={18} />
-            </button>
+            {!phone && (
+              <button onClick={() => step(-1)} className="text-slate-300 hover:text-white touch:p-2.5" aria-label="Previous frame">
+                <StepBack size={18} />
+              </button>
+            )}
             <button onClick={togglePlay} className="text-white touch:p-2.5" aria-label={playing ? "Pause" : "Play"}>
               {playing ? <Pause size={22} /> : <Play size={22} />}
             </button>
-            <button onClick={() => step(1)} className="text-slate-300 hover:text-white touch:p-2.5" aria-label="Next frame">
-              <StepForward size={18} />
-            </button>
+            {!phone && (
+              <button onClick={() => step(1)} className="text-slate-300 hover:text-white touch:p-2.5" aria-label="Next frame">
+                <StepForward size={18} />
+              </button>
+            )}
             <SkipButton seconds={skipStep} onClick={(e) => seekBy(skipFor(e.shiftKey || shiftHeld))} />
-            <span className="font-mono text-xs text-slate-400">
+            <span className="shrink-0 font-mono text-xs text-slate-400">
               {fmt(time)}
               <span className="hidden wide:inline"> / {fmt(duration)}</span>
             </span>
@@ -2171,8 +2192,9 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
                 className={`flex items-center gap-1 rounded p-2.5 wide:p-1.5 ${gearOpen ? "bg-slate-700 text-white" : "text-slate-300 wide:hover:text-white"}`}
               >
                 {/* what the panel has on, so it isn't hidden state: the speed when it isn't 1×, a loop */}
-                {Math.abs(rate - 1) > 1e-6 && <span className="font-mono text-xs text-amber-300">{rate}×</span>}
-                {loopOn && <Repeat size={12} className="text-emerald-400" />}
+                {/* (phones: the stage's top-left pills show both, and the one-row bar has no room for them) */}
+                {!phone && Math.abs(rate - 1) > 1e-6 && <span className="font-mono text-xs text-amber-300">{rate}×</span>}
+                {!phone && loopOn && <Repeat size={12} className="text-emerald-400" />}
                 {muted && <VolumeX size={12} className="text-slate-400 wide:hidden" />}
                 <Settings size={18} />
               </button>
@@ -2190,6 +2212,22 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
                     <div className="mb-1.5 font-medium text-slate-400">Loop</div>
                     <div className="flex flex-wrap items-center gap-1">{loopControls(true)}</div>
                   </div>
+                  {phone && (
+                    // the play bar keeps to one row on phones: the frame steps are here
+                    <div>
+                      <div className="mb-1.5 font-medium text-slate-400">Frame</div>
+                      <div className="flex items-center gap-1">
+                        <button onClick={() => step(-1)} className="flex min-h-9 items-center gap-1 rounded bg-slate-800 px-3 py-2 hover:bg-slate-700" aria-label="Previous frame">
+                          <StepBack size={13} />
+                          Previous
+                        </button>
+                        <button onClick={() => step(1)} className="flex min-h-9 items-center gap-1 rounded bg-slate-800 px-3 py-2 hover:bg-slate-700" aria-label="Next frame">
+                          Next
+                          <StepForward size={13} />
+                        </button>
+                      </div>
+                    </div>
+                  )}
                   <div className="flex flex-wrap items-center gap-1 wide:hidden">{toolButtons(true)}</div>
                 </div>
               )}
@@ -2197,7 +2235,7 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
             {choreo && <div className="hidden items-center gap-1 wide:flex">{speedButtons}</div>}
             {choreo && <div className="hidden items-center gap-1 text-xs wide:flex">{loopControls(false)}</div>}
             <div className="hidden items-center gap-x-2 wide:flex wide:gap-x-3">{toolButtons(false)}</div>
-            {recNote && (
+            {recNote && !phone && (
               <span className="flex items-center gap-1 text-xs text-slate-400">
                 {recNote}
                 <button onClick={() => setRecNote(null)} className="text-slate-600 hover:text-slate-300" aria-label="Dismiss">
@@ -2205,8 +2243,9 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
                 </button>
               </span>
             )}
-            {/* the right end, as on YouTube: subtitles, then the volume */}
-            <div className="ml-auto flex items-center gap-2">
+            {/* the right end, as on YouTube: subtitles, then the volume (phones: right after the gear, with the
+                full-screen toggle) */}
+            <div className={`flex items-center ${phone ? "gap-0" : "ml-auto gap-2"}`}>
               <button
                 onClick={openShortcuts}
                 className="text-slate-400 hover:text-white touch:hidden"
@@ -2243,8 +2282,29 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
                   aria-label="Volume"
                 />
               </div>
+              {phone && (
+                <button
+                  onClick={toggleFullscreen}
+                  className="p-2.5 text-slate-300"
+                  title={fs ? "Exit full screen" : "Full screen"}
+                  aria-label={fs ? "Exit full screen" : "Full screen"}
+                >
+                  {fs ? <Minimize2 size={18} /> : <Maximize2 size={18} />}
+                </button>
+              )}
             </div>
           </div>
+          {/* phones: the recording's note on a line of its own, under the one-row bar */}
+          {recNote && phone && (
+            <div className="mt-1">
+              <span className="flex items-center gap-1 text-xs text-slate-400">
+                {recNote}
+                <button onClick={() => setRecNote(null)} className="text-slate-600 hover:text-slate-300" aria-label="Dismiss">
+                  <X size={12} />
+                </button>
+              </span>
+            </div>
+          )}
         </footer>
       </div>
 
