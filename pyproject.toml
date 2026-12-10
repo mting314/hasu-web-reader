@@ -22,6 +22,11 @@ data = [
 docs = [
     "matplotlib>=3.11.2",
 ]
+# withmeets_subs.py: voice fingerprints (sherpa-onnx speaker models) and the classifier on them.
+subs = [
+    "scikit-learn>=1.6",
+    "sherpa-onnx>=1.12",
+]
 
 [tool.uv]
 package = false

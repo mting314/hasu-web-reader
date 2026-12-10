@@ -17,6 +17,11 @@ import { ClipRecorder, downloadBlob, recordingSupported } from "./recorder";
 import { PREVIEW_BITRATE, currentCast, shareSupported, uploadShare, type PreviewClip } from "./shareClip";
 import { freezeFrame, offlineRenderSupported, renderClip } from "./shareRender";
 import { ReplayBuffer } from "./replayBuffer";
+import { LiveSubtitles } from "./LiveSubtitles";
+import {
+  SUB_LAST_STORAGE_KEY, SUB_MODES, SUB_MODE_STORAGE_KEY, SUB_STYLES, SUB_STYLE_STORAGE_KEY, activeCues, loadSubtitles,
+  type SubMode, type SubStyle, type Subtitles,
+} from "./subtitles";
 import { StageTaps } from "./stageTaps";
 import { stageCameras, type FixedView } from "./fixedCamera";
 import { CameraDial, ViewButton } from "./CameraDial";
@@ -570,6 +575,28 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
       window.removeEventListener("keydown", onKey);
     };
   }, [gearOpen, camMenuOpen]);
+  // full screen with the controls up: lift the subtitles just clear of the scrub bar drawn over the picture
+  const pictureRef = useRef<HTMLDivElement>(null);
+  const scrubRef = useRef<HTMLDivElement>(null);
+  const [subLift, setSubLift] = useState(0);
+  useEffect(() => {
+    if (fs === null || chromeHidden) {
+      setSubLift(0);
+      return;
+    }
+    const measure = () => {
+      const pic = pictureRef.current?.getBoundingClientRect();
+      const bar = scrubRef.current?.getBoundingClientRect();
+      if (pic && bar) setSubLift(Math.max(0, Math.round(pic.bottom - bar.top + 6)));
+    };
+    measure();
+    const t = setTimeout(measure, 350); // after the controls' fade-in and any layout change
+    window.addEventListener("resize", measure);
+    return () => {
+      clearTimeout(t);
+      window.removeEventListener("resize", measure);
+    };
+  }, [fs, chromeHidden, portrait]);
   useEffect(() => {
     localStorage.setItem(storageKey, JSON.stringify(settings));
     localStorage.setItem(DETAIL_STORAGE_KEY, JSON.stringify(pick(settings)));
@@ -621,6 +648,37 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
       .then((ix: LiveIndex) => setIndex(ix))
       .catch((e) => setError(String(e)));
   }, [base]);
+
+  // With×MEETS subtitles (subs.json), when the stream has them; the language is chosen device-wide
+  const [subs, setSubs] = useState<Subtitles | null>(null);
+  const [subMode, setSubModeState] = useState<SubMode>(
+    () => (localStorage.getItem(SUB_MODE_STORAGE_KEY) as SubMode | null) ?? "en",
+  );
+  const setSubMode = (m: SubMode) => {
+    setSubModeState(m);
+    localStorage.setItem(SUB_MODE_STORAGE_KEY, m);
+    if (m !== "off") localStorage.setItem(SUB_LAST_STORAGE_KEY, m);
+  };
+  const toggleSubs = () =>
+    setSubMode(subMode === "off" ? ((localStorage.getItem(SUB_LAST_STORAGE_KEY) as SubMode | null) ?? "en") : "off");
+  const [subStyle, setSubStyleState] = useState<SubStyle>(
+    () => (localStorage.getItem(SUB_STYLE_STORAGE_KEY) as SubStyle | null) ?? "box",
+  );
+  const setSubStyle = (st: SubStyle) => {
+    setSubStyleState(st);
+    localStorage.setItem(SUB_STYLE_STORAGE_KEY, st);
+  };
+  useEffect(() => {
+    setSubs(null);
+    if (!index?.subs) return;
+    let live = true;
+    loadSubtitles(`${base}/${index.subs}`)
+      .then((s) => live && setSubs(s))
+      .catch((e) => console.warn("subtitles:", e));
+    return () => {
+      live = false;
+    };
+  }, [base, index]);
 
   // build the stage
   useEffect(() => {
@@ -1446,6 +1504,8 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
       } else if (k === "a") setPoint("A");
       else if (k === "b") setPoint("B");
       else if (k === "l") setLoopOn((v) => !v);
+      // C is captions where there are some (as on YouTube and in the story reader), else clear the loop
+      else if (k === "c" && subs) toggleSubs();
       else if (k === "c") {
         setLoopA(null);
         setLoopB(null);
@@ -1478,7 +1538,6 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
   });
 
   const pct = (t: number) => `${duration ? (Math.max(0, t) / duration) * 100 : 0}%`;
-  const scrubRef = useRef<HTMLDivElement>(null);
   const scrubTo = (x: number) => {
     const el = scrubRef.current;
     if (!el || !duration) return;
@@ -1494,6 +1553,7 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
     }
     return name;
   }, [index, time]);
+  const subCues = useMemo(() => (subs && subMode !== "off" ? activeCues(subs.cues, time, 2, subs.maxDur) : []), [subs, subMode, time]);
 
   if (error) {
     return (
@@ -1552,7 +1612,7 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
             setLoopOn(false);
           }}
           className="flex items-center gap-1 rounded bg-slate-800 px-1.5 py-0.5 touch:min-h-9 touch:px-3 touch:py-2 hover:bg-slate-700"
-          title="Clear A, B and the loop (C)"
+          title={subs ? "Clear A, B and the loop" : "Clear A, B and the loop (C)"}
           aria-label="Clear loop"
         >
           <X size={12} />{label("Clear", inPanel)}
@@ -1674,6 +1734,7 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
         >
           {/* the picture: the whole stage, or for an upright stream the largest 9:16 frame that fits, centred */}
           <div
+            ref={pictureRef}
             className={
               portrait
                 ? "absolute left-1/2 top-1/2 h-[min(100cqh,calc(100cqw*16/9))] w-[min(100cqw,calc(100cqh*9/16))] -translate-x-1/2 -translate-y-1/2"
@@ -1693,6 +1754,7 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
                 onLoad={(e) => ((e.currentTarget as HTMLImageElement).style.display = "")}
               />
             )}
+            {subs && <LiveSubtitles cues={subCues} mode={subMode} lift={subLift} style={subStyle} />}
           </div>
           {(!index || buffering) && (
             <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
@@ -2051,21 +2113,36 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
                 </button>
               </span>
             )}
-            {/* phones: the hardware buttons set the volume, and the mute button is in the play row */}
-            <div className="ml-auto hidden items-center gap-1.5 wide:flex">
-              <button onClick={() => update({ muted: !muted })} className="text-slate-300 hover:text-white touch:p-2.5" aria-label={muted ? "Unmute" : "Mute"}>
-                {muted || volume === 0 ? <VolumeX size={16} /> : <Volume2 size={16} />}
-              </button>
-              <input
-                type="range"
-                min={0}
-                max={1}
-                step={0.05}
-                value={muted ? 0 : volume}
-                onChange={(e) => update({ volume: Number(e.target.value), muted: false })}
-                className="w-24 accent-amber-500"
-                aria-label="Volume"
-              />
+            {/* the right end, as on YouTube: subtitles, then the volume */}
+            <div className="ml-auto flex items-center gap-2">
+              {subs && (
+                // where YouTube has it: the play bar's right end, next to the volume
+                <button
+                  onClick={toggleSubs}
+                  className={`touch:p-2.5 ${subMode !== "off" ? "text-white" : "text-slate-400 hover:text-white"}`}
+                  title="Subtitles, auto-translated (C). Language and style in View settings"
+                  aria-label={subMode !== "off" ? "Hide subtitles" : "Show subtitles"}
+                  aria-pressed={subMode !== "off"}
+                >
+                  <CcIcon on={subMode !== "off"} />
+                </button>
+              )}
+              {/* phones: the hardware buttons set the volume, and the mute button is in the play row */}
+              <div className="hidden items-center gap-1.5 wide:flex">
+                <button onClick={() => update({ muted: !muted })} className="text-slate-300 hover:text-white touch:p-2.5" aria-label={muted ? "Unmute" : "Mute"}>
+                  {muted || volume === 0 ? <VolumeX size={16} /> : <Volume2 size={16} />}
+                </button>
+                <input
+                  type="range"
+                  min={0}
+                  max={1}
+                  step={0.05}
+                  value={muted ? 0 : volume}
+                  onChange={(e) => update({ volume: Number(e.target.value), muted: false })}
+                  className="w-20 accent-amber-500"
+                  aria-label="Volume"
+                />
+              </div>
             </div>
           </div>
         </footer>
@@ -2175,6 +2252,27 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
               disabled={audioOnly}
               onChange={(v) => update({ covers: v })}
             />
+          )}
+          {subs && (
+            <>
+              <LabeledSelect
+                label="Subtitles (C)"
+                title="What the members say, transcribed and translated automatically (C toggles them)"
+                value={subMode}
+                options={SUB_MODES}
+                onChange={setSubMode}
+              />
+              <LabeledSelect
+                label="Subtitle style"
+                title="How the lines are drawn; the colour is who is speaking"
+                value={subStyle}
+                options={SUB_STYLES}
+                onChange={setSubStyle}
+              />
+              <div className="text-[11px] text-slate-500">
+                Auto-translated, not checked by a person{subs.source.asr || subs.source.mt ? ` (${[subs.source.asr, subs.source.mt].filter(Boolean).join(", ")})` : ""}: expect mistakes, especially names and who is speaking.
+              </div>
+            </>
           )}
           <LabeledCheckbox
             label="Plain colours (no costume detail)"
@@ -2352,7 +2450,7 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
         <section className="px-3 py-2 text-xs leading-5 text-slate-500">
           <div className="touch:hidden">
             <div><kbd>Space</kbd> play · <kbd>,</kbd>/<kbd>.</kbd> frame · <kbd>←</kbd>/<kbd>→</kbd> ±5s (<kbd>Shift</kbd> ±1s)</div>
-          <div><kbd>[</kbd>/<kbd>]</kbd> speed · hold <kbd>Z</kbd> 0.5× (<kbd>Shift</kbd> 0.25×) · <kbd>A</kbd>/<kbd>B</kbd>/<kbd>L</kbd>/<kbd>C</kbd> loop{choreo && <> · <kbd>S</kbd> save loop</>}</div>
+          <div><kbd>[</kbd>/<kbd>]</kbd> speed · hold <kbd>Z</kbd> 0.5× (<kbd>Shift</kbd> 0.25×) · {subs ? <><kbd>A</kbd>/<kbd>B</kbd>/<kbd>L</kbd> loop · <kbd>C</kbd> subtitles</> : <><kbd>A</kbd>/<kbd>B</kbd>/<kbd>L</kbd>/<kbd>C</kbd> loop</>}{choreo && <> · <kbd>S</kbd> save loop</>}</div>
           <div>{choreo && <><kbd>M</kbd> mirror · <kbd>K</kbd> skeleton · </>}<kbd>P</kbd> plain{choreo && <> · <kbd>N</kbd> minimap</>} · <kbd>1</kbd>–<kbd>5</kbd> cameras{hasOnAir ? <> · <kbd>6</kbd> on air</> : null}{fixedViews.length ? <> · <kbd>7</kbd> arena · <kbd>8</kbd> stand</> : null} · <kbd>F</kbd> unfollow · <kbd>V</kbd> fan cam{choreo && <> · <kbd>D</kbd> split</>}</div>
           <div>{choreo && <><kbd>W</kbd> spin &amp; walk cues · </>}{!audioOnly && <><kbd>T</kbd> 3D stage · </>}{index?.covers?.length && !audioOnly ? <><kbd>I</kbd> still images · </> : null}<kbd>R</kbd> record · <kbd>G</kbd> performance</div>
           <div>Drag to orbit, right-drag to pan, wheel to zoom. Fan cam, Arena and Stand views: drag to turn, right-drag to slide, wheel to zoom.</div>
@@ -2657,6 +2755,19 @@ function SpeedSlider({ rate, onChange }: { rate: number; onChange: (rate: number
         ))}
       </div>
     </div>
+  );
+}
+
+/** YouTube's CC button: "CC" in an outlined box, a red bar under it while subtitles are on. */
+function CcIcon({ on }: { on: boolean }) {
+  return (
+    <svg width="26" height="24" viewBox="0 0 26 24" aria-hidden="true">
+      <rect x="2" y="4" width="22" height="14" rx="2.5" fill="none" stroke="currentColor" strokeWidth="2" />
+      <text x="13" y="14.8" textAnchor="middle" fontFamily="system-ui, sans-serif" fontWeight="700" fontSize="8.5" fill="currentColor">
+        CC
+      </text>
+      {on && <rect x="6" y="21" width="14" height="2.5" rx="1" fill="#ef4444" />}
+    </svg>
   );
 }
 

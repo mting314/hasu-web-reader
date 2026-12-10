@@ -821,6 +821,50 @@ and costumes they use.
   開場 / 開演; `extra` = the AFTER), which the viewer lists in place of the setlist. The AFTER is in
   the recordings.
 
+### With×MEETS subtitles (`withmeets_subs.py`, `src/live/LiveSubtitles.tsx`)
+
+Nothing in the game data or archive is a transcript (the details' `timelines` is viewer chat; the HLS
+has no subtitle rendition), so the subtitles are machine-made: `scripts/withmeets_subs.py <ids | --all>`
+drives autosub (github.com/mting314/autosub, profiles `hasu/base` + `hasu/withmeets`) per stream and
+writes `live/<id>/subs.json` (`{version, source, cues: [{s, e, c, ja, en, r?}]}`, archive-video seconds
+= audio time, `c` character id, `r` a backchannel) plus `index.json` `subs`. Work files are in
+`.inspect-tmp/withmeets-subs/<id>/` (report.html is autosub's QC page). The viewer draws the cues over
+the picture (`src/live/LiveSubtitles.tsx`: the CC button in the play bar, C key; English / 日本語 / both,
+side by side in a wide frame; at most 2 cues at once, a backchannel hidden while another member's line is
+up). The speaker is a colour, not a label, in the default style, YouTube's (text in her colour on a dark
+box), and in the outlined one (autosub's: white text outlined in her colour); a third style, "Names",
+puts her name before the line. All 84 ALST streams were done 2026-12-10.
+- **Transcription**: Gemini 3.8 Flash (`--gemini-model`), $0.32 per audio hour on the Gemini API's paid
+  tier (December 2026 promo; 44 h for $14). The free tier allows 20 requests a day per model (a stream is
+  about 30), so it can't do a batch. A cost guard prices each stream from the tokens Gemini reports
+  (`costs.jsonl`) and stops this run past 1.5× the estimate or `--budget`. gemini-4-carbon matched Flash on speech
+  (0.80 similarity per 30 s, names as often right) at 2.6× the price.
+- **Flash invents dialogue over music**: on the waiting screen (0 to 50 s) and the break before AFTER it
+  wrote cast-flavoured talk nobody spoke (wrong honorifics, a sign-off as AFTER began, a story-like
+  souvenir scene). Silero VAD drops lines whose surrounding 20 s hold under 15% speech: 10% of all lines,
+  every checked block in silence with the members' lip sync at 0. Songs (karaoke streams) are skipped
+  by Gemini itself; a couple of lyric lines get through.
+- **Speakers: Gemini's labels are poor** (about 60% consistent with the voices). Per line, the first of:
+  the recording's lip sync (`lip/` chunks, from each member's voice) when one member clearly leads; a voice
+  classifier (sherpa-onnx CAM++ + ERes2NetV2, the models autosub's subtitling-projects use) trained on the
+  stream's lip-settled lines (99% right on held-out ones at p ≥ 0.7); the lip leader by a smaller margin;
+  Gemini. Over the 71 streams with avatars: lip 79%, voice 6%, loose lip 7%, Gemini 8%. Two Gemini habits
+  had to be undone first: it nests interjections inside the speaker's long line (one voice can't say two
+  things at once, so a decided overlapping speaker is excluded), and returns a line said in unison once per
+  voice (kept once). Each member's mouth activity is scaled by her own 90th percentile, floored at 0.1:
+  without the floor a member who barely moves her mouth had her noise amplified into speech (wm-20260301,
+  wm-20250626). To fix speakers after translating, redo only the lip stage (`--redo lip --until lip`,
+  then `--redo subs`): `write_subs` takes cue speakers from a lip stage newer than `formatted.json`.
+- **Streams with no 3D member** (13) have no lip sync: solo streams take the one member; the others use a
+  voice bank, the lip-settled lines of every other stream (`--voice-bank` rebuilds it; 96% right
+  leave-one-stream-out, 98% with 2 members, 92% with 4 or more).
+- **Translation**: autosub's claude-cli provider (Opus). It can't run inside a Claude Code session (the
+  `claude` wrapper's sandbox-exec doesn't nest): run the translate stage from a terminal (`--jobs 3`).
+  The local Qwen4-35B (Ollama) translated as well on most lines but slipped on self-reference (徒町 as
+  "having Kosuzu around") and is about 6× slower.
+- **This Mac**: uv's managed Python 3.12 gets SIGKILLed; use
+  `UV_PYTHON=/usr/local/fbcode/platform010/Python3.12.framework/Versions/3.12/bin/python3.12`.
+
 ### Timeline cameras (`export_live_timeline_camera.py`, `src/live/timelineCamera.ts`)
 
 While a song plays the switcher is usually on CameraType 10 (Timeline): the song's own camera work, the
