@@ -109,7 +109,9 @@ live/
       index.json timelineCameras; so far fes-20260330)
     camera.json (the switcher's cameras, alst_export.py): the With×MEETS, and fes-20260330
     With×MEETS only: props.json (room props, screen pictures)
-  costume/<costumeId>/     203 live costumes shared by every live:
+  costume/<costumeId>/     465 live costumes shared by every live: every member costume model in the
+                           masterdata (the 262 not worn in an exported live added 2026-12-09 for the
+                           cast editor; the NPCs' 8 aren't exported):
     <costumeId>.glb, <costumeId>_avatar.json, <costumeId>_materials.json
     <costumeId>_astc.glb     the same model with the game's own ASTC 6x6 textures as KTX2
                              (export_astc.py), loaded where the GPU has ASTC

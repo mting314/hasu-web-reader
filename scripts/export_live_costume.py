@@ -632,13 +632,19 @@ class CostumeExporter:
             idx_acc = self.out.accessor(tri.reshape(-1, 1), USHORT if V <= 65535 else UINT, "SCALAR", 34963)
             p = G.Primitive(attributes=G.Attributes(**attrs), indices=idx_acc, mode=4)
             mr = try_deref(mats[k]) if k < len(mats) else None
-            if mr is not None:
-                p.material = self.material(mr)
+            if mr is None:
+                # Unity draws nothing for a submesh without a material (a few bodies keep a template's face
+                # meshes with empty slots: Tsuzuri's 3005102203); exported, it would draw in glTF's default white
+                self.notes.append(f"{go.m_Name}: submesh {k} has no material, not exported (Unity draws nothing)")
+                continue
+            p.material = self.material(mr)
             if targets:
                 p.targets = [G.Attributes(**t) for t in targets]
             prims.append(p)
         if len(mats) > len(mesh.m_SubMeshes):
             self.notes.append(f"{go.m_Name}: {len(mats)} materials for {len(mesh.m_SubMeshes)} submeshes (extra ignored)")
+        if not prims:
+            return  # nothing drawn: no mesh on the node
         gmesh = G.Mesh(name=mesh.m_Name, primitives=prims)
         if targets:
             gmesh.weights = [0.0] * len(targets)
