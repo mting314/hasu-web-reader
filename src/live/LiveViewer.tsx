@@ -1,7 +1,7 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import {
   Bone, BookmarkPlus, ChevronLeft, ChevronRight, Circle, Crosshair, Eye, EyeOff, FlipHorizontal2, Gauge, Info, LayoutGrid, Maximize2, Minimize2, Minus, Pause, Play, Plus, Repeat,
-  RotateCcw, RotateCw, Settings, Square, StepBack, StepForward, Video, Volume2, VolumeX, X,
+  RotateCcw, RotateCw, Settings, Shirt, Square, StepBack, StepForward, Users, Video, Volume2, VolumeX, X,
 } from "lucide-react";
 import { ChunkStore, type LiveIndex } from "./motion";
 import { LiveStage, MEMBER_COLORS, isTouch, type CameraPreset } from "./LiveStage";
@@ -2075,7 +2075,9 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
         <section className="border-b border-slate-800 px-3 py-2">
           <div className="relative mb-1 flex items-center font-medium text-slate-300">
             Members
-            <Help text="People: replace her with another member (her motion on their body). Shirt: her costume, and whose motion she dances. Eye: show or hide her. S: solo (hide everyone else). Crosshair: follow her with the camera. Camera: fan cam, the game's idol camera on her (drag to turn it, right-drag to slide it, wheel to zoom)." />
+            <Help>
+              <MemberButtonsHelp />
+            </Help>
             {cast.size > 0 && (
               <button onClick={() => setCast(new Map())} className="ml-auto text-xs font-normal text-slate-400 hover:text-white" title="Every member back to her recorded costumes and motion">
                 Reset cast
@@ -2706,13 +2708,14 @@ function LabeledSelect<T extends string | number>({ label, title, help, value, o
 }
 
 /**
- * Touch screens can't hover for a title: an (i) button that shows the text (default: the enclosing
- * element's title) in a box under its row, until tapped again or anywhere else. Put it in a
+ * Touch screens can't hover for a title: an (i) button that shows its children, else the text, else the
+ * enclosing element's title, in a box under its row, until tapped again or anywhere else. Put it in a
  * `relative` row, outside the row's label (or the label's control would be named after it).
  */
-function Help({ text }: { text?: string }) {
+function Help({ text, children }: { text?: string; children?: ReactNode }) {
   const ref = useRef<HTMLSpanElement>(null);
-  const [shown, setShown] = useState<string | null>(null);
+  /** What the open box shows; null while closed. */
+  const [shown, setShown] = useState<ReactNode>(null);
   useEffect(() => {
     if (shown === null) return;
     const close = (e: PointerEvent) => !ref.current?.contains(e.target as Node) && setShown(null);
@@ -2724,8 +2727,8 @@ function Help({ text }: { text?: string }) {
       <button
         type="button"
         onClick={() => {
-          const title = (ref.current?.parentElement?.closest("[title]") as HTMLElement | null)?.title ?? "";
-          setShown((s) => (s === null ? text ?? title : null));
+          const title = () => (ref.current?.parentElement?.closest("[title]") as HTMLElement | null)?.title ?? "";
+          setShown((s: ReactNode) => (s === null ? children ?? text ?? title() : null));
         }}
         className={`-my-1.5 ml-auto shrink-0 p-1.5 ${shown !== null ? "text-amber-300" : "text-slate-500"}`}
         aria-label="What's this?"
@@ -2741,6 +2744,28 @@ function Help({ text }: { text?: string }) {
           {shown}
         </span>
       )}
+    </span>
+  );
+}
+
+/** The Members panel's help: each row button's icon beside what it does (touch gestures: Help shows on touch only). */
+function MemberButtonsHelp() {
+  const rows: [ReactNode, string][] = [
+    [<Users size={14} />, "Replace her with another member (her motion on their body)"],
+    [<Shirt size={14} />, "Her costume or head & hair, and whose motion she dances"],
+    [<Eye size={14} />, "Show or hide her"],
+    [<span className="text-xs font-medium">S</span>, "Solo: hide everyone else"],
+    [<Crosshair size={14} />, "Follow her with the camera"],
+    [<Video size={14} />, "Fan cam: the game's idol camera on her. Drag to turn it, pinch to zoom, drag with two fingers to slide it"],
+  ];
+  return (
+    <span className="grid grid-cols-[1.25rem_1fr] items-start gap-x-2 gap-y-1.5">
+      {rows.map(([icon, what]) => (
+        <Fragment key={what}>
+          <span className="flex h-[1.1rem] items-center justify-center text-slate-300">{icon}</span>
+          <span>{what}</span>
+        </Fragment>
+      ))}
     </span>
   );
 }
