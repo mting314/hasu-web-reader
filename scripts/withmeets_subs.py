@@ -47,6 +47,7 @@ from __future__ import annotations
 
 import argparse
 import difflib
+import gzip
 import json
 import os
 import re
@@ -746,6 +747,15 @@ def main() -> None:
     print(f"{len(done)} of {len(lives)} streams have subs.json" + (f"; {len(failed)} failed: {failed}" if failed else ""))
 
     if a.upload and done:
+        # index.json may have changed in the bucket since it was fetched (another export): take the
+        # bucket's copy and add only "subs"
+        for d in done:
+            path = ROOT / "public/assets/live" / d / "index.json"
+            raw = subprocess.run(["gcloud", "storage", "cat", f"{BUCKET}/live/{d}/index.json"],
+                                 capture_output=True, check=True).stdout
+            current = json.loads(gzip.decompress(raw) if raw[:2] == b"\x1f\x8b" else raw)  # stored gzip-encoded
+            current["subs"] = "subs.json"
+            path.write_text(json.dumps(current, ensure_ascii=False, separators=(",", ":")))
         run([ROOT / "scripts/upload_assets_gcs.sh", *[p for d in done for p in (f"live/{d}/subs.json", f"live/{d}/index.json")]])
 
 
