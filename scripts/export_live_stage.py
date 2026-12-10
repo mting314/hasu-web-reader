@@ -13,8 +13,9 @@ writes <out>/<stage>.glb and <out>/<stage>_report.json:
   combined world-space mesh; their submeshes are cut out into a root-level node
   "<name> (batched)" with extras.renderer = the renderer's scene path. Renderers in LOD 1+ of a
   LODGroup are skipped; disabled renderers get extras.rendererEnabled = false.
-- Reflection probes with custom cubemaps: scenes[0].extras.reflectionProbes (position, box,
-  intensity, the six cubemap faces as glTF images), reflected by the PBR lightbake variants.
+- Reflection probes: scenes[0].extras.reflectionProbes (position, box, intensity, importance, the six
+  cubemap faces as glTF images, or a realtime probe's capture settings), reflected by the URP Lit
+  variants; scenes[0].extras.skyboxReflection, what URP reflects where no probe covers a renderer.
 - Bloom: scenes[0].extras.bloom = the scene volume's InspixBloomVolume values, or false (rooms).
 - Main light: scenes[0].extras.mainLight = the directional light's colour, intensity, direction (towards
   the light, glTF space) and culling mask; node extras.layer = the GameObject's layer where it isn't 0.
@@ -349,6 +350,9 @@ class StageExporter:
         light = self.main_light(by_type)
         if light:
             extras["mainLight"] = light
+        sky = self.skybox_reflection(by_type)
+        if sky is not None:
+            extras["skyboxReflection"] = sky
         g.scenes = [G.Scene(name=self.stage, nodes=[0], extras=extras)]
         g.scene = 0
         out_dir.mkdir(parents=True, exist_ok=True)
@@ -401,20 +405,56 @@ class StageExporter:
                     "cullingMask": int(tt["m_CullingMask"]["m_Bits"])}
         return None
 
+    def skybox_reflection(self, by_type) -> dict | bool | None:
+        """The reflection URP gives renderers no probe covers: RenderSettings' generated skybox reflection
+        (m_DefaultReflectionMode 0, a cubemap Unity bakes from the skybox into the scene) or its custom
+        cubemap (mode 1), with m_ReflectionIntensity. Faces as in probes(). False where the scene has
+        none (02 and 04 have no skybox material: nothing to reflect), None if it couldn't be decoded."""
+        for o in by_type["RenderSettings"]:
+            tt = o.read_typetree()
+            r = o.read()
+            field = "m_CustomReflection" if tt.get("m_DefaultReflectionMode") == 1 else "m_GeneratedSkyboxReflection"
+            cube = try_deref(getattr(r, field, None)) if getattr(r, field, None) is not None else None
+            if cube is None:
+                return False
+            faces = self.cubemap_faces(cube)
+            if faces is None:
+                return None
+            return {"faces": faces, "intensity": float(tt.get("m_ReflectionIntensity", 1.0)),
+                    "cubemap": cube.read().m_Name or field}
+        return None
+
     def probes(self, by_type) -> list[dict]:
-        """Reflection probes with custom cubemaps: position (glTF space), box, intensity and the six faces
-        (+X, -X, +Y, -Y, +Z, -Z in Unity's axes) as glTF image indices. The PBR lightbake variants
-        (RS_LightBake_Ref, RS_FlowerSeal) reflect them."""
+        """Reflection probes: position (glTF space), box, intensity, importance and the six faces (+X, -X,
+        +Y, -Y, +Z, -Z in Unity's axes) as glTF image indices. Custom probes (m_Mode 2) carry their
+        cubemap, baked ones (0) theirs; realtime ones (1) have none (the engine renders them at run time:
+        stages 01 and 18 refresh every frame) and get "realtime" with their capture settings instead. The
+        URP Lit variants (RS_LightBake_Ref, RS_FlowerSeal, RS_Glass, RS_Ocean) reflect them."""
         out = []
         for o in by_type["ReflectionProbe"]:
             tt = o.read_typetree()
             go = o.read().m_GameObject.read()
-            cube = try_deref(o.read().m_CustomBakedTexture) if tt.get("m_Mode") == 2 else None
-            if not go.m_IsActive or not tt.get("m_Enabled") or cube is None:
+            if not go.m_IsActive or not tt.get("m_Enabled"):
                 continue
-            faces = self.cubemap_faces(cube)
-            if faces is None:
-                continue
+            mode = tt.get("m_Mode")
+            realtime = None
+            faces = None
+            if mode == 1:
+                c = tt["m_BackGroundColor"]
+                realtime = {"resolution": int(tt.get("m_Resolution", 128)), "near": float(tt["m_NearClip"]),
+                            "far": float(tt["m_FarClip"]), "clearFlags": int(tt["m_ClearFlags"]),
+                            "background": [round(float(c[k]), 6) for k in "rgba"],
+                            "cullingMask": int(tt["m_CullingMask"]["m_Bits"]), "hdr": bool(tt.get("m_HDR", 1)),
+                            "refreshMode": int(tt.get("m_RefreshMode", 0)),
+                            "renderDynamicObjects": bool(tt.get("m_RenderDynamicObjects", 0))}
+                cube = None
+            else:
+                cube = try_deref(o.read().m_CustomBakedTexture if mode == 2 else o.read().m_BakedTexture)
+                if cube is None:
+                    continue
+                faces = self.cubemap_faces(cube)
+                if faces is None:
+                    continue
             tr = go.m_Transform.read()
             # world position: walk up the hierarchy (probes sit under plain transforms)
             m = np.eye(4)
@@ -424,20 +464,30 @@ class StageExporter:
                 m = trs_mat([lp.x, lp.y, lp.z], [lr.x, lr.y, lr.z, lr.w], [ls.x, ls.y, ls.z]) @ m
                 t = try_deref(t.m_Father).read() if t.m_Father.m_PathID else None
             pos = UA.unity_to_gltf_t(m[:3, 3] + np.array([tt["m_BoxOffset"][k] for k in "xyz"]))
-            out.append({"name": go.m_Name, "position": [round(float(x), 4) for x in pos],
-                        "boxSize": [round(float(tt["m_BoxSize"][k]), 4) for k in "xyz"],
-                        "intensity": float(tt.get("m_IntensityMultiplier", 1.0)), "faces": faces,
-                        "cubemap": cube.read().m_Name})
+            entry = {"name": go.m_Name, "position": [round(float(x), 4) for x in pos],
+                     "boxSize": [round(float(tt["m_BoxSize"][k]), 4) for k in "xyz"],
+                     "intensity": float(tt.get("m_IntensityMultiplier", 1.0)),
+                     "importance": int(tt.get("m_Importance", 1))}
+            if realtime:
+                # the engine renders a realtime probe from its transform, not from the box centre
+                realtime["origin"] = [round(float(x), 4) for x in UA.unity_to_gltf_t(m[:3, 3])]
+                entry["realtime"] = realtime
+            else:
+                entry["faces"] = faces
+                entry["cubemap"] = cube.read().m_Name
+            out.append(entry)
         return out
 
     def cubemap_faces(self, cube_r) -> list[int] | None:
-        """Decode a Cubemap's six mip-0 faces (ASTC only, what the iOS bundles use) into glTF images."""
+        """Decode a Cubemap's six mip-0 faces into glTF images: ASTC (the probes) or uncompressed RGB24 /
+        RGBA32 (the generated skybox reflections of some scenes)."""
         import texture2ddecoder
         from PIL import Image
         c = cube_r.read()
         fmt = int(c.m_TextureFormat)
         astc = {48: 4, 49: 5, 50: 6, 51: 8, 52: 10, 53: 12}.get(fmt)
-        if astc is None:
+        raw = {3: ("RGB", 3), 4: ("RGBA", 4)}.get(fmt)  # TextureFormat.RGB24, RGBA32
+        if astc is None and raw is None:
             self.notes.append(f"cubemap {c.m_Name}: format {fmt} not decoded")
             return None
         data = bytes(c.image_data or b"")
@@ -446,15 +496,22 @@ class StageExporter:
             from UnityPy.helpers import ResourceReader
             data = bytes(ResourceReader.get_resource_data(sd.path, c.object_reader.assets_file, sd.offset, sd.size))
         w, h, mips = c.m_Width, c.m_Height, max(1, c.m_MipCount)
-        blocks = lambda n: (n + astc - 1) // astc  # noqa: E731
-        face_bytes = sum(blocks(max(1, w >> i)) * blocks(max(1, h >> i)) * 16 for i in range(mips))
+        if raw:
+            level = lambda i: max(1, w >> i) * max(1, h >> i) * raw[1]  # noqa: E731
+        else:
+            blocks = lambda n: (n + astc - 1) // astc  # noqa: E731
+            level = lambda i: blocks(max(1, w >> i)) * blocks(max(1, h >> i)) * 16  # noqa: E731
+        face_bytes = sum(level(i) for i in range(mips))
         if len(data) < 6 * face_bytes:
             self.notes.append(f"cubemap {c.m_Name}: {len(data)} bytes for 6 x {face_bytes}")
             return None
         out = []
         for f in range(6):
-            mip0 = data[f * face_bytes: f * face_bytes + blocks(w) * blocks(h) * 16]
-            img = Image.frombuffer("RGBA", (w, h), texture2ddecoder.decode_astc(mip0, w, h, astc, astc), "raw", "BGRA")
+            mip0 = data[f * face_bytes: f * face_bytes + level(0)]
+            if raw:
+                img = Image.frombuffer(raw[0], (w, h), mip0, "raw", raw[0]).convert("RGBA")
+            else:
+                img = Image.frombuffer("RGBA", (w, h), texture2ddecoder.decode_astc(mip0, w, h, astc, astc), "raw", "BGRA")
             buf = io.BytesIO()
             img.save(buf, format="PNG")  # rows as stored (bottom-up in Unity's convention)
             g = self.out.g
