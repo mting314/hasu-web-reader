@@ -5,8 +5,8 @@ export const MEMBER_COLORS: Record<number, string> = {
   1041: "#a2d7dd", 1042: "#fad764", 1043: "#9d8de2",
   1051: "#1ebecd", 1052: "#f08a5d",
   // the 106th term, by their costumes' character ids (9012 = masterdata 1054, 9013 = 1055); the masterdata has
-  // only a placeholder grey, these are llernote's (data/character-info.json)
-  9012: "#ff9900", 9013: "#eefbc3",
+  // only a placeholder grey, these are the official site's member icons' (its Izumi icon is 1051's colour exactly)
+  9012: "#ff9300", 9013: "#cfed7d",
 };
 
 /** Each member's name in English (the Fes×LIVE browser, the cast editor). */

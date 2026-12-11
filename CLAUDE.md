@@ -1274,8 +1274,12 @@ work, and the traps:
   worn, plus `EXTRA_COSTUMES`: story costumes the table omits. Those are the 106th term's winter uniforms,
   filed under NPC ids (`3d_costume_1001901201` Maika = 9012, `1001901301` Aoi = 9013; masterdata characters
   1054/1055). They joined after the last recorded live, so they appear only as cast picks (`CAST_NAMES_EN`,
-  `?cast=` letters `l`/`m`, an initial in place of the symbol the game has only for members, colours from
-  llernote). Their prefabs carry every component a member's does (ExpressionSettings, SubBoneReference, the
+  `?cast=` letters `l`/`m`). The game's `charasymbol` atlas has symbols for the 11 members only (and a
+  `mob` one), and llernote has none for them either, so `live/icons/icon_charasymbol_9012/9013.png` are made
+  from the official site's member icons (`lovelive-anime.jp/hasunosora/shared/img/member/12_icon.png`, 13;
+  fetched with the site as Referer, else 403) in the game's style: the white symbol at 0.95 scale on an 80 px
+  disk of the icon's colour, which reproduces Izumi's game symbol from the site's 11. Those colours (Maika
+  `#ff9300`, Aoi `#cfed7d`) are their member colours; the site's Izumi is exactly 1051's. Their prefabs carry every component a member's does (ExpressionSettings, SubBoneReference, the
   same sub-bone order). Labels are the masterdata series names ("Live costume 01"): nothing in the data gives a costume
   its own title or song, and naming them after the songs a live shows them in is wrong (unit costumes
   appear in other songs), so don't. Re-run after exporting costumes, lives or thumbnails.

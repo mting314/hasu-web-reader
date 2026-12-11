@@ -140,7 +140,8 @@ live/
   cover/<name>.webp                         the streams' full-screen stills, recovered from the videos
                                             (both: scripts/withmeets_tv_images.py)
   item/<itemId>/<itemId>.glb, item/items.json   hand items (43)
-  icons/icon_charasymbol_<charId>.png           minimap icons
+  icons/icon_charasymbol_<charId>.png           minimap icons (9012 Maika and 9013 Aoi: made from the
+                                                official site's member icons, for the cast editor)
   thumbnails/<uuid>.webp                        archive thumbnails
   effect_forms.json
 ```

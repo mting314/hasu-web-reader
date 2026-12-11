@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Check, Loader2, RotateCcw, Shirt, Users, X } from "lucide-react";
 import { assetUrl } from "../remoteAssets";
-import { CAST_NAMES_EN, MEMBER_COLORS, MEMBER_NAMES_EN } from "./memberColors";
+import { CAST_NAMES_EN, MEMBER_COLORS } from "./memberColors";
 import { CostumePreview } from "./costumePreview";
 import { isTouch, type LiveStage } from "./LiveStage";
 import { characterOf, loadCostumeCatalog, rigKey, type CastOverride, type CatalogCostume, type CostumeCatalog } from "./wardrobe";
@@ -36,20 +36,10 @@ const nameOf = (cid: number, fallback = `#${cid}`) => CAST_NAMES_EN[cid] ?? fall
 const thumbUrl = (id: string) => assetUrl(`/assets/live/costume-thumb/${id}.webp`);
 
 /**
- * A member's symbol (the minimap's icon_charasymbol), on her colour while it loads. The game has symbols
- * for the members only, so anyone else gets her initial.
+ * A member's symbol (the minimap's icon_charasymbol), on her colour while it loads. The game has symbols for
+ * the 11 members only; Maika's and Aoi's (9012, 9013) are made in the same style from the official site's.
  */
 function MemberIcon({ cid, size = 16 }: { cid: number; size?: number }) {
-  if (!(cid in MEMBER_NAMES_EN)) {
-    return (
-      <span
-        className="flex shrink-0 items-center justify-center rounded-full font-bold text-slate-900"
-        style={{ width: size, height: size, fontSize: size * 0.6, background: MEMBER_COLORS[cid] }}
-      >
-        {nameOf(cid)[0]}
-      </span>
-    );
-  }
   return (
     <img
       src={assetUrl(`/assets/live/icons/icon_charasymbol_${cid}.png`)}
