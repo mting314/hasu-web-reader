@@ -235,16 +235,17 @@ BONES = ["Hips", "LeftUpperLeg", "RightUpperLeg", "LeftLowerLeg", "RightLowerLeg
 ROOT_T, ROOT_Q, GOALS, MUSCLE_BASE, FINGER_BASE = 7, 10, 14, 42, 97
 GOAL_NAMES = ["LeftFoot", "RightFoot", "LeftHand", "RightHand"]
 
-# Body muscles in channel order -> (bone, axis); axis 0 = x (twist/roll), 1 = y, 2 = z.
+# Body muscles in channel order -> (bone, axis); axis 0 = x (twist/roll), 1 = y, 2 = z. The foot has no
+# roll: its "Twist In-Out" is Unity's FootInOut, on y (the Avatars give x no range: 0°/0°, y ±30°).
 MUSCLES = [
     ("Spine", 2), ("Spine", 1), ("Spine", 0), ("Chest", 2), ("Chest", 1), ("Chest", 0),
     ("UpperChest", 2), ("UpperChest", 1), ("UpperChest", 0), ("Neck", 2), ("Neck", 1), ("Neck", 0),
     ("Head", 2), ("Head", 1), ("Head", 0), ("LeftEye", 2), ("LeftEye", 1), ("RightEye", 2), ("RightEye", 1),
     ("Jaw", 2), ("Jaw", 1),
     ("LeftUpperLeg", 2), ("LeftUpperLeg", 1), ("LeftUpperLeg", 0), ("LeftLowerLeg", 2), ("LeftLowerLeg", 0),
-    ("LeftFoot", 2), ("LeftFoot", 0), ("LeftToes", 2),
+    ("LeftFoot", 2), ("LeftFoot", 1), ("LeftToes", 2),
     ("RightUpperLeg", 2), ("RightUpperLeg", 1), ("RightUpperLeg", 0), ("RightLowerLeg", 2), ("RightLowerLeg", 0),
-    ("RightFoot", 2), ("RightFoot", 0), ("RightToes", 2),
+    ("RightFoot", 2), ("RightFoot", 1), ("RightToes", 2),
     ("LeftShoulder", 2), ("LeftShoulder", 1), ("LeftUpperArm", 2), ("LeftUpperArm", 1), ("LeftUpperArm", 0),
     ("LeftLowerArm", 2), ("LeftLowerArm", 0), ("LeftHand", 2), ("LeftHand", 1),
     ("RightShoulder", 2), ("RightShoulder", 1), ("RightUpperArm", 2), ("RightUpperArm", 1), ("RightUpperArm", 0),
@@ -343,6 +344,11 @@ class Avatar:
         self.left_hand, self.right_hand = hand("m_LeftHand"), hand("m_RightHand")
         self.mass = h["m_HumanBoneMass"]
         self.scale = h["m_Scale"]
+        # Avatar "Upper Arm / Lower Arm / Upper Leg / Lower Leg Twist": the share of a limb bone's own
+        # twist it keeps; the rest goes on to its child (TWIST_CHAIN). 398 of the 415 body Avatars have
+        # (1, 0, 1, 0), 13 have 0.5 everywhere and 4 (1, 0, 0, 1).
+        self.twist = {"UpperArm": h["m_ArmTwist"], "LowerArm": h["m_ForeArmTwist"],
+                      "UpperLeg": h["m_UpperLegTwist"], "LowerLeg": h["m_LegTwist"]}
         self.hips = self.bone_index[0]
 
     def bone_node(self, bone: str) -> int:
@@ -381,6 +387,31 @@ class Avatar:
         return num / den, mat_to_quat(np.stack([right, up, fwd], axis=1))
 
 
+# (bone, child, Avatar twist setting) in the order Unity passes twist down the limb
+TWIST_CHAIN = [(f"{side}{bone}", f"{side}{child}", bone) for side in ("Left", "Right")
+               for bone, child in (("UpperArm", "LowerArm"), ("LowerArm", "Hand"), ("UpperLeg", "LowerLeg"),
+                                   ("LowerLeg", "Foot"))]
+
+
+def distribute_twist(av: "Avatar", local_r: np.ndarray, roll: dict[int, np.ndarray]) -> None:
+    """Unity's twist distribution, in place on local rotations [..., human nodes, 4].
+
+    roll: node -> the roll (twist) angle its own twist muscle applied, radians (ZYRoll's x term, the last
+    rotation in the bone's muscle frame, about post * x). A limb bone keeps the share `twist` of that roll
+    and hands the rest to its child, about the same axis, so the child's world rotation stays put.
+    """
+    for bone, child, setting in TWIST_CHAIN:
+        keep = av.twist[setting]
+        b, c = av.bone_node(bone), av.bone_node(child)
+        if keep >= 1 or b < 0 or c < 0 or b not in roll:
+            continue
+        axis = qrot(av.axes[av.h_axes_id[b]].post, np.array([1.0, 0.0, 0.0]))  # roll axis, bone frame
+        half = 0.5 * (1 - keep) * roll[b]
+        q = np.concatenate([axis * np.sin(half)[..., None], np.cos(half)[..., None]], axis=-1)
+        local_r[..., b, :] = qmul(local_r[..., b, :], qconj(q))
+        local_r[..., c, :] = qmul(q, local_r[..., c, :])
+
+
 class HumanoidBaker:
     """Turns humanoid clip channels into per-node local transforms of an Avatar's skeleton."""
 
@@ -404,12 +435,16 @@ class HumanoidBaker:
         ch = {a: values[i] for i, a in enumerate(attrs)}
         nf = len(times)
         local_r = np.repeat(av.h_r[None], nf, axis=0)
+        roll: dict[int, np.ndarray] = {}
         for node, chans in self.driven.items():
             m = np.zeros((nf, 3))
             for attr, axis in chans:
                 if attr in ch:
                     m[:, axis] = ch[attr]
-            local_r[:, node] = axes_unproject(av.axes[av.h_axes_id[node]], m)
+            ax = av.axes[av.h_axes_id[node]]
+            local_r[:, node] = axes_unproject(ax, m)
+            roll[node] = np.where(m[:, 0] >= 0, m[:, 0] * ax.hi[0], -m[:, 0] * ax.lo[0]) * ax.sgn[0]
+        distribute_twist(av, local_r, roll)
 
         root_t = np.stack([ch.get(ROOT_T + k, np.zeros(nf)) for k in range(3)], axis=1) * av.scale
         root_q = qnorm(np.stack([ch.get(ROOT_Q + k, np.full(nf, 1.0 if k == 3 else 0.0)) for k in range(4)], axis=1))

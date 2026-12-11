@@ -472,6 +472,20 @@ root motion and IK goals, not bone transforms. `scripts/unity_assets.py` does it
   container `__scsch011kahdea.fbx`). Per bone: `preQ · ZYRoll(tan(½·angle)) · conj(postQ)`, with
   the muscle → angle from its limits. The hips come from RootT/RootQ, which describe the
   centre of mass and a body frame built from the legs and arms.
+- **Twist distribution** (`distribute_twist`): each limb bone keeps its Avatar's share of its own roll
+  (the twist muscle's angle, ZYRoll's x term, about `postQ · x`) and turns its child by the rest about the
+  same axis, so the child's world rotation stays put. The shares are the Avatar's Upper Arm / Lower Arm /
+  Upper Leg / Lower Leg Twist (`m_ArmTwist`, `m_ForeArmTwist`, `m_UpperLegTwist`, `m_LegTwist`): (1, 0, 1,
+  0) on 398 of the 415 body Avatars, so the forearm and shin twist muscles turn the hand and foot, not the
+  forearm and shin (0.5 everywhere on 13, (1, 0, 0, 1) on 4; `src/live/avatarTwist.ts`). A bone passes
+  on only its own roll, not what it received. The foot's "Twist In-Out" is Unity's FootInOut, on **y**:
+  the Avatars give its x no range, and mapping it to x (as before 2026-12-11) dropped every foot twist.
+  Checked with Unity 2022.3's `HumanPoseHandler.SetHumanPose` on three Avatars (one of each setting): every
+  human bone within 0.04°, joints within 0.3 cm (`.inspect-tmp/unity-bundles`). Before the fix the
+  forearms of 22,896 of the store's 25,330 clips were off by over 20° (worst 235°, `m_00_02350@a`), and
+  260 clips lost over 20° of foot twist (worst 73°, `m_00_50322@o`). The live viewer's `humanoid.ts` does
+  the same; its older avatar files have no `twist` and the foot twist on x, so it looks the shares up by
+  Avatar name and moves muscles 27 and 35 to y itself.
 - The output uses the same Unity → glTF convention as the costume GLBs (`t: (-x, y, z)`,
   `q: (x, -y, -z, w)`).
 

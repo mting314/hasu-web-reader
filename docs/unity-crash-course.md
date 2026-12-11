@@ -196,8 +196,12 @@ Turning a muscle value into a bone rotation (`axes_unproject` in `unity_assets.p
    tangents `h = tan(sgn · angle / 2)`:
    `q = normalize(hx, hy + hx·hz, hz − hx·hy, 1)`. Unity calls this a "ZY roll".
 3. The bone's local rotation is `preQ · q · conj(postQ)`.
+4. Twist distribution: an arm or leg bone keeps only its Avatar's share of the twist angle from step 1
+   and passes the rest to its child, about the same axis (`distribute_twist`; on most Avatars the forearm
+   and shin keep none, so their twist muscles turn the hand and foot).
 
-Bones without muscles keep their rest rotation.
+Bones without muscles keep their rest rotation. The foot has no twist axis: its "Twist In-Out" muscle
+turns it about y.
 
 ## 6. AnimationClips on disk
 
