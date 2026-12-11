@@ -46,6 +46,8 @@ export const LIVE_ID_RE = /^(fes|wm)-\d{8}(-\d)?$/;
 export const CAST_RE = /^[0-9A-Za-z!@.]{1,300}$/;
 /** The viewer's `hide` parameter (wardrobe.ts: the hidden members' letters). */
 export const HIDE_RE = /^[a-z]{1,26}$/;
+/** The viewer's `view` parameter: a camera preset, the broadcast's cameras or the game's Arena / Stand view. */
+export const CAMERA_VIEWS = new Set(["front", "back", "left", "right", "top", "onair", "arena", "stand"]);
 export const SHARE_LIMITS = {
   clipBytes: 10_000_000, // 15 s at the viewer's preview bitrate is ~8 MB
   thumbBytes: 1_000_000,
@@ -110,10 +112,19 @@ export function validateShareRequest(body, limits = SHARE_LIMITS) {
     return { ok: false, reason: "bad hide" };
   }
   const hide = typeof body.hide === "string" ? body.hide : undefined;
+  if (body.stage !== undefined && body.stage !== null && typeof body.stage !== "boolean") return { ok: false, reason: "bad stage" };
+  const stage = body.stage === true || undefined;
+  if (body.cameraView !== undefined && body.cameraView !== null && !CAMERA_VIEWS.has(body.cameraView)) {
+    return { ok: false, reason: "bad camera view" };
+  }
+  const cameraView = typeof body.cameraView === "string" ? body.cameraView : undefined;
   if (addAudio && mime !== "video/mp4") return { ok: false, reason: "audio is only added to MP4 clips" };
   return {
     ok: true,
-    share: { live, t: Math.round(t * 1000) / 1000, seconds: Math.round(seconds * 10) / 10, mime, width, height, title, view, addAudio, cast, hide },
+    share: {
+      live, t: Math.round(t * 1000) / 1000, seconds: Math.round(seconds * 10) / 10, mime, width, height, title, view, addAudio,
+      cast, hide, stage, cameraView,
+    },
   };
 }
 
@@ -227,6 +238,9 @@ export function clipUrl(base, meta, id) {
     if (meta.cast && CAST_RE.test(meta.cast)) url.searchParams.set("cast", meta.cast);
     // and the members it left out
     if (meta.hide && HIDE_RE.test(meta.hide)) url.searchParams.set("hide", meta.hide);
+    // and how it was filmed: the 3D venue and the camera view
+    if (meta.stage === true) url.searchParams.set("stage", "1");
+    if (CAMERA_VIEWS.has(meta.cameraView)) url.searchParams.set("view", meta.cameraView);
     url.searchParams.set("clip", id);
   }
   // readable like the viewer's own links (wardrobe.writeCast)

@@ -80,12 +80,20 @@ export interface ShareRequest {
   cast?: string;
   /** The hidden members as in the page's `hide` parameter (wardrobe.ts), so the link leaves the same slots empty. */
   hide?: string;
+  /** The page's `stage=1` and `view` parameters, so the link opens the venue and camera the clip was filmed with. */
+  stage?: boolean;
+  cameraView?: string;
 }
 
 /** The cast the page is showing (wardrobe.writeCast keeps it in the address bar), or undefined. */
 export const currentCast = (): string | undefined => new URLSearchParams(window.location.search).get("cast") || undefined;
 /** The members the page hides (wardrobe.writeHidden keeps them in the address bar), or undefined. */
 export const currentHide = (): string | undefined => new URLSearchParams(window.location.search).get("hide") || undefined;
+/** The page's `stage` and `view` parameters (LiveViewer keeps them in the address bar), for a share request. */
+export const currentLook = (): { stage?: boolean; cameraView?: string } => {
+  const q = new URLSearchParams(window.location.search);
+  return { ...(q.get("stage") === "1" ? { stage: true } : {}), ...(q.get("view") ? { cameraView: q.get("view")! } : {}) };
+};
 
 /**
  * A JPEG of the clip's first moments for the embed's still: the recorded clip is decoded in a detached

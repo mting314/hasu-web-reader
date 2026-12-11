@@ -1278,8 +1278,11 @@ of thumbnails, plus whose recorded motion drives the slot). `LiveStage.setCast` 
 carries them in one compact `?cast=` (`wardrobe.ts` has the codec: a token per member in index.json order,
 e.g. `319g1` = series 3019, Ginko, variant 01; `@e` = Sayaka's motion; 11 swaps fit in ~65 characters), so
 Share links keep the cast. Hidden members ride along in `?hide=` (their letters, `?hide=f` = Rurino;
-`parseHidden` / `writeHidden`): a link with it overrides the live's saved Show/hide choice, and the address
-bar then follows the toggles. A cast costume that can't load falls back to the recorded one. What makes it
+`parseHidden` / `writeHidden`): a link with it overrides the live's saved Show/hide choice for that visit
+(the saved one stays stored until the visitor toggles a member), and the address bar then follows the
+toggles. `?stage=1` (the 3D venue, which concerts otherwise open without: a ~33 MB download) and `?view=`
+(`back`/`left`/`right`/`top`, `onair`, `arena`, `stand`; front is the default) work the same way, so a link
+opens the way it was filmed; preview-clip links keep all four (the signer's `clipUrl`). A cast costume that can't load falls back to the recorded one. What makes it
 work, and the traps:
 - **Any avatar takes any recording.** Every live costume's avatar has the same humanoid bones and the
   same 16/26 sub-bone order (checked across characters), so the muscles drive any costume. A cast
