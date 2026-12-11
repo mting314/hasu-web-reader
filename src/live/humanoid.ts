@@ -27,7 +27,8 @@ export interface AvatarJson {
   muscles: ([number, number] | null)[];
   bones: Record<string, number>;
   mass: Record<string, number>;
-  segments: [string, string][];
+  /** Older files: the segment ends of the previous centre-of-mass rule (unused now, see MASS_POINT). */
+  segments?: [string, string][];
   /** Helper bones carried by the motion packet, in packet order. */
   subBones?: { move: string[]; rotate: string[] };
 }
@@ -100,6 +101,25 @@ export interface Pose {
   hipsT: Vec3;
 }
 
+/**
+ * Where each human bone's mass sits for Unity's body position (HumanPose.bodyPosition, the centre of mass): a
+ * weighted mix of joints (unity_assets.MASS_POINT; read off Unity 2022.3, exact to 0.0004 mm on three Avatars).
+ * The hips a third of the way to the spine, the upper chest at the mean of itself, the neck and the shoulders,
+ * head, hands, feet and toes at their joint, other bones halfway to their child, and the left forearm halfway
+ * between the left upper arm and the wrist (Unity's quirk; the right one is elbow-wrist).
+ */
+const MASS_POINT: Record<string, Record<string, number>> = {
+  Hips: { Hips: 2 / 3, Spine: 1 / 3 }, Spine: { Spine: 0.5, Chest: 0.5 }, Chest: { Chest: 0.5, UpperChest: 0.5 },
+  UpperChest: { UpperChest: 0.25, Neck: 0.25, LeftShoulder: 0.25, RightShoulder: 0.25 },
+  Neck: { Neck: 0.5, Head: 0.5 }, Head: { Head: 1 },
+  ...Object.fromEntries(["Left", "Right"].flatMap((s) => [
+    [`${s}UpperLeg`, { [`${s}UpperLeg`]: 0.5, [`${s}LowerLeg`]: 0.5 }], [`${s}LowerLeg`, { [`${s}LowerLeg`]: 0.5, [`${s}Foot`]: 0.5 }],
+    [`${s}Foot`, { [`${s}Foot`]: 1 }], [`${s}Toes`, { [`${s}Toes`]: 1 }],
+    [`${s}Shoulder`, { [`${s}Shoulder`]: 0.5, [`${s}UpperArm`]: 0.5 }], [`${s}UpperArm`, { [`${s}UpperArm`]: 0.5, [`${s}LowerArm`]: 0.5 }],
+    [`${s}LowerArm`, { [s === "Left" ? `${s}UpperArm` : `${s}LowerArm`]: 0.5, [`${s}Hand`]: 0.5 }], [`${s}Hand`, { [`${s}Hand`]: 1 }],
+  ])),
+};
+
 /** HumanTrait indexes of "Left/Right Foot Twist In-Out": Unity's FootInOut, on the foot's y axis (its x has no
  *  range). Avatar files written before unity_assets.MUSCLES was fixed map them to x, which turned nothing. */
 const FOOT_TWIST = new Set([27, 35]);
@@ -118,7 +138,8 @@ export class HumanoidSolver {
   private zeroed: Set<number>;
   /** Human nodes whose transforms are forced to identity (the hips' ancestors). */
   readonly hipsAncestors: ReadonlySet<number>;
-  private massBones: { b: number; child: number | null; m: number }[] = [];
+  /** Per bone with mass: its weight and the joints (node, share) its mass point mixes. */
+  private massBones: { m: number; ends: [number, number][] }[] = [];
 
   /** distributeTwist false: the muscles come from rotations whose twist is already placed (the 2023 SyncMotionData
    *  lives, index.json twistDistribution false: the game showed those rotations as they were). */
@@ -146,12 +167,12 @@ export class HumanoidSolver {
     this.zeroed = new Set([av.hips]);
     for (let p = av.nodes[av.hips].parent; p >= 0; p = av.nodes[p].parent) this.zeroed.add(p);
     this.hipsAncestors = new Set([...this.zeroed].filter((i) => i !== av.hips));
-    const childOf = new Map(av.segments);
     for (const [b, node] of Object.entries(av.bones)) {
       const m = av.mass[b] ?? 0;
       if (m <= 0) continue;
-      const c = childOf.get(b);
-      this.massBones.push({ b: node, child: c !== undefined && av.bones[c] !== undefined ? av.bones[c] : null, m });
+      const ends = Object.entries(MASS_POINT[b] ?? { [b]: 1 }).filter(([k]) => av.bones[k] !== undefined);
+      const total = ends.reduce((a, [, w]) => a + w, 0);
+      this.massBones.push({ m, ends: ends.length ? ends.map(([k, w]) => [av.bones[k], w / total]) : [[node, 1]] });
     }
   }
 
@@ -209,12 +230,11 @@ export class HumanoidSolver {
       }
     }
 
-    // Unity's body frame: mass-weighted segment midpoints + hips/shoulders orientation
+    // Unity's body frame: the mass-weighted centre (MASS_POINT) + hips/shoulders orientation
     let num: Vec3 = [0, 0, 0];
     let den = 0;
-    for (const { b, child, m } of this.massBones) {
-      const p = child !== null ? scale(add(gt[b], gt[child]), 0.5) : gt[b];
-      num = add(num, scale(p, m));
+    for (const { m, ends } of this.massBones) {
+      for (const [n, w] of ends) num = add(num, scale(gt[n], m * w));
       den += m;
     }
     const com = scale(num, 1 / den);

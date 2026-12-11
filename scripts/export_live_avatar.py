@@ -100,7 +100,6 @@ def export(costume: str, index: UA.BundleIndex, rows, by_cab, out: Path) -> Path
         "muscles": muscles,
         "bones": bones,
         "mass": {b: float(av.mass[i]) for i, b in enumerate(UA.BONES) if av.bone_index[i] >= 0},
-        "segments": [[b, c] for b, c in UA.SEGMENT_CHILD.items()],
         # share of each limb bone's roll it keeps (upper arm, lower arm, upper leg, lower leg; distribute_twist)
         "twist": [round(float(av.twist[k]), 4) for k in ("UpperArm", "LowerArm", "UpperLeg", "LowerLeg")],
         # helper bones whose local transforms the motion packet carries (16 positions, 26 rotations)

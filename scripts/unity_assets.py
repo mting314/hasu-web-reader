@@ -280,12 +280,22 @@ FINGERS = ["Thumb", "Index", "Middle", "Ring", "Little"]
 FINGER_MUSCLES = [(hand, f, ph, ax) for hand in ("Left", "Right") for f in FINGERS
                   for ph, ax in ((0, 2), (0, 1), (1, 2), (2, 2))]
 
-# Segment end used for the center-of-mass computation (mass-weighted segment midpoints).
-SEGMENT_CHILD = {"Hips": "Spine", "Spine": "Chest", "Chest": "UpperChest", "UpperChest": "Neck", "Neck": "Head",
-                 "LeftUpperLeg": "LeftLowerLeg", "LeftLowerLeg": "LeftFoot", "LeftFoot": "LeftToes",
-                 "RightUpperLeg": "RightLowerLeg", "RightLowerLeg": "RightFoot", "RightFoot": "RightToes",
-                 "LeftShoulder": "LeftUpperArm", "LeftUpperArm": "LeftLowerArm", "LeftLowerArm": "LeftHand",
-                 "RightShoulder": "RightUpperArm", "RightUpperArm": "RightLowerArm", "RightLowerArm": "RightHand"}
+# Where each human bone's mass sits for Unity's body position (the centre of mass HumanPose.bodyPosition is):
+# a weighted mix of joint positions. Read off Unity 2022.3 (HumanPoseHandler.SetHumanPose's bodyPosition is
+# linear in the posed joints; a least-squares fit over 200 frames, then confirmed on two more Avatars to 0.0004 mm):
+# the hips a third of the way to the spine, the upper chest at the mean of itself, the neck and the shoulders,
+# head, hands, feet and toes at their joint, every other bone halfway to its child, and the LEFT forearm halfway
+# between the left upper arm (not the elbow) and the wrist (Unity's own quirk: the right one is elbow-wrist).
+MASS_POINT = {
+    "Hips": {"Hips": 2 / 3, "Spine": 1 / 3}, "Spine": {"Spine": 0.5, "Chest": 0.5}, "Chest": {"Chest": 0.5, "UpperChest": 0.5},
+    "UpperChest": {"UpperChest": 0.25, "Neck": 0.25, "LeftShoulder": 0.25, "RightShoulder": 0.25},
+    "Neck": {"Neck": 0.5, "Head": 0.5}, "Head": {"Head": 1.0},
+    **{f"{s}{b}": v for s in ("Left", "Right") for b, v in (
+        ("UpperLeg", {f"{s}UpperLeg": 0.5, f"{s}LowerLeg": 0.5}), ("LowerLeg", {f"{s}LowerLeg": 0.5, f"{s}Foot": 0.5}),
+        ("Foot", {f"{s}Foot": 1.0}), ("Toes", {f"{s}Toes": 1.0}), ("Shoulder", {f"{s}Shoulder": 0.5, f"{s}UpperArm": 0.5}),
+        ("UpperArm", {f"{s}UpperArm": 0.5, f"{s}LowerArm": 0.5}),
+        ("LowerArm", {f"{s}UpperArm" if s == "Left" else f"{s}LowerArm": 0.5, f"{s}Hand": 0.5}), ("Hand", {f"{s}Hand": 1.0}))},
+}
 
 
 @dataclass
@@ -367,15 +377,15 @@ class Avatar:
         return gt, gr
 
     def body_frame(self, gt: np.ndarray):
-        """Unity's body root: mass-weighted segment-midpoint center of mass + hips/shoulders frame."""
+        """Unity's body root: the mass-weighted centre (MASS_POINT) + hips/shoulders frame."""
         pos = {BONES[b]: gt[n] for b, n in enumerate(self.bone_index) if n >= 0}
         num, den = np.zeros(3), 0.0
         for b, n in enumerate(self.bone_index):
             if n < 0 or self.mass[b] == 0:
                 continue
-            name = BONES[b]
-            child = SEGMENT_CHILD.get(name)
-            p = (pos[name] + pos[child]) / 2 if child in pos else pos[name]
+            ends = {k: w for k, w in MASS_POINT.get(BONES[b], {BONES[b]: 1.0}).items() if k in pos}
+            total = sum(ends.values())
+            p = sum(pos[k] * w for k, w in ends.items()) / total
             num += self.mass[b] * p
             den += self.mass[b]
         up = (pos["LeftUpperArm"] + pos["RightUpperArm"]) / 2 - (pos["LeftUpperLeg"] + pos["RightUpperLeg"]) / 2

@@ -480,7 +480,15 @@ root motion and IK goals, not bone transforms. `scripts/unity_assets.py` does it
 - `Avatar` + `HumanoidBaker`: Unity's humanoid math on a reference Avatar (Kaho's body rig,
   container `__scsch011kahdea.fbx`). Per bone: `preQ · ZYRoll(tan(½·angle)) · conj(postQ)`, with
   the muscle → angle from its limits. The hips come from RootT/RootQ, which describe the
-  centre of mass and a body frame built from the legs and arms.
+  centre of mass and a body frame built from the legs and arms. The centre of mass is a mass-weighted mix of
+  joints (`MASS_POINT`), read off Unity's own solve by least squares (bodyPosition is linear in the posed
+  joints): the hips a third of the way to the spine, the upper chest at the mean of itself, the neck and both
+  shoulders, head, hands, feet and toes at their joint, other bones halfway to their child, and the **left**
+  forearm halfway between the left upper arm and the wrist (Unity's quirk; the right one is elbow to wrist).
+  Exact to 0.0004 mm on three Avatars; the midpoint rule it replaced put the hips up to 3 mm off. The body
+  frame (up = upper arms' midpoint − upper legs' midpoint, right = both left-to-right vectors summed) matches
+  bodyRotation to 0.014° rms but up to 0.11° of yaw (correlated with spine twist, unexplained), which leaves
+  joints within 0.003 mm median, 0.8 mm worst over 200 frames.
 - **Twist distribution** (`distribute_twist`): each limb bone keeps its Avatar's share of its own roll
   (the twist muscle's angle, ZYRoll's x term, about `postQ · x`) and turns its child by the rest about the
   same axis, so the child's world rotation stays put. The shares are the Avatar's Upper Arm / Lower Arm /
@@ -490,7 +498,7 @@ root motion and IK goals, not bone transforms. `scripts/unity_assets.py` does it
   on only its own roll, not what it received. The foot's "Twist In-Out" is Unity's FootInOut, on **y**:
   the Avatars give its x no range, and mapping it to x (as before 2026-12-11) dropped every foot twist.
   Checked with Unity 2022.3's `HumanPoseHandler.SetHumanPose` on three Avatars (one of each setting): every
-  human bone within 0.04°, joints within 0.3 cm (`.inspect-tmp/unity-bundles`). Before the fix the
+  human bone within 0.04°, joints within 0.08 mm on those frames (`.inspect-tmp/unity-bundles`). Before the fix the
   forearms of 22,896 of the store's 25,330 clips were off by over 20° (worst 235°, `m_00_02350@a`), and
   260 clips lost over 20° of foot twist (worst 73°, `m_00_50322@o`). The live viewer's `humanoid.ts` does
   the same; its older avatar files have no `twist` and the foot twist on x, so it looks the shares up by
