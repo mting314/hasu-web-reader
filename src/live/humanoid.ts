@@ -8,12 +8,18 @@
  * Quaternions are [x, y, z, w].
  */
 
+import { AVATAR_TWIST, DEFAULT_TWIST } from "./avatarTwist";
+
 export type Vec3 = [number, number, number];
 export type Quat = [number, number, number, number];
 
 export interface AvatarJson {
   costume: string;
   model: string;
+  /** The Avatar asset's name (avatarTwist.ts looks up older files' twist settings by it). */
+  avatar?: string;
+  /** [upper arm, lower arm, upper leg, lower leg] twist share kept (export_live_avatar.py; absent in older files). */
+  twist?: [number, number, number, number];
   scale: number;
   hips: number;
   nodes: { name: string; parent: number; t: Vec3; r: Quat; axes: number }[];
@@ -94,25 +100,48 @@ export interface Pose {
   hipsT: Vec3;
 }
 
+/** HumanTrait indexes of "Left/Right Foot Twist In-Out": Unity's FootInOut, on the foot's y axis (its x has no
+ *  range). Avatar files written before unity_assets.MUSCLES was fixed map them to x, which turned nothing. */
+const FOOT_TWIST = new Set([27, 35]);
+
+/** (bone, child, index into the twist settings), in the order Unity passes twist down a limb. */
+const TWIST_CHAIN: [string, string, number][] = ["Left", "Right"].flatMap((s) => [
+  [`${s}UpperArm`, `${s}LowerArm`, 0], [`${s}LowerArm`, `${s}Hand`, 1],
+  [`${s}UpperLeg`, `${s}LowerLeg`, 2], [`${s}LowerLeg`, `${s}Foot`, 3],
+] as [string, string, number][]);
+
 export class HumanoidSolver {
   readonly av: AvatarJson;
   private driven: { node: number; chans: [number, number][] }[] = [];
+  /** Limb bones that hand part of their roll to their child (unity_assets.distribute_twist). */
+  private twist: { b: number; c: number; pass: number; axis: Vec3; muscle: number }[] = [];
   private zeroed: Set<number>;
   /** Human nodes whose transforms are forced to identity (the hips' ancestors). */
   readonly hipsAncestors: ReadonlySet<number>;
   private massBones: { b: number; child: number | null; m: number }[] = [];
 
-  constructor(av: AvatarJson) {
+  /** distributeTwist false: the muscles come from rotations whose twist is already placed (the 2023 SyncMotionData
+   *  lives, index.json twistDistribution false: the game showed those rotations as they were). */
+  constructor(av: AvatarJson, distributeTwist = true) {
     this.av = av;
     const byNode = new Map<number, [number, number][]>();
     av.muscles.forEach((m, i) => {
       if (!m) return;
-      const [node, axis] = m;
+      const [node, mapped] = m;
+      const axis = FOOT_TWIST.has(i) ? 1 : mapped;
       if (av.nodes[node].axes < 0) return;
       if (!byNode.has(node)) byNode.set(node, []);
       byNode.get(node)!.push([i, axis]);
     });
     this.driven = [...byNode.entries()].map(([node, chans]) => ({ node, chans }));
+    const keep = av.twist ?? (av.avatar ? AVATAR_TWIST[av.avatar] : undefined) ?? DEFAULT_TWIST;
+    for (const [bone, child, k] of distributeTwist ? TWIST_CHAIN : []) {
+      const b = av.bones[bone], c = av.bones[child];
+      if (b === undefined || c === undefined || keep[k] >= 1 || av.nodes[b].axes < 0) continue;
+      const muscle = byNode.get(b)?.find(([, axis]) => axis === 0)?.[0]; // its twist (roll) muscle
+      if (muscle === undefined) continue;
+      this.twist.push({ b, c, pass: 1 - keep[k], axis: qrot(av.axes[av.nodes[b].axes].post, [1, 0, 0]), muscle });
+    }
     // the hips and every ancestor are posed at the origin when measuring the body frame
     this.zeroed = new Set([av.hips]);
     for (let p = av.nodes[av.hips].parent; p >= 0; p = av.nodes[p].parent) this.zeroed.add(p);
@@ -124,6 +153,12 @@ export class HumanoidSolver {
       const c = childOf.get(b);
       this.massBones.push({ b: node, child: c !== undefined && av.bones[c] !== undefined ? av.bones[c] : null, m });
     }
+  }
+
+  /** The roll angle (radians) a bone's twist muscle applies: ZYRoll's x term. */
+  private roll(axesIndex: number, m: number): number {
+    const ax = this.av.axes[axesIndex];
+    return (m >= 0 ? m * ax.max[0] : -m * ax.min[0]) * ax.sgn[0];
   }
 
   private unproject(axesIndex: number, m: Vec3): Quat {
@@ -146,6 +181,15 @@ export class HumanoidSolver {
       const m: Vec3 = [0, 0, 0];
       for (const [i, axis] of chans) m[axis] = muscles[i];
       localR[node] = this.unproject(av.nodes[node].axes, m);
+    }
+    // Unity's twist distribution: a limb bone keeps its Avatar's share of its own roll and turns its child
+    // by the rest, about the same axis (unity_assets.distribute_twist; matches HumanPoseHandler to 0.04 deg)
+    for (const { b, c, pass, axis, muscle } of this.twist) {
+      const half = 0.5 * pass * this.roll(av.nodes[b].axes, muscles[muscle]);
+      const s = Math.sin(half);
+      const q: Quat = [axis[0] * s, axis[1] * s, axis[2] * s, Math.cos(half)];
+      localR[b] = qmul(localR[b], qconj(q));
+      localR[c] = qmul(q, localR[c]);
     }
 
     // global pose with the hips (and ancestors) at the origin

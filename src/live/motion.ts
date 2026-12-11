@@ -57,6 +57,11 @@ export interface LiveIndex {
   dateTime?: { epochMsAtVideo0: number; utcOffsetMinutes: number };
   /** camera.json is written: the broadcast's switcher and camera tracks (alst_export.py). */
   camera?: boolean;
+  /**
+   * false: the motion comes from rotations whose twist is already placed (the 2023 SyncMotionData recordings,
+   * mrs_export.py): the solver skips Unity's twist distribution and the helper bones stay as recorded.
+   */
+  twistDistribution?: boolean;
   /** Song timelines with an exported camera (camera/<timeline>.json, export_live_timeline_camera.py). */
   timelineCameras?: string[];
   /** Number of room props in props.json (alst_export.py; With×MEETS only), absent when there is none. */

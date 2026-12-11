@@ -263,7 +263,16 @@ face FBX (`__scsch011kah_face_normal.fbx`), materials, and runtime Unity compone
   `*UpLegSub*`, `*KneeSub*`) are driven procedurally at runtime from the primary limb bones using
   the 42 constraint definitions in dependency bundle `__subbone_gate4_scs_base.asset` (e.g. `LArm`
   drives `LArmBendHalf` at `0.5×`, `LArmRoll` at `-1.0×`, `LArmRollHalf` at `-0.5×`; `LLeg` drives
-  `LLegBendHalf` at `0.5×` and `LLegSlide` at `0.02×`).
+  `LLegBendHalf` at `0.5×` and `LLegSlide` at `0.02×`). One master serves every costume (the dump has no
+  other); `scripts/sub_bone_table.py` writes it to `src/engine/subBoneDefinitions.ts`. The story reader and
+  the costume preview run it (`src/engine/subBoneController.ts`, a port of `TwistSubBone` / `SwingSubBone` /
+  `MoveSubBone.UpdateTransform`, RVAs in the file); the live viewer applies the stream's own values. The
+  prefab's `SubBoneMetaData` is the rest pose (the bones' rest locals; `initialMainRight` is the input's
+  rest *world* right), so it's derived from the GLB. The live viewer runs it too where the stream has no
+  helper values (the Sub-bones setting off, a gap), set up when each rig is built. Checked against the helper values the game computed in
+  the Bloom Garden Party stream: rotations median 0.03° (hand rolls within 0.1°; upper-arm/thigh rolls up to
+  3°, the performer-side pose not surviving the muscle round trip), positions within the packet's 1 mm
+  truncation. Without them, the twist the hand now takes (see "Twist distribution") pinches the wrist.
 - **Face rig coupling & expressions (`Inspix.FaceBonesCopier`, `ExpressionSettings`, `BlinkController`, `CryEyeController`):**
   - `FaceBonesCopier` on `3d_face_<id>` links the body's `spine03`, `neck`, `head`, `leftEye`, and
     `rightEye` transforms to the face rig.
@@ -472,6 +481,23 @@ root motion and IK goals, not bone transforms. `scripts/unity_assets.py` does it
   container `__scsch011kahdea.fbx`). Per bone: `preQ · ZYRoll(tan(½·angle)) · conj(postQ)`, with
   the muscle → angle from its limits. The hips come from RootT/RootQ, which describe the
   centre of mass and a body frame built from the legs and arms.
+- **Twist distribution** (`distribute_twist`): each limb bone keeps its Avatar's share of its own roll
+  (the twist muscle's angle, ZYRoll's x term, about `postQ · x`) and turns its child by the rest about the
+  same axis, so the child's world rotation stays put. The shares are the Avatar's Upper Arm / Lower Arm /
+  Upper Leg / Lower Leg Twist (`m_ArmTwist`, `m_ForeArmTwist`, `m_UpperLegTwist`, `m_LegTwist`): (1, 0, 1,
+  0) on 398 of the 415 body Avatars, so the forearm and shin twist muscles turn the hand and foot, not the
+  forearm and shin (0.5 everywhere on 13, (1, 0, 0, 1) on 4; `src/live/avatarTwist.ts`). A bone passes
+  on only its own roll, not what it received. The foot's "Twist In-Out" is Unity's FootInOut, on **y**:
+  the Avatars give its x no range, and mapping it to x (as before 2026-12-11) dropped every foot twist.
+  Checked with Unity 2022.3's `HumanPoseHandler.SetHumanPose` on three Avatars (one of each setting): every
+  human bone within 0.04°, joints within 0.3 cm (`.inspect-tmp/unity-bundles`). Before the fix the
+  forearms of 22,896 of the store's 25,330 clips were off by over 20° (worst 235°, `m_00_02350@a`), and
+  260 clips lost over 20° of foot twist (worst 73°, `m_00_50322@o`). The live viewer's `humanoid.ts` does
+  the same; its older avatar files have no `twist` and the foot twist on x, so it looks the shares up by
+  Avatar name and moves muscles 27 and 35 to y itself. Except the 2023 SyncMotionData lives (103期10月度 to
+  1月度): their packets are Transform rotations with the twist already placed (the forearm keeps its roll,
+  the hands show none), which the game showed as they were, so their index.json has `twistDistribution:
+  false` (`mrs_export.py` writes it) and the viewer skips the distribution there.
 - The output uses the same Unity → glTF convention as the costume GLBs (`t: (-x, y, z)`,
   `q: (x, -y, -z, w)`).
 
@@ -1364,14 +1390,14 @@ The build prints referenced assets that aren't in the store. Currently unavailab
   Episode 8 Part 7).
 - the reader starts at the first line, so a motion played during an episode's opening fade-in
   (e.g. line 11 of 10300102) isn't shown
-- secondary motion and helper-bone constraints aren't wired up in the reader yet. As documented
+- secondary motion isn't wired up in the reader yet (the helper-bone constraints are: see
+  "Twist / bend / slide helper bones"). As documented
   under "Costume prefabs and MonoBehaviours" above, the `3d_costume_<id>` prefab bundle specifies
   exact `MagicaCloth2` parameters: `BoneCloth` (`clothType: 1`) on the `SP_*` bone chains (front/
   back/side hair, necktie, collar), `MeshCloth` (`clothType: 0`, prebuilt in
   `__magicaprebuild_<model>.asset`) on the boneless skirt with 15 `MagicaCapsuleCollider` /
   `MagicaSphereCollider` body colliders (preventing leg-through-skirt clipping on high knee lifts
-  like `mot_00_01280`), plus `Inspix.SubBoneController` (`__subbone_gate4_scs_base.asset`) for the
-  42 roll/bend/slide helper bones. In Three.js, export the `MagicaCloth2` bone chains and colliders
+  like `mot_00_01280`). In Three.js, export the `MagicaCloth2` bone chains and colliders
   to JSON and drive the `SP_*` chains with `@pixiv/three-vrm-springbone` rather than writing a
   custom spring physics solver.
 - Sachi's mini icon (`charamini_icon_face_sd_1011_01`): the game has none (`icon_face_sd_*`

@@ -92,9 +92,12 @@ class Converter:
         self.hips = av["hips"]
         # muscles: node -> [(muscle index, axis)]
         self.driven: dict[int, list[tuple[int, int]]] = {}
+        # (the packets carry the rotations before Unity's twist distribution: the hands show no roll, see the
+        # checks above, so each bone inverts on its own.) Muscles 27/35, the foot's Twist In-Out, are on y:
+        # avatar files written before unity_assets.MUSCLES was fixed say x, which has no range
         for i, m in enumerate(av["muscles"]):
             if m and av["nodes"][m[0]]["axes"] >= 0:
-                self.driven.setdefault(m[0], []).append((i, m[1]))
+                self.driven.setdefault(m[0], []).append((i, 1 if i in (27, 35) else m[1]))
         zeroed = {self.hips}
         p = self.parent[self.hips]
         while p >= 0:

@@ -13,6 +13,7 @@ import { isGameCostume, prepareGameCostume, setToonLighting, setToonTime } from 
 import { astcSupported, costumeKtx2Loader } from "../engine/astcSupport";
 import { FrameStats, deviceInfo, materialTextures, objectMaterials, texturesBytes, type DeviceInfo, type FrameSummary } from "../engine/perfInfo";
 import { createFaceBonesCopier } from "../engine/faceBonesCopier";
+import { createSubBoneController } from "../engine/subBoneController";
 import { EmotionData, StoryEmotion } from "../engine/storyEmotion";
 import { FaceFlush } from "../engine/faceFlush";
 import { StoryLookAt } from "../engine/storyLookAt";
@@ -135,6 +136,8 @@ interface LoadedCharacter extends MotionHost {
   motionClips: Map<string, Promise<THREE.AnimationClip[]>>;
   /** The game's FaceBonesCopier: puts the separate face rig on the animated body each frame */
   copyFaceBones: (() => void) | null;
+  /** The game's SubBoneController: the costume's twist/bend helper bones, from the posed arms and legs */
+  subBones: (() => void) | null;
   /** Hand props on the model's bones, by key */
   items: Map<string, { id: string; group: THREE.Group }>;
 }
@@ -907,6 +910,7 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
         char.lookAt.restore();
         updateStoryMotion(char, dt);
         char.lookAt.apply(dt);
+        char.subBones?.();
         char.copyFaceBones?.();
         // The game's lip-sync callback fires PlayABLip while the voice analysis hears anything
         if (char.name === speaker && lip.level > VOICE_AUDIBLE_LEVEL) char.emotion.voiceActive();
@@ -1290,6 +1294,7 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
         if (!modelScene.userData.__toonProcessed && isGameCostume(modelScene)) {
           modelScene.userData.__toonProcessed = true;
           restHipsHeight(modelScene);
+          createSubBoneController(modelScene); // records the helper bones' rest pose, before any motion
           // Shared, so a second sync of the same costume (React StrictMode mounts twice) waits
           // for the textures too instead of using a half-prepared model.
           modelScene.userData.__toonReady = prepareGameCostume(
@@ -1304,6 +1309,7 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
           modelScene.userData.__toonProcessed = true;
           // Record the hips' rest height before any motion moves them (retargeting scales by it).
           restHipsHeight(modelScene);
+          createSubBoneController(modelScene);
           const eyeHiTex = cState.eyeHighlightUrl
             ? loadTextureCached(texLoaderRef.current, cState.eyeHighlightUrl, false)
             : null;
@@ -1411,6 +1417,7 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
           currentEmotion: null,
           motionClips: new Map(),
           copyFaceBones: createFaceBonesCopier(modelScene),
+          subBones: createSubBoneController(modelScene),
           items: new Map(),
         };
         charactersRef.current.set(cState.name, loaded);
