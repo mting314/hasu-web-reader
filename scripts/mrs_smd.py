@@ -50,7 +50,7 @@ from pathlib import Path
 
 import numpy as np
 
-from unity_assets import qconj, qmul, qnorm, qrot
+from unity_assets import MASS_POINT, qconj, qmul, qnorm, qrot
 
 SMD_BYTES = 668
 SMD_BYTES_JAW = 672  # the same with a Jaw word (see the docstring)
@@ -104,9 +104,14 @@ class Converter:
             zeroed.add(p)
             p = self.parent[p]
         self.zeroed = zeroed
-        child = dict(av["segments"])
-        self.mass = [(B[b], B.get(child.get(b)) if child.get(b) in B else None, m)
-                     for b, m in av["mass"].items() if m > 0 and b in B]
+        # Unity's mass points (unity_assets.MASS_POINT), as the viewer's solver rebuilds the hips from them
+        self.mass = []
+        for b, m in av["mass"].items():
+            if m <= 0 or b not in B:
+                continue
+            ends = {k: w for k, w in MASS_POINT.get(b, {b: 1.0}).items() if k in B}
+            total = sum(ends.values())
+            self.mass.append((m, [(B[k], w / total) for k, w in ends.items()] if total else [(B[b], 1.0)]))
         self.scale = av["scale"]
         # sub-bones: viewer order (avatar subBones), rotations from the packet, positions at rest
         sub = av["subBones"]
@@ -257,9 +262,8 @@ class Converter:
                 gt[:, i] = gt[:, p] + qrot(gr[:, p], np.broadcast_to(lt, (F, 3)))
                 gr[:, i] = qmul(gr[:, p], lr)
         num, den = np.zeros((F, 3)), 0.0
-        for b, c, m in self.mass:
-            pt = (gt[:, b] + gt[:, c]) / 2 if c is not None else gt[:, b]
-            num += m * pt
+        for m, ends in self.mass:
+            num += m * sum(gt[:, n] * w for n, w in ends)
             den += m
         com = num / den
         B = self.av["bones"]
