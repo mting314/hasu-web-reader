@@ -263,7 +263,15 @@ face FBX (`__scsch011kah_face_normal.fbx`), materials, and runtime Unity compone
   `*UpLegSub*`, `*KneeSub*`) are driven procedurally at runtime from the primary limb bones using
   the 42 constraint definitions in dependency bundle `__subbone_gate4_scs_base.asset` (e.g. `LArm`
   drives `LArmBendHalf` at `0.5×`, `LArmRoll` at `-1.0×`, `LArmRollHalf` at `-0.5×`; `LLeg` drives
-  `LLegBendHalf` at `0.5×` and `LLegSlide` at `0.02×`).
+  `LLegBendHalf` at `0.5×` and `LLegSlide` at `0.02×`). One master serves every costume (the dump has no
+  other); `scripts/sub_bone_table.py` writes it to `src/engine/subBoneDefinitions.ts`. The story reader and
+  the costume preview run it (`src/engine/subBoneController.ts`, a port of `TwistSubBone` / `SwingSubBone` /
+  `MoveSubBone.UpdateTransform`, RVAs in the file); the live viewer applies the stream's own values. The
+  prefab's `SubBoneMetaData` is the rest pose (the bones' rest locals; `initialMainRight` is the input's
+  rest *world* right), so it's derived from the GLB. Checked against the helper values the game computed in
+  the Bloom Garden Party stream: rotations median 0.03° (hand rolls within 0.1°; upper-arm/thigh rolls up to
+  3°, the performer-side pose not surviving the muscle round trip), positions within the packet's 1 mm
+  truncation. Without them, the twist the hand now takes (see "Twist distribution") pinches the wrist.
 - **Face rig coupling & expressions (`Inspix.FaceBonesCopier`, `ExpressionSettings`, `BlinkController`, `CryEyeController`):**
   - `FaceBonesCopier` on `3d_face_<id>` links the body's `spine03`, `neck`, `head`, `leftEye`, and
     `rightEye` transforms to the face rig.
@@ -1378,14 +1386,14 @@ The build prints referenced assets that aren't in the store. Currently unavailab
   Episode 8 Part 7).
 - the reader starts at the first line, so a motion played during an episode's opening fade-in
   (e.g. line 11 of 10300102) isn't shown
-- secondary motion and helper-bone constraints aren't wired up in the reader yet. As documented
+- secondary motion isn't wired up in the reader yet (the helper-bone constraints are: see
+  "Twist / bend / slide helper bones"). As documented
   under "Costume prefabs and MonoBehaviours" above, the `3d_costume_<id>` prefab bundle specifies
   exact `MagicaCloth2` parameters: `BoneCloth` (`clothType: 1`) on the `SP_*` bone chains (front/
   back/side hair, necktie, collar), `MeshCloth` (`clothType: 0`, prebuilt in
   `__magicaprebuild_<model>.asset`) on the boneless skirt with 15 `MagicaCapsuleCollider` /
   `MagicaSphereCollider` body colliders (preventing leg-through-skirt clipping on high knee lifts
-  like `mot_00_01280`), plus `Inspix.SubBoneController` (`__subbone_gate4_scs_base.asset`) for the
-  42 roll/bend/slide helper bones. In Three.js, export the `MagicaCloth2` bone chains and colliders
+  like `mot_00_01280`). In Three.js, export the `MagicaCloth2` bone chains and colliders
   to JSON and drive the `SP_*` chains with `@pixiv/three-vrm-springbone` rather than writing a
   custom spring physics solver.
 - Sachi's mini icon (`charamini_icon_face_sd_1011_01`): the game has none (`icon_face_sd_*`

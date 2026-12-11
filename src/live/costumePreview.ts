@@ -78,6 +78,8 @@ interface Shown {
   model: THREE.Object3D;
   face: FaceRig | null;
   copyFaceBones: (() => void) | null;
+  /** The game's SubBoneController (the story motion's arms and legs -> the costume's helper bones). */
+  subBones: (() => void) | null;
   smile: number;
   host: MotionHost;
   /** Her signature pose's clips, retargeted to this model (null: they couldn't load; asked for again at retryAt). */
@@ -254,7 +256,7 @@ export class CostumePreview {
           }));
           return {
             key, cid: characterOf(m.faceCostume), pivot, model: m.model, face: m.face ? new FaceRig(m.face, m.model) : null,
-            copyFaceBones: m.copyFaceBones, smile, host: { mixer: new THREE.AnimationMixer(m.model) }, clips: undefined,
+            copyFaceBones: m.copyFaceBones, subBones: m.subBones, smile, host: { mixer: new THREE.AnimationMixer(m.model) }, clips: undefined,
             retryAt: 0, silhouette, height: 1.55, free: m.free,
           };
         })
@@ -319,6 +321,7 @@ export class CostumePreview {
       if (breath) breath.time = elapsed % breath.getClip().duration;
       s.host.mixer.update(0);
     }
+    s.subBones?.();
     s.copyFaceBones?.();
     let hips: THREE.Object3D | null = null;
     s.model.traverse((o) => {
@@ -360,6 +363,7 @@ export class CostumePreview {
     if (s) {
       updateStoryMotion(s.host, dt);
       s.pivot.rotation.y = this.yaw;
+      s.subBones?.();
       s.copyFaceBones?.();
       s.face?.apply({ next: s.smile, last: s.smile, w: 1 }, CLOSED_MOUTH, blinkAt(7, this.time));
     }

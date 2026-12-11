@@ -13,6 +13,7 @@ import { GLTFLoader, type GLTF } from "three/examples/jsm/loaders/GLTFLoader.js"
 import { KTX2Loader } from "three/examples/jsm/loaders/KTX2Loader.js";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { HumanoidSolver, qmul, qrot, toGltfQ, toGltfT, type AvatarJson, type Pose, type Quat, type Vec3 } from "./humanoid";
+import { createSubBoneController, type InputRest } from "../engine/subBoneController";
 import { ChunkStore, MUSCLE_COUNT, type LiveIndex } from "./motion";
 import { FaceRig, LipStore, blinkAt, expressionAt, type ExpressionTrack, type FaceJson } from "./face";
 import { SubBoneStore } from "./subbones";
@@ -121,6 +122,17 @@ export interface StageDiagnostics {
 }
 
 /** A worn key's model as LiveStage.buildModel assembles it. */
+/** The avatar's rest pose for createSubBoneController (Unity space: local rotations, and world from the root). */
+function avatarRest(av: AvatarJson): InputRest {
+  const world: Quat[] = [];
+  av.nodes.forEach((n, i) => (world[i] = n.parent >= 0 ? qmul(world[n.parent], n.r) : n.r));
+  const byName = new Map(av.nodes.map((n, i) => [n.name, i]));
+  return (name) => {
+    const i = byName.get(name);
+    return i === undefined ? undefined : { local: av.nodes[i].r, world: world[i] };
+  };
+}
+
 export interface BuiltModel {
   model: THREE.Object3D;
   astc: boolean;
@@ -147,6 +159,8 @@ export interface PreviewModel {
   cutouts: { mesh: THREE.Mesh; src: THREE.Material[]; array: boolean }[];
   /** Release what only the preview uses (a clone of a stage rig shares the rest with it). */
   free: () => void;
+  /** The game's SubBoneController for the story motions it plays (the stream's helper bones aren't there). */
+  subBones: (() => void) | null;
 }
 
 interface Rig {
@@ -1322,6 +1336,7 @@ export class LiveStage {
     this.applyLook(built.looks, false, 1);
     return {
       model: built.model, face: built.face, copyFaceBones: built.copyFaceBones, faceCostume: built.faceCostume,
+      subBones: createSubBoneController(built.model, avatarRest(av)),
       cutouts: cutoutsOf(built.looks), free: () => this.freeParts([built.model], built.looks),
     };
   }
@@ -1400,6 +1415,8 @@ export class LiveStage {
       face: rig.face?.face ?? null,
       copyFaceBones: rig.facePairs ? createFaceBonesCopier(model, rig.facePairs) : null,
       faceCostume: rig.faceCostume,
+      // its arms and legs are where the stage posed them (its helpers are back at rest): rest from the avatar
+      subBones: createSubBoneController(model, avatarRest(rig.solver.av)),
       cutouts: cutoutsOf(looks),
       free: () => {
         this.clones.delete(model);
