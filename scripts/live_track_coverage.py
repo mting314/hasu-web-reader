@@ -33,7 +33,8 @@ READ_BY = {
     "RendererTrack": "export_live_lighting.py",
     "AvatarRendererTrack": "export_live_lighting.py",
     "ActiveCameraTrack": "export_live_timeline_camera.py",
-    "AnimationTrack": "export_live_timeline_camera.py (camera rigs), export_live_timed.py (timed props)",
+    "AnimationTrack": "export_live_timeline_camera.py (camera rigs), export_live_timed.py (timed props), "
+                      "export_live_lighting.py (reflection probe intensity); not every target (BGP's monita)",
     "ControlTrack": "(sub-timelines: every exporter follows them)",
 }
 

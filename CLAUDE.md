@@ -1024,6 +1024,17 @@ The viewer's fan cam is the game's idol camera, and On air plays the switcher's 
   1.0 on face/body). Mixing (`RendererMixerBehaviour`, `IntegratedRendererClip.FindActiveClips`):
   first two clips containing t, w = EaseInOut(0,1,1,0)((t - b.start)/(a.end - b.start)), value =
   a·w + b·(1-w), w > 0.99 / < 0.01 snap; no clip -> the material's own value.
+  Plain `AnimationTrack`s in BG set the reflection probes' `m_IntensityMultiplier` per segment (bound
+  by name: the track name is the probe's scene path). The hall floor shows nothing but `Reflection
+  Probe_LIVE`, which the scene stores at 0.7 and the timelines set from 0.2 (dark transitions) to 4.0
+  (BGP's MCs), each segment blending in from the last over its first second; `_Seal`, `_MirrorBall`
+  and `_Mark` too, and 4 clips fade within themselves. Their weights follow Timeline 1.7.7's own source
+  (`RuntimeClip.EvaluateAt`, `TimelineClip.EvaluateMixIn/Out`, `Extrapolation.CalculateExtrapolationTimes`,
+  `WeightUtility.NormalizeMixer`; in a 2022.3 project's `Library/PackageCache/com.unity.timeline@1.7.7`),
+  and what the clamped total leaves goes to the probe's own value. They write to the probe's `users`
+  (whatever "Reflections" above gives each renderer; Unity 2022.3's `Renderer.GetClosestReflectionProbes`
+  agrees for 3d_stage_39: both stage_floor renderers get `_LIVE` at weight 1). Tracks on the timeline
+  prefab's own objects (`Root/UniqueRoot/MirrorBall_anm/...`) aren't venue probes and are skipped.
   `export_live_lighting.py <live dir>` writes all of it to `renderers.json` (+ swapped textures);
   `src/live/stageLighting.ts` applies it.
 - **Member shading** (`src/live/memberToon.ts`): the live costumes use the very same shader objects
@@ -1138,7 +1149,8 @@ The viewer's fan cam is the game's idol camera, and On air plays the switcher's 
     lightLookAt.ts.
   - `scripts/live_track_coverage.py <live dir>` lists the Timeline track types a live's timelines use and
     which exporter reads each: run it when porting a new part of the show (LightLookAtTrack sat unread
-    until a spot visibly missed its member).
+    until a spot visibly missed its member). It goes by track type, so a type read for one use passes
+    for every use: BGP's `AnimationTrack`s also animate `Sc_bg026_Hall_2/monita`, which nothing reads.
   - Not played yet: the VolumetricLightBeam cones the switching
     tracks select (the viewer always draws the `BeamCylinder`), lasers, `BeamRootBoostTrack`,
     `MimicLensFlareByBeamCylinder` lens flares, Densyoku/blinder renderers not attached to fixtures,

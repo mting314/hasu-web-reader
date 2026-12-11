@@ -467,6 +467,9 @@ export class LiveStage {
   private venueHidden: Record<string, number> = {};
   /** The venue's renderer materials by scene path, and the timelines' material lighting on them. */
   private venuePaths = new Map<string, THREE.Material[]>();
+  /** The venue's reflection probes, whose intensity the timelines' probe tracks set (stageLighting.ts
+   *  probeIntensity). Names can repeat (3d_stage_18). */
+  private venueProbes: ReflectionProbe[] = [];
   private lighting: StageLighting | null = null;
   /** What the avatar tracks wrote into member materials, put back before each update. */
   private avatarWriter = new AvatarTrackWriter();
@@ -1788,6 +1791,7 @@ export class LiveStage {
       ? { name: "skybox", intensity: skyJson.intensity, cube: await cubeOf(skyJson.faces), flip: -1, users: new Set() }
       : skyJson === false ? { name: "skybox (none)", intensity: 0, cube: null, flip: -1, users: new Set() } : undefined;
     if (!timed) {
+      this.venueProbes = probes;
       for (const r of this.realtimeProbes) r.dispose();
       this.realtimeProbes = realtime;
       this.probesDirty = true;
@@ -1988,6 +1992,16 @@ export class LiveStage {
       () => this.invalidate(),
     );
     this.probesDirty = true; // the venue's look changed
+    this.lighting.probeTarget = {
+      own: (name) => this.venueProbes.find((p) => p.name === name)?.intensity,
+      // a track binds by name: every probe of that name (Unity's path binding can't tell them apart either)
+      set: (name, intensity) => {
+        for (const p of this.venueProbes) {
+          if (p.name !== name) continue;
+          for (const m of p.users) m.uniforms.uEnvIntensity.value = intensity ?? p.intensity;
+        }
+      },
+    };
     this.invalidate();
   }
 

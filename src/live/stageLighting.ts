@@ -55,10 +55,19 @@ export interface RendererTrack {
   clips: [number, number, number[][], number[], (string | null)[], number[][]?][];
 }
 
+/**
+ * A timeline AnimationTrack on a reflection probe's m_IntensityMultiplier (export_live_lighting.py "probes").
+ * Clips: [start, end, value (or samples every 1/30 s from start), mixIn, mixOut, holdFrom, holdTo], seconds.
+ */
+export interface ProbeTrack {
+  path: string;
+  clips: [number, number, number | number[], number, number, number, number][];
+}
+
 export interface RenderersJson {
   format: string;
   textures: Record<string, string>;
-  timelines: Record<string, { tracks: RendererTrack[]; standIn?: string }>;
+  timelines: Record<string, { tracks: RendererTrack[]; probes?: ProbeTrack[]; standIn?: string }>;
   /** The timeline whose venue lighting segments without their own use (export_live_lighting.py --fallback). */
   fallback?: string;
 }
@@ -1082,6 +1091,14 @@ export interface AvatarValues {
   vectors: (number[] | null)[];
 }
 
+/** The venue's reflection probes, by name, for the timelines' probe tracks. */
+export interface ProbeTarget {
+  /** The probe's own intensity (the scene's m_IntensityMultiplier), or undefined if the venue lacks it. */
+  own(name: string): number | undefined;
+  /** Set its intensity; null = back to its own. */
+  set(name: string, intensity: number | null): void;
+}
+
 /**
  * Applies the active segment's renderer tracks to the venue's materials, and hands its avatar
  * tracks' values (the members' CharacterLighting) to `applyAvatar`, in track order.
@@ -1092,6 +1109,10 @@ export class StageLighting {
   private textures = new Map<string, THREE.Texture>();
   private current: string | null = null;
   private segments: Segment[];
+  /** Probes a probe track has set (reset to their own intensity when the segment changes). */
+  private probesSet = new Set<string>();
+  /** Set after construction (LiveStage): where probe tracks write. */
+  probeTarget: ProbeTarget | null = null;
 
   /**
    * @param materialsAt materials of the renderer at a scene path (one per submesh), or [] if the
@@ -1160,6 +1181,8 @@ export class StageLighting {
     const tl = src?.timeline ?? null;
     if (tl !== this.current) {
       if (this.current) for (const b of this.bind(this.current)) this.reset(b);
+      for (const name of this.probesSet) this.probeTarget?.set(name, null);
+      this.probesSet.clear();
       this.current = tl;
     }
     if (!tl || !src) return;
@@ -1167,6 +1190,7 @@ export class StageLighting {
     const tracks = this.bind(tl);
     for (const b of tracks) this.reset(b);
     for (const b of tracks) this.apply(b, local);
+    this.applyProbes(tl, local);
     // a fallback's member lighting (who is spotlit in that talk) says nothing about this segment
     if (this.applyAvatar && !src.venueOnly) for (const a of this.avatars(tl)) this.applyAvatarTrack(a.track, a.maxEnd, local);
   }
@@ -1201,6 +1225,27 @@ export class StageLighting {
       const tex = name ? (this.textures.get(name) ?? null) : null;
       for (const s of slots) s.texture(tex);
     });
+  }
+
+  /** The probe tracks at segment time t (venue tracks: fallback segments get them too). Bound by name, like the
+   *  game's tracks on scene objects: a probe the venue lacks (a stand-in's) is left alone. */
+  private applyProbes(timeline: string, t: number) {
+    const target = this.probeTarget;
+    if (!target) return;
+    // per probe: a track in force wins over one that isn't (two sub-timelines can each have a track on it)
+    const values = new Map<string, number | null>();
+    for (const track of this.data.timelines[timeline]?.probes ?? []) {
+      const name = track.path.slice(track.path.lastIndexOf("/") + 1);
+      const own = target.own(name);
+      if (own === undefined) continue;
+      const v = probeIntensity(track, t, own);
+      if (v !== null || !values.has(name)) values.set(name, v);
+    }
+    for (const [name, v] of values) {
+      target.set(name, v);
+      if (v === null) this.probesSet.delete(name);
+      else this.probesSet.add(name);
+    }
   }
 
   private applyAvatarTrack(track: RendererTrack, maxEnd: number[], t: number) {
@@ -1273,4 +1318,48 @@ function mixVector(va: number[] | undefined, vb: number[] | undefined, w: number
 function mixFloat(va: number | undefined, vb: number | undefined, w: number): number | null {
   if (va === undefined) return null;
   return vb !== undefined ? va * w + vb * (1 - w) : va;
+}
+
+/**
+ * A probe track's intensity at segment time t, as Timeline 1.7.7 (Unity 2022.3's) plays an AnimationTrack:
+ * each clip weighs mixIn × mixOut inside itself (RuntimeClip.EvaluateAt, TimelineClip.EvaluateMixIn/Out with
+ * the default EaseInOut curves), EvaluateMixIn(start) / EvaluateMixOut(end) while it holds before / after
+ * itself (0 with a mix span, else 1); AnimationOutputWeightProcessor normalizes the weights
+ * (WeightUtility.NormalizeMixer) and plays the output at their clamped total, so what's left goes to the
+ * probe's own value. null = no clip in force.
+ */
+export function probeIntensity(track: ProbeTrack, t: number, own: number): number | null {
+  let wSum = 0, vSum = 0;
+  for (const [s, e, value, inSpan, outSpan, holdFrom, holdTo] of track.clips) {
+    if (t < holdFrom || t >= holdTo) continue; // IntervalTree: start <= t < end
+    let w: number, local: number;
+    if (t < s) [w, local] = [inSpan > 0 ? 0 : 1, 0];
+    else if (t >= e) [w, local] = [outSpan > 0 ? 0 : 1, e - s];
+    else {
+      w = 1;
+      if (inSpan > 0) w *= easeIn(Math.min(1, (t - s) / inSpan));
+      if (outSpan > 0) w *= mixOut(Math.min(1, Math.max(0, (t - (e - outSpan)) / outSpan)));
+      local = t - s;
+    }
+    if (w <= 0) continue;
+    const v = typeof value === "number" ? value : sampleAt(value, local * PROBE_RATE);
+    wSum += w;
+    vSum += w * v;
+  }
+  if (wSum <= 1e-5) return null;
+  // NormalizeMixer leaves a total above 1 as it is; in these lives that's only abutting clips a few
+  // microseconds apart (float noise in the clip times), where the weighted mean is the sensible value
+  const out = Math.min(1, wSum);
+  return (vSum / wSum) * out + own * (1 - out);
+}
+
+const PROBE_RATE = 30; // export_live_lighting.py PROBE_RATE
+const easeIn = (k: number) => k * k * (3 - 2 * k);
+
+/** Linear sample of a curve sampled every frame at fractional frame f (clamped to its ends). */
+function sampleAt(samples: number[], f: number): number {
+  if (f <= 0) return samples[0];
+  const i = Math.floor(f);
+  if (i >= samples.length - 1) return samples[samples.length - 1];
+  return samples[i] + (samples[i + 1] - samples[i]) * (f - i);
 }
