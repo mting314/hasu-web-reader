@@ -417,6 +417,7 @@ class HumanoidBaker:
 
     def __init__(self, avatar: Avatar):
         self.av = avatar
+        self.twist_nodes = {avatar.bone_node(bone) for bone, _child, _setting in TWIST_CHAIN}
         # node -> list of (channel attribute, axis)
         self.driven: dict[int, list[tuple[int, int]]] = {}
         for i, (bone, axis) in enumerate(MUSCLES):
@@ -443,7 +444,8 @@ class HumanoidBaker:
                     m[:, axis] = ch[attr]
             ax = av.axes[av.h_axes_id[node]]
             local_r[:, node] = axes_unproject(ax, m)
-            roll[node] = np.where(m[:, 0] >= 0, m[:, 0] * ax.hi[0], -m[:, 0] * ax.lo[0]) * ax.sgn[0]
+            if node in self.twist_nodes:
+                roll[node] = np.where(m[:, 0] >= 0, m[:, 0] * ax.hi[0], -m[:, 0] * ax.lo[0]) * ax.sgn[0]
         distribute_twist(av, local_r, roll)
 
         root_t = np.stack([ch.get(ROOT_T + k, np.zeros(nf)) for k in range(3)], axis=1) * av.scale

@@ -45,7 +45,10 @@ def main():
             h = tt["m_Avatar"]["m_Human"]["data"]
             if not h["m_HumanBoneIndex"] or h["m_HumanBoneIndex"][0] < 0:
                 continue  # not a humanoid body (face rigs)
-            twists[tt["m_Name"]] = tuple(round(float(h[k]), 4) for k in KEYS)
+            t = tuple(round(float(h[k]), 4) for k in KEYS)
+            if twists.get(tt["m_Name"], t) != t:  # the viewer looks them up by name: it must be unique
+                raise SystemExit(f"{tt['m_Name']}: two Avatars of that name with different twist settings")
+            twists[tt["m_Name"]] = t
     counts = collections.Counter(twists.values())
     rows = {name: t for name, t in sorted(twists.items()) if t != DEFAULT}
     out = here.parent / "src" / "live" / "avatarTwist.ts"

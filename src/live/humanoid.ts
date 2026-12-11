@@ -114,7 +114,7 @@ export class HumanoidSolver {
   readonly av: AvatarJson;
   private driven: { node: number; chans: [number, number][] }[] = [];
   /** Limb bones that hand part of their roll to their child (unity_assets.distribute_twist). */
-  private twist: { b: number; c: number; pass: number; axis: Vec3 }[] = [];
+  private twist: { b: number; c: number; pass: number; axis: Vec3; muscle: number }[] = [];
   private zeroed: Set<number>;
   /** Human nodes whose transforms are forced to identity (the hips' ancestors). */
   readonly hipsAncestors: ReadonlySet<number>;
@@ -136,7 +136,9 @@ export class HumanoidSolver {
     for (const [bone, child, k] of TWIST_CHAIN) {
       const b = av.bones[bone], c = av.bones[child];
       if (b === undefined || c === undefined || keep[k] >= 1 || av.nodes[b].axes < 0) continue;
-      this.twist.push({ b, c, pass: 1 - keep[k], axis: qrot(av.axes[av.nodes[b].axes].post, [1, 0, 0]) });
+      const muscle = byNode.get(b)?.find(([, axis]) => axis === 0)?.[0]; // its twist (roll) muscle
+      if (muscle === undefined) continue;
+      this.twist.push({ b, c, pass: 1 - keep[k], axis: qrot(av.axes[av.nodes[b].axes].post, [1, 0, 0]), muscle });
     }
     // the hips and every ancestor are posed at the origin when measuring the body frame
     this.zeroed = new Set([av.hips]);
@@ -173,17 +175,15 @@ export class HumanoidSolver {
     const av = this.av;
     const n = av.nodes.length;
     const localR: Quat[] = av.nodes.map((nd) => nd.r);
-    const roll = new Map<number, number>();
     for (const { node, chans } of this.driven) {
       const m: Vec3 = [0, 0, 0];
       for (const [i, axis] of chans) m[axis] = muscles[i];
       localR[node] = this.unproject(av.nodes[node].axes, m);
-      roll.set(node, this.roll(av.nodes[node].axes, m[0]));
     }
     // Unity's twist distribution: a limb bone keeps its Avatar's share of its own roll and turns its child
     // by the rest, about the same axis (unity_assets.distribute_twist; matches HumanPoseHandler to 0.04 deg)
-    for (const { b, c, pass, axis } of this.twist) {
-      const half = 0.5 * pass * (roll.get(b) ?? 0);
+    for (const { b, c, pass, axis, muscle } of this.twist) {
+      const half = 0.5 * pass * this.roll(av.nodes[b].axes, muscles[muscle]);
       const s = Math.sin(half);
       const q: Quat = [axis[0] * s, axis[1] * s, axis[2] * s, Math.cos(half)];
       localR[b] = qmul(localR[b], qconj(q));
