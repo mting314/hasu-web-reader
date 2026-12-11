@@ -72,7 +72,8 @@ export function eulerAngles(q: Quat): Vec3 {
   return [ex, ey, ez].map((a) => ((a % 360) + 360) % 360) as Vec3;
 }
 
-/** One helper bone's rule and the rest pose it was set up from (Unity space). */
+/** One helper bone's rule and the rest pose it was set up from (Unity space). The optional fields are
+ *  derived from the others (prepareSubBone) so the per-frame solve doesn't redo them. */
 export interface SubBoneRest {
   def: SubBoneDefinition;
   /** The input bone's rest local rotation (initialMainRotation). */
@@ -82,6 +83,17 @@ export interface SubBoneRest {
   initPos: Vec3;
   /** The input bone's rest world right (initialMainRight). */
   mainRight: Vec3;
+  initInv?: Quat;
+  twistAxis?: Vec3;
+  initEuler?: Vec3;
+}
+
+/** Fill a rest entry's derived values. */
+export function prepareSubBone(r: SubBoneRest): SubBoneRest {
+  r.initInv = qinv(r.initMain);
+  r.twistAxis = qrot(r.initMain, RIGHT);
+  r.initEuler = eulerAngles(r.initMain);
+  return r;
 }
 
 /** A helper bone's local transform for its input bone's local rotation q (Unity space). */
@@ -89,7 +101,7 @@ export function solveSubBone(r: SubBoneRest, q: Quat): { rotation?: Quat; positi
   const [category, , , mag, outAxis, inAxis, min, max] = r.def;
   if (category === "move") {
     const k = inAxis === 1 ? 2 : inAxis === 2 ? 1 : 0; // Forward z, Up y, Right x
-    let diff = eulerAngles(q)[k] - eulerAngles(r.initMain)[k];
+    let diff = eulerAngles(q)[k] - (r.initEuler ?? eulerAngles(r.initMain))[k];
     diff -= Math.floor(diff / 360) * 360;
     if (diff > 180) diff -= 360;
     diff = Math.min(Math.max(diff, min), max); // LimitDiff
@@ -99,13 +111,15 @@ export function solveSubBone(r: SubBoneRest, q: Quat): { rotation?: Quat; positi
     const s = (mag / 180) * diff;
     return { position: [r.initPos[0] + a[0] * s, r.initPos[1] + a[1] * s, r.initPos[2] + a[2] * s] };
   }
-  const dev = qmul(q, qinv(r.initMain)); // the rotation away from rest, in the parent's frame
+  const initInv = r.initInv ?? qinv(r.initMain);
+  const dev = qmul(q, initInv); // the rotation away from rest, in the parent's frame
   if (category === "twist") {
-    const [, tw] = swingTwist(dev, qrot(r.initMain, RIGHT));
+    // (TwistSubBone reads neither the input axis nor the angle limits: RHandRollHalf2's are unused)
+    const [, tw] = swingTwist(dev, r.twistAxis ?? qrot(r.initMain, RIGHT));
     const s = Math.hypot(tw[0], tw[1], tw[2]);
     if (s < 1e-9) return { rotation: IDENTITY };
     const angle = 2 * Math.atan2(s, tw[3]);
-    const ax = qrot(qinv(r.initMain), [tw[0] / s, tw[1] / s, tw[2] / s]);
+    const ax = qrot(initInv, [tw[0] / s, tw[1] / s, tw[2] / s]);
     const h = Math.sin(angle / 2);
     return { rotation: slerp(IDENTITY, [ax[0] * h, ax[1] * h, ax[2] * h, Math.cos(angle / 2)], mag) };
   }
@@ -120,17 +134,14 @@ const toUnityT = (v: THREE.Vector3): Vec3 => [-v.x, v.y, v.z];
 const REST_KEY = "subBoneRest";
 type RestEntry = { input: string; output: string; rest: SubBoneRest };
 
-/** An input bone's rest local and world (costume root) rotation, Unity space; for a model that isn't at rest. */
-export type InputRest = (name: string) => { local: Quat; world: Quat } | undefined;
-
 /**
  * A costume's helper bones, set up from its rest pose: the first call on a scene must come before any motion
- * moves it (it records the rest pose on the scene; later calls reuse that), unless `inputRest` gives the arm
- * and leg bones' rest pose (the helpers themselves must be at rest). Returns the per-frame update (run it after
- * the body is posed), or null if the costume has no helper bones.
+ * moves it. It records the rest pose on the scene's userData, which later calls reuse and which a clone
+ * (Object3D.clone copies userData) inherits, so a clone of a posed rig still gets its rest. Returns the
+ * per-frame update (run it after the body is posed), or null if the costume has no helper bones.
  */
-export function createSubBoneController(root: THREE.Object3D, inputRest?: InputRest): (() => void) | null {
-  let entries = inputRest ? undefined : (root.userData[REST_KEY] as RestEntry[] | undefined);
+export function createSubBoneController(root: THREE.Object3D): (() => void) | null {
+  let entries = root.userData[REST_KEY] as RestEntry[] | undefined;
   if (!entries) {
     entries = [];
     let prefix: string | null = null;
@@ -146,21 +157,20 @@ export function createSubBoneController(root: THREE.Object3D, inputRest?: InputR
         const output = root.getObjectByName(prefix + def[2]);
         if (!input || !output) continue;
         input.getWorldQuaternion(world).premultiply(rootInv); // relative to the costume root
-        const given = inputRest?.(input.name);
         entries.push({
           input: input.name, output: output.name,
           rest: {
-            def, initMain: given?.local ?? toUnityQ(input.quaternion), initSub: toUnityQ(output.quaternion),
-            initPos: toUnityT(output.position), mainRight: qrot(given?.world ?? toUnityQ(world), RIGHT),
+            def, initMain: toUnityQ(input.quaternion), initSub: toUnityQ(output.quaternion),
+            initPos: toUnityT(output.position), mainRight: qrot(toUnityQ(world), RIGHT),
           },
         });
       }
     }
-    if (!inputRest) root.userData[REST_KEY] = entries;
+    root.userData[REST_KEY] = entries;
   }
   const bones = entries.flatMap(({ input, output, rest }) => {
     const i = root.getObjectByName(input), o = root.getObjectByName(output);
-    return i && o ? [{ rest, input: i, output: o }] : [];
+    return i && o ? [{ rest: prepareSubBone({ ...rest }), input: i, output: o }] : [];
   });
   if (!bones.length) return null;
   return () => {

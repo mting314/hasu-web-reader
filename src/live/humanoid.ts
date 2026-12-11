@@ -120,7 +120,9 @@ export class HumanoidSolver {
   readonly hipsAncestors: ReadonlySet<number>;
   private massBones: { b: number; child: number | null; m: number }[] = [];
 
-  constructor(av: AvatarJson) {
+  /** distributeTwist false: the muscles come from rotations whose twist is already placed (the 2023 SyncMotionData
+   *  lives, index.json twistDistribution false: the game showed those rotations as they were). */
+  constructor(av: AvatarJson, distributeTwist = true) {
     this.av = av;
     const byNode = new Map<number, [number, number][]>();
     av.muscles.forEach((m, i) => {
@@ -133,7 +135,7 @@ export class HumanoidSolver {
     });
     this.driven = [...byNode.entries()].map(([node, chans]) => ({ node, chans }));
     const keep = av.twist ?? (av.avatar ? AVATAR_TWIST[av.avatar] : undefined) ?? DEFAULT_TWIST;
-    for (const [bone, child, k] of TWIST_CHAIN) {
+    for (const [bone, child, k] of distributeTwist ? TWIST_CHAIN : []) {
       const b = av.bones[bone], c = av.bones[child];
       if (b === undefined || c === undefined || keep[k] >= 1 || av.nodes[b].axes < 0) continue;
       const muscle = byNode.get(b)?.find(([, axis]) => axis === 0)?.[0]; // its twist (roll) muscle

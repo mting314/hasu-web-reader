@@ -13,7 +13,7 @@ import { GLTFLoader, type GLTF } from "three/examples/jsm/loaders/GLTFLoader.js"
 import { KTX2Loader } from "three/examples/jsm/loaders/KTX2Loader.js";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { HumanoidSolver, qmul, qrot, toGltfQ, toGltfT, type AvatarJson, type Pose, type Quat, type Vec3 } from "./humanoid";
-import { createSubBoneController, type InputRest } from "../engine/subBoneController";
+import { createSubBoneController } from "../engine/subBoneController";
 import { ChunkStore, MUSCLE_COUNT, type LiveIndex } from "./motion";
 import { FaceRig, LipStore, blinkAt, expressionAt, type ExpressionTrack, type FaceJson } from "./face";
 import { SubBoneStore } from "./subbones";
@@ -122,17 +122,6 @@ export interface StageDiagnostics {
 }
 
 /** A worn key's model as LiveStage.buildModel assembles it. */
-/** The avatar's rest pose for createSubBoneController (Unity space: local rotations, and world from the root). */
-function avatarRest(av: AvatarJson): InputRest {
-  const world: Quat[] = [];
-  av.nodes.forEach((n, i) => (world[i] = n.parent >= 0 ? qmul(world[n.parent], n.r) : n.r));
-  const byName = new Map(av.nodes.map((n, i) => [n.name, i]));
-  return (name) => {
-    const i = byName.get(name);
-    return i === undefined ? undefined : { local: av.nodes[i].r, world: world[i] };
-  };
-}
-
 export interface BuiltModel {
   model: THREE.Object3D;
   astc: boolean;
@@ -191,6 +180,8 @@ interface Rig {
   sub: { move: (THREE.Object3D | null)[]; rotate: (THREE.Object3D | null)[] };
   /** The helper bones' rest transforms, restored while no sub-bone sample is available. */
   subRest: { move: (THREE.Vector3 | null)[]; rotate: (THREE.Quaternion | null)[] };
+  /** The game's SubBoneController, when the stream has no helper bones (createSubBoneController). */
+  subBones: (() => void) | null;
   /** Both material sets of every mesh (costume / plain colour), switched by setLook. */
   looks: LookMesh[];
   lookKey: string;
@@ -1206,7 +1197,8 @@ export class LiveStage {
       const outfit = outfitOf(costume);
       const p = (async () => {
         const av = await this.avatar(outfit);
-        const solver = new HumanoidSolver(av);
+        // the 2023 SyncMotionData lives recorded rotations whose twist is already placed (twistDistribution false)
+        const solver = new HumanoidSolver(av, this.index.twistDistribution !== false);
         this.humanScales.set(outfit, av.scale);
         // Publish a skeleton-capable rig as soon as the tiny avatar JSON arrives so on-stage
         // performers appear immediately as skeletons while their multi-MB GLB streams in.
@@ -1222,6 +1214,7 @@ export class LiveStage {
           face: null,
           sub: { move: [], rotate: [] },
           subRest: { move: [], rotate: [] },
+          subBones: null,
           looks: [],
           lookKey: "",
           slots: [],
@@ -1257,6 +1250,9 @@ export class LiveStage {
             move: sub.move.map((n) => n?.position.clone() ?? null),
             rotate: sub.rotate.map((n) => n?.quaternion.clone() ?? null),
           };
+          // the game's SubBoneController, for frames the stream has no helper bones for (sub-bones off, a gap):
+          // set up now, at rest; the hand takes the forearm's twist, so resting helpers would pinch the wrist
+          rig.subBones = this.index.twistDistribution !== false ? createSubBoneController(model) : null;
           rig.lookKey = "";
           rig.model = model;
           rig.textureBytes = textureBytes(model, rig.looks);
@@ -1336,7 +1332,7 @@ export class LiveStage {
     this.applyLook(built.looks, false, 1);
     return {
       model: built.model, face: built.face, copyFaceBones: built.copyFaceBones, faceCostume: built.faceCostume,
-      subBones: createSubBoneController(built.model, avatarRest(av)),
+      subBones: createSubBoneController(built.model),
       cutouts: cutoutsOf(built.looks), free: () => this.freeParts([built.model], built.looks),
     };
   }
@@ -1415,8 +1411,8 @@ export class LiveStage {
       face: rig.face?.face ?? null,
       copyFaceBones: rig.facePairs ? createFaceBonesCopier(model, rig.facePairs) : null,
       faceCostume: rig.faceCostume,
-      // its arms and legs are where the stage posed them (its helpers are back at rest): rest from the avatar
-      subBones: createSubBoneController(model, avatarRest(rig.solver.av)),
+      // the stage rig recorded its rest pose at build; the clone inherits it with the userData
+      subBones: createSubBoneController(model),
       cutouts: cutoutsOf(looks),
       free: () => {
         this.clones.delete(model);
@@ -2674,6 +2670,8 @@ export class LiveStage {
             rig.sub.rotate.forEach((n, i) => {
               if (n) n.quaternion.set(sb.rot[i * 4], -sb.rot[i * 4 + 1], -sb.rot[i * 4 + 2], sb.rot[i * 4 + 3]);
             });
+          } else if (rig.subBones) {
+            rig.subBones();
           } else {
             rig.sub.move.forEach((n, i) => n && rig.subRest.move[i] && n.position.copy(rig.subRest.move[i]!));
             rig.sub.rotate.forEach((n, i) => n && rig.subRest.rotate[i] && n.quaternion.copy(rig.subRest.rotate[i]!));

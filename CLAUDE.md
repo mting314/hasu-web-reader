@@ -268,7 +268,8 @@ face FBX (`__scsch011kah_face_normal.fbx`), materials, and runtime Unity compone
   the costume preview run it (`src/engine/subBoneController.ts`, a port of `TwistSubBone` / `SwingSubBone` /
   `MoveSubBone.UpdateTransform`, RVAs in the file); the live viewer applies the stream's own values. The
   prefab's `SubBoneMetaData` is the rest pose (the bones' rest locals; `initialMainRight` is the input's
-  rest *world* right), so it's derived from the GLB. Checked against the helper values the game computed in
+  rest *world* right), so it's derived from the GLB. The live viewer runs it too where the stream has no
+  helper values (the Sub-bones setting off, a gap), set up when each rig is built. Checked against the helper values the game computed in
   the Bloom Garden Party stream: rotations median 0.03° (hand rolls within 0.1°; upper-arm/thigh rolls up to
   3°, the performer-side pose not surviving the muscle round trip), positions within the packet's 1 mm
   truncation. Without them, the twist the hand now takes (see "Twist distribution") pinches the wrist.
@@ -493,7 +494,10 @@ root motion and IK goals, not bone transforms. `scripts/unity_assets.py` does it
   forearms of 22,896 of the store's 25,330 clips were off by over 20° (worst 235°, `m_00_02350@a`), and
   260 clips lost over 20° of foot twist (worst 73°, `m_00_50322@o`). The live viewer's `humanoid.ts` does
   the same; its older avatar files have no `twist` and the foot twist on x, so it looks the shares up by
-  Avatar name and moves muscles 27 and 35 to y itself.
+  Avatar name and moves muscles 27 and 35 to y itself. Except the 2023 SyncMotionData lives (103期10月度 to
+  1月度): their packets are Transform rotations with the twist already placed (the forearm keeps its roll,
+  the hands show none), which the game showed as they were, so their index.json has `twistDistribution:
+  false` (`mrs_export.py` writes it) and the viewer skips the distribution there.
 - The output uses the same Unity → glTF convention as the costume GLBs (`t: (-x, y, z)`,
   `q: (x, -y, -z, w)`).
 
