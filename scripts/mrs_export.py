@@ -545,6 +545,10 @@ def main() -> None:
         "chunks": chunks,
         "gaps": gaps,
     }
+    if converters:
+        # SyncMotionData rotations already place the twist (the forearm keeps its roll, the hands show none):
+        # the viewer skips Unity's twist distribution for them (humanoid.ts) and keeps the recorded helper bones
+        index["twistDistribution"] = False
     if a.details:
         label_setlist(index, json.loads(a.details.read_text()))
     if a.stage:

@@ -196,8 +196,12 @@ Turning a muscle value into a bone rotation (`axes_unproject` in `unity_assets.p
    tangents `h = tan(sgn · angle / 2)`:
    `q = normalize(hx, hy + hx·hz, hz − hx·hy, 1)`. Unity calls this a "ZY roll".
 3. The bone's local rotation is `preQ · q · conj(postQ)`.
+4. Twist distribution: an arm or leg bone keeps only its Avatar's share of the twist angle from step 1
+   and passes the rest to its child, about the same axis (`distribute_twist`; on most Avatars the forearm
+   and shin keep none, so their twist muscles turn the hand and foot).
 
-Bones without muscles keep their rest rotation.
+Bones without muscles keep their rest rotation. The foot has no twist axis: its "Twist In-Out" muscle
+turns it about y.
 
 ## 6. AnimationClips on disk
 
@@ -235,8 +239,9 @@ controller plays them.
 
 ## 7. Root motion, the body frame and IK goals
 
-**RootT/RootQ aren't the hips.** RootT is the body's **centre of mass**: the mass-weighted
-average of each bone segment's midpoint. RootQ is a **body orientation**: "up" runs from the
+**RootT/RootQ aren't the hips.** RootT is the body's **centre of mass**: each bone's mass placed
+at a mix of joints (mostly halfway to its child; the exact rule, read off Unity, is `MASS_POINT` in
+`unity_assets.py`, with a few odd ones such as the hips a third of the way to the spine). RootQ is a **body orientation**: "up" runs from the
 midpoint of the upper legs to the midpoint of the upper arms, and "right" from the left leg and
 arm to the right ones. Both are measured relative to the character's root, with RootT in units of the
 human scale.

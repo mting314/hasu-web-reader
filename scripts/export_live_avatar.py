@@ -10,8 +10,9 @@ with an Avatar and the most GameObjects) and writes <out>/<id>/<id>_avatar.json 
   axes[]           per-axes pre/post quaternions, sign, min/max limits (radians)
   muscles[95]      [node, axis] driven by each muscle in Unity HumanTrait order (or null)
   bones{}          humanoid bone name -> human skeleton node (for the body frame / centre of mass)
-  mass{}           humanoid bone name -> mass
-  segments[]       [bone, child bone] pairs used for the centre of mass
+  mass{}           humanoid bone name -> mass (the joints each mass sits between: unity_assets.MASS_POINT;
+                   files before 2026-12-11 also had segments[], the midpoint rule it replaced)
+  twist            [upper arm, lower arm, upper leg, lower leg] twist share kept (distribute_twist)
   hips             human skeleton node of the hips
   subBones         {"move": [16 names], "rotate": [26 names]}: helper bones (SubBoneReference) whose
                    local position/rotation the motion packet sends, in packet order
@@ -100,7 +101,8 @@ def export(costume: str, index: UA.BundleIndex, rows, by_cab, out: Path) -> Path
         "muscles": muscles,
         "bones": bones,
         "mass": {b: float(av.mass[i]) for i, b in enumerate(UA.BONES) if av.bone_index[i] >= 0},
-        "segments": [[b, c] for b, c in UA.SEGMENT_CHILD.items()],
+        # share of each limb bone's roll it keeps (upper arm, lower arm, upper leg, lower leg; distribute_twist)
+        "twist": [round(float(av.twist[k]), 4) for k in ("UpperArm", "LowerArm", "UpperLeg", "LowerLeg")],
         # helper bones whose local transforms the motion packet carries (16 positions, 26 rotations)
         "subBones": sub_bones(index, costume),
     }

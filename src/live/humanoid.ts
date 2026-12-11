@@ -8,12 +8,18 @@
  * Quaternions are [x, y, z, w].
  */
 
+import { AVATAR_TWIST, DEFAULT_TWIST } from "./avatarTwist";
+
 export type Vec3 = [number, number, number];
 export type Quat = [number, number, number, number];
 
 export interface AvatarJson {
   costume: string;
   model: string;
+  /** The Avatar asset's name (avatarTwist.ts looks up older files' twist settings by it). */
+  avatar?: string;
+  /** [upper arm, lower arm, upper leg, lower leg] twist share kept (export_live_avatar.py; absent in older files). */
+  twist?: [number, number, number, number];
   scale: number;
   hips: number;
   nodes: { name: string; parent: number; t: Vec3; r: Quat; axes: number }[];
@@ -21,7 +27,8 @@ export interface AvatarJson {
   muscles: ([number, number] | null)[];
   bones: Record<string, number>;
   mass: Record<string, number>;
-  segments: [string, string][];
+  /** Older files: the segment ends of the previous centre-of-mass rule (unused now, see MASS_POINT). */
+  segments?: [string, string][];
   /** Helper bones carried by the motion packet, in packet order. */
   subBones?: { move: string[]; rotate: string[] };
 }
@@ -94,36 +101,85 @@ export interface Pose {
   hipsT: Vec3;
 }
 
+/**
+ * Where each human bone's mass sits for Unity's body position (HumanPose.bodyPosition, the centre of mass): a
+ * weighted mix of joints (unity_assets.MASS_POINT; read off Unity 2022.3, exact to 0.0004 mm on three Avatars).
+ * The hips a third of the way to the spine, the upper chest at the mean of itself, the neck and the shoulders,
+ * head, hands, feet and toes at their joint, other bones halfway to their child, and the left forearm halfway
+ * between the left upper arm and the wrist (Unity's quirk; the right one is elbow-wrist).
+ */
+const MASS_POINT: Record<string, Record<string, number>> = {
+  Hips: { Hips: 2 / 3, Spine: 1 / 3 }, Spine: { Spine: 0.5, Chest: 0.5 }, Chest: { Chest: 0.5, UpperChest: 0.5 },
+  UpperChest: { UpperChest: 0.25, Neck: 0.25, LeftShoulder: 0.25, RightShoulder: 0.25 },
+  Neck: { Neck: 0.5, Head: 0.5 }, Head: { Head: 1 },
+  ...Object.fromEntries(["Left", "Right"].flatMap((s) => [
+    [`${s}UpperLeg`, { [`${s}UpperLeg`]: 0.5, [`${s}LowerLeg`]: 0.5 }], [`${s}LowerLeg`, { [`${s}LowerLeg`]: 0.5, [`${s}Foot`]: 0.5 }],
+    [`${s}Foot`, { [`${s}Foot`]: 1 }], [`${s}Toes`, { [`${s}Toes`]: 1 }],
+    [`${s}Shoulder`, { [`${s}Shoulder`]: 0.5, [`${s}UpperArm`]: 0.5 }], [`${s}UpperArm`, { [`${s}UpperArm`]: 0.5, [`${s}LowerArm`]: 0.5 }],
+    [`${s}LowerArm`, { [s === "Left" ? `${s}UpperArm` : `${s}LowerArm`]: 0.5, [`${s}Hand`]: 0.5 }], [`${s}Hand`, { [`${s}Hand`]: 1 }],
+  ])),
+};
+
+/** HumanTrait indexes of "Left/Right Foot Twist In-Out": Unity's FootInOut, on the foot's y axis (its x has no
+ *  range). Avatar files written before unity_assets.MUSCLES was fixed map them to x, which turned nothing. */
+const FOOT_TWIST = new Set([27, 35]);
+
+/** (bone, child, index into the twist settings), in the order Unity passes twist down a limb. */
+const TWIST_CHAIN: [string, string, number][] = ["Left", "Right"].flatMap((s) => [
+  [`${s}UpperArm`, `${s}LowerArm`, 0], [`${s}LowerArm`, `${s}Hand`, 1],
+  [`${s}UpperLeg`, `${s}LowerLeg`, 2], [`${s}LowerLeg`, `${s}Foot`, 3],
+] as [string, string, number][]);
+
 export class HumanoidSolver {
   readonly av: AvatarJson;
   private driven: { node: number; chans: [number, number][] }[] = [];
+  /** Limb bones that hand part of their roll to their child (unity_assets.distribute_twist). */
+  private twist: { b: number; c: number; pass: number; axis: Vec3; muscle: number }[] = [];
   private zeroed: Set<number>;
   /** Human nodes whose transforms are forced to identity (the hips' ancestors). */
   readonly hipsAncestors: ReadonlySet<number>;
-  private massBones: { b: number; child: number | null; m: number }[] = [];
+  /** Per bone with mass: its weight and the joints (node, share) its mass point mixes. */
+  private massBones: { m: number; ends: [number, number][] }[] = [];
 
-  constructor(av: AvatarJson) {
+  /** distributeTwist false: the muscles come from rotations whose twist is already placed (the 2023 SyncMotionData
+   *  lives, index.json twistDistribution false: the game showed those rotations as they were). */
+  constructor(av: AvatarJson, distributeTwist = true) {
     this.av = av;
     const byNode = new Map<number, [number, number][]>();
     av.muscles.forEach((m, i) => {
       if (!m) return;
-      const [node, axis] = m;
+      const [node, mapped] = m;
+      const axis = FOOT_TWIST.has(i) ? 1 : mapped;
       if (av.nodes[node].axes < 0) return;
       if (!byNode.has(node)) byNode.set(node, []);
       byNode.get(node)!.push([i, axis]);
     });
     this.driven = [...byNode.entries()].map(([node, chans]) => ({ node, chans }));
+    const keep = av.twist ?? (av.avatar ? AVATAR_TWIST[av.avatar] : undefined) ?? DEFAULT_TWIST;
+    for (const [bone, child, k] of distributeTwist ? TWIST_CHAIN : []) {
+      const b = av.bones[bone], c = av.bones[child];
+      if (b === undefined || c === undefined || keep[k] >= 1 || av.nodes[b].axes < 0) continue;
+      const muscle = byNode.get(b)?.find(([, axis]) => axis === 0)?.[0]; // its twist (roll) muscle
+      if (muscle === undefined) continue;
+      this.twist.push({ b, c, pass: 1 - keep[k], axis: qrot(av.axes[av.nodes[b].axes].post, [1, 0, 0]), muscle });
+    }
     // the hips and every ancestor are posed at the origin when measuring the body frame
     this.zeroed = new Set([av.hips]);
     for (let p = av.nodes[av.hips].parent; p >= 0; p = av.nodes[p].parent) this.zeroed.add(p);
     this.hipsAncestors = new Set([...this.zeroed].filter((i) => i !== av.hips));
-    const childOf = new Map(av.segments);
     for (const [b, node] of Object.entries(av.bones)) {
       const m = av.mass[b] ?? 0;
       if (m <= 0) continue;
-      const c = childOf.get(b);
-      this.massBones.push({ b: node, child: c !== undefined && av.bones[c] !== undefined ? av.bones[c] : null, m });
+      const ends = Object.entries(MASS_POINT[b] ?? { [b]: 1 }).filter(([k]) => av.bones[k] !== undefined);
+      const total = ends.reduce((a, [, w]) => a + w, 0);
+      this.massBones.push({ m, ends: ends.length ? ends.map(([k, w]) => [av.bones[k], w / total]) : [[node, 1]] });
     }
+  }
+
+  /** The roll angle (radians) a bone's twist muscle applies: ZYRoll's x term. */
+  private roll(axesIndex: number, m: number): number {
+    const ax = this.av.axes[axesIndex];
+    return (m >= 0 ? m * ax.max[0] : -m * ax.min[0]) * ax.sgn[0];
   }
 
   private unproject(axesIndex: number, m: Vec3): Quat {
@@ -147,6 +203,15 @@ export class HumanoidSolver {
       for (const [i, axis] of chans) m[axis] = muscles[i];
       localR[node] = this.unproject(av.nodes[node].axes, m);
     }
+    // Unity's twist distribution: a limb bone keeps its Avatar's share of its own roll and turns its child
+    // by the rest, about the same axis (unity_assets.distribute_twist; matches HumanPoseHandler to 0.04 deg)
+    for (const { b, c, pass, axis, muscle } of this.twist) {
+      const half = 0.5 * pass * this.roll(av.nodes[b].axes, muscles[muscle]);
+      const s = Math.sin(half);
+      const q: Quat = [axis[0] * s, axis[1] * s, axis[2] * s, Math.cos(half)];
+      localR[b] = qmul(localR[b], qconj(q));
+      localR[c] = qmul(q, localR[c]);
+    }
 
     // global pose with the hips (and ancestors) at the origin
     const gt: Vec3[] = new Array(n);
@@ -165,15 +230,16 @@ export class HumanoidSolver {
       }
     }
 
-    // Unity's body frame: mass-weighted segment midpoints + hips/shoulders orientation
-    let num: Vec3 = [0, 0, 0];
-    let den = 0;
-    for (const { b, child, m } of this.massBones) {
-      const p = child !== null ? scale(add(gt[b], gt[child]), 0.5) : gt[b];
-      num = add(num, scale(p, m));
+    // Unity's body frame: the mass-weighted centre (MASS_POINT) + hips/shoulders orientation
+    let cx = 0, cy = 0, cz = 0, den = 0;
+    for (const { m, ends } of this.massBones) {
+      for (const [n, w] of ends) {
+        const p = gt[n], k = m * w;
+        cx += p[0] * k; cy += p[1] * k; cz += p[2] * k;
+      }
       den += m;
     }
-    const com = scale(num, 1 / den);
+    const com: Vec3 = [cx / den, cy / den, cz / den];
     const B = av.bones;
     const up0 = sub(scale(add(gt[B.LeftUpperArm], gt[B.RightUpperArm]), 0.5),
       scale(add(gt[B.LeftUpperLeg], gt[B.RightUpperLeg]), 0.5));
