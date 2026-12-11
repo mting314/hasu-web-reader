@@ -231,13 +231,15 @@ export class HumanoidSolver {
     }
 
     // Unity's body frame: the mass-weighted centre (MASS_POINT) + hips/shoulders orientation
-    let num: Vec3 = [0, 0, 0];
-    let den = 0;
+    let cx = 0, cy = 0, cz = 0, den = 0;
     for (const { m, ends } of this.massBones) {
-      for (const [n, w] of ends) num = add(num, scale(gt[n], m * w));
+      for (const [n, w] of ends) {
+        const p = gt[n], k = m * w;
+        cx += p[0] * k; cy += p[1] * k; cz += p[2] * k;
+      }
       den += m;
     }
-    const com = scale(num, 1 / den);
+    const com: Vec3 = [cx / den, cy / den, cz / den];
     const B = av.bones;
     const up0 = sub(scale(add(gt[B.LeftUpperArm], gt[B.RightUpperArm]), 0.5),
       scale(add(gt[B.LeftUpperLeg], gt[B.RightUpperLeg]), 0.5));

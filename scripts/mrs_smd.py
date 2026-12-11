@@ -111,7 +111,7 @@ class Converter:
                 continue
             ends = {k: w for k, w in MASS_POINT.get(b, {b: 1.0}).items() if k in B}
             total = sum(ends.values())
-            self.mass.append((m, [(B[k], w / total) for k, w in ends.items()]))
+            self.mass.append((m, [(B[k], w / total) for k, w in ends.items()] if total else [(B[b], 1.0)]))
         self.scale = av["scale"]
         # sub-bones: viewer order (avatar subBones), rotations from the packet, positions at rest
         sub = av["subBones"]

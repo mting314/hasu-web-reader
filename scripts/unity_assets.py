@@ -359,6 +359,16 @@ class Avatar:
         # (1, 0, 1, 0), 13 have 0.5 everywhere and 4 (1, 0, 0, 1).
         self.twist = {"UpperArm": h["m_ArmTwist"], "LowerArm": h["m_ForeArmTwist"],
                       "UpperLeg": h["m_UpperLegTwist"], "LowerLeg": h["m_LegTwist"]}
+        # per bone with mass: (mass, [(human node, share)]) of its MASS_POINT joints; a joint the Avatar lacks
+        # is left out and the rest renormalised (only checked on Avatars that have every bone), none -> its own
+        self.mass_points = []
+        for b, node in enumerate(self.bone_index):
+            if node < 0 or self.mass[b] == 0:
+                continue
+            ends = {self.bone_index[BONES.index(k)]: w for k, w in MASS_POINT.get(BONES[b], {BONES[b]: 1.0}).items()
+                    if self.bone_index[BONES.index(k)] >= 0}
+            total = sum(ends.values())
+            self.mass_points.append((self.mass[b], [(n, w / total) for n, w in ends.items()] if total else [(node, 1.0)]))
         self.hips = self.bone_index[0]
 
     def bone_node(self, bone: str) -> int:
@@ -380,14 +390,9 @@ class Avatar:
         """Unity's body root: the mass-weighted centre (MASS_POINT) + hips/shoulders frame."""
         pos = {BONES[b]: gt[n] for b, n in enumerate(self.bone_index) if n >= 0}
         num, den = np.zeros(3), 0.0
-        for b, n in enumerate(self.bone_index):
-            if n < 0 or self.mass[b] == 0:
-                continue
-            ends = {k: w for k, w in MASS_POINT.get(BONES[b], {BONES[b]: 1.0}).items() if k in pos}
-            total = sum(ends.values())
-            p = sum(pos[k] * w for k, w in ends.items()) / total
-            num += self.mass[b] * p
-            den += self.mass[b]
+        for m, ends in self.mass_points:
+            num += m * sum(gt[n] * w for n, w in ends)
+            den += m
         up = (pos["LeftUpperArm"] + pos["RightUpperArm"]) / 2 - (pos["LeftUpperLeg"] + pos["RightUpperLeg"]) / 2
         right = (pos["RightUpperLeg"] - pos["LeftUpperLeg"]) + (pos["RightUpperArm"] - pos["LeftUpperArm"])
         up = up / np.linalg.norm(up)

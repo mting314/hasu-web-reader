@@ -488,7 +488,8 @@ root motion and IK goals, not bone transforms. `scripts/unity_assets.py` does it
   Exact to 0.0004 mm on three Avatars; the midpoint rule it replaced put the hips up to 3 mm off. The body
   frame (up = upper arms' midpoint − upper legs' midpoint, right = both left-to-right vectors summed) matches
   bodyRotation to 0.014° rms but up to 0.11° of yaw (correlated with spine twist, unexplained), which leaves
-  joints within 0.003 mm median, 0.8 mm worst over 200 frames.
+  joints within 0.003 mm median, 0.8 mm worst over 200 frames. The story motions in the store were baked with
+  the midpoint rule (hips up to 3 mm off; not re-baked for that alone); `mrs_smd.py`'s five 2023 lives too.
 - **Twist distribution** (`distribute_twist`): each limb bone keeps its Avatar's share of its own roll
   (the twist muscle's angle, ZYRoll's x term, about `postQ · x`) and turns its child by the rest about the
   same axis, so the child's world rotation stays put. The shares are the Avatar's Upper Arm / Lower Arm /
