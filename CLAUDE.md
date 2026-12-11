@@ -902,7 +902,9 @@ Believers). From the 5.1.0 code (`Inspix.Timeline.ActiveCameraTrack` / `ActiveCa
 - Exported per song to `<live>/camera/<timeline>.json` (constant channels as one frame; 0.5–1.7 MB each),
   listed in `index.json` `timelineCameras`. Bloom Garden Party has them (and `camera.json`, from
   `alst_export.py --items`; its index only gained `camera` / `cameras` / `timelineCameras`, the original
-  is in `.inspect-tmp/live-backups/`). 竜胆祭 and The Buds still have timeline bundles too.
+  is in `.inspect-tmp/live-backups/`). 竜胆祭 has them too (exported 2026-12-10: 7 songs, Dream Believers
+  `3d_timeline_0050048371`, 13 rigs; no `camera.json`, so On air follows the song cameras only). The Buds
+  still has timeline bundles too.
 
 ### Idol camera and the broadcast's Target camera (`src/live/idolCamera.ts`)
 
@@ -1240,7 +1242,9 @@ Each Members row has a member menu (draw her slot as another character) and a co
 of thumbnails, plus whose recorded motion drives the slot). `LiveStage.setCast` applies them; the URL
 carries them in one compact `?cast=` (`wardrobe.ts` has the codec: a token per member in index.json order,
 e.g. `319g1` = series 3019, Ginko, variant 01; `@e` = Sayaka's motion; 11 swaps fit in ~65 characters), so
-Share links keep the cast. A cast costume that can't load falls back to the recorded one. What makes it
+Share links keep the cast. Hidden members ride along in `?hide=` (their letters, `?hide=f` = Rurino;
+`parseHidden` / `writeHidden`): a link with it overrides the live's saved Show/hide choice, and the address
+bar then follows the toggles. A cast costume that can't load falls back to the recorded one. What makes it
 work, and the traps:
 - **Any avatar takes any recording.** Every live costume's avatar has the same humanoid bones and the
   same 16/26 sub-bone order (checked across characters), so the muscles drive any costume. A cast

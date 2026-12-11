@@ -135,6 +135,25 @@ export function writeCast(cast: Cast, members: number[]) {
   if (url.href !== window.location.href) window.history.replaceState(window.history.state, "", url);
 }
 
+/**
+ * The members hidden by the URL's `hide` parameter: their letters, as in `cast` (`?hide=f` = Rurino), so a
+ * shared link can leave a slot empty. null when the link has none (the live's saved choice then stands).
+ */
+export function parseHidden(params: URLSearchParams, members: number[]): number[] | null {
+  const v = params.get("hide");
+  if (v === null) return null;
+  return members.filter((cid) => [...v].some((letter) => cidOf(letter) === cid));
+}
+
+/** Write the hidden members into the address bar like writeCast, so Share links carry them. */
+export function writeHidden(hidden: number[], members: number[]) {
+  const url = new URL(window.location.href);
+  const letters = members.filter((cid) => hidden.includes(cid)).map(letterOf).join("");
+  if (letters) url.searchParams.set("hide", letters);
+  else url.searchParams.delete("hide");
+  if (url.href !== window.location.href) window.history.replaceState(window.history.state, "", url);
+}
+
 /** An override that changes nothing is dropped, so `cast.size` is the number of changed slots. */
 export function setOverride(cast: Cast, cid: number, o: CastOverride): Cast {
   const next = new Map(cast);

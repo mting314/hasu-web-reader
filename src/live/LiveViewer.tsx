@@ -33,7 +33,7 @@ import { FrameStats, deviceInfo, deviceLine, perfHints, type DeviceInfo, type Pe
 import { Spark } from "../components/Spark";
 import { copyText } from "../components/copyText";
 import { CostumePicker, MemberMenu, castDetail, castLabel, useCostumeCatalog } from "./CastEditor";
-import { parseCast, setOverride, writeCast, type Cast, type CastOverride } from "./wardrobe";
+import { parseCast, parseHidden, setOverride, writeCast, writeHidden, type Cast, type CastOverride } from "./wardrobe";
 
 /**
  * Fes×LIVE 3D choreo viewer: the decoded live motion of every member on a free-camera stage,
@@ -288,6 +288,8 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
   castRef.current = cast;
   /** The URL's cast has been read (it needs the live's member order, so it waits for index.json). */
   const castParsed = useRef(false);
+  /** The URL's hidden members (`hide`), read with the cast, until the settings carry them. */
+  const urlHidden = useRef<number[] | null>(null);
   const [wantCatalog, setWantCatalog] = useState(false);
   const catalog = useCostumeCatalog(wantCatalog || cast.size > 0);
   const [fanCam, setFanCam] = useState(false);
@@ -739,6 +741,8 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
       castParsed.current = true;
       castRef.current = parseCast(params, index.members.map((m) => m.characterId));
       setCast(castRef.current);
+      urlHidden.current = parseHidden(params, index.members.map((m) => m.characterId));
+      if (urlHidden.current) update({ hidden: urlHidden.current });
     }
     stage.setCast(castRef.current); // before preload, so it loads the costumes she'll be drawn in
     stage.preload(t0);
@@ -917,6 +921,13 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
     stageRef.current?.setCast(cast);
     writeCast(cast, index.members.map((m) => m.characterId));
   }, [cast, index]);
+
+  useEffect(() => {
+    // likewise the hidden members, once the URL's are in the settings (not the saved ones they replace)
+    if (!index || !castParsed.current || (urlHidden.current && hidden !== urlHidden.current)) return;
+    urlHidden.current = null;
+    writeHidden(hidden, index.members.map((m) => m.characterId));
+  }, [hidden, index]);
 
   // Mirror flips only the main (front) view, through its projection, so split halves never swap.
   useEffect(() => {
