@@ -502,6 +502,31 @@ class HumanoidBaker:
         return float(np.mean(errs))
 
 
+def avatar_json(av: Avatar) -> dict:
+    """The humanoid part of an avatar JSON (export_live_avatar.py's format, which src/live/humanoid.ts and
+    mrs_smd.HumanPoseSolver read): human skeleton, muscle axes, muscle -> node map, masses, twist."""
+    muscles: list = [None] * 95
+    for node, chans in HumanoidBaker(av).driven.items():
+        for attr, axis in chans:
+            muscles[attr - MUSCLE_BASE] = [node, axis]
+    rnd = lambda xs: [round(float(x), 7) for x in xs]  # noqa: E731
+    return {
+        "avatar": av.name,
+        "scale": float(av.scale),
+        "hips": int(av.hips),
+        "nodes": [{"name": av.node_names[av.h_to_node[i]], "parent": int(av.h_parent[i]),
+                   "t": rnd(av.h_t[i]), "r": rnd(av.h_r[i]), "axes": int(av.h_axes_id[i])}
+                  for i in range(len(av.h_parent))],
+        "axes": [{"pre": rnd(a.pre), "post": rnd(a.post), "sgn": rnd(a.sgn), "min": rnd(a.lo), "max": rnd(a.hi)}
+                 for a in av.axes],
+        "muscles": muscles,
+        "bones": {b: int(av.bone_index[i]) for i, b in enumerate(BONES) if av.bone_index[i] >= 0},
+        "mass": {b: float(av.mass[i]) for i, b in enumerate(BONES) if av.bone_index[i] >= 0},
+        # share of each limb bone's roll it keeps (upper arm, lower arm, upper leg, lower leg; distribute_twist)
+        "twist": [round(float(av.twist[k]), 4) for k in ("UpperArm", "LowerArm", "UpperLeg", "LowerLeg")],
+    }
+
+
 def _ancestors(parent: list[int], node: int) -> set[int]:
     out, p = set(), parent[node]
     while p >= 0:
