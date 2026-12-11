@@ -302,6 +302,16 @@ assert.equal(
   clipUrl("https://x.run.app", { live: "fes-20251031", t: 3341.2, cast: "101l1.301k1.101m1", hide: "k" }, "abcdefghi9"),
   "https://x.run.app/live.html?live=fes-20251031&t=3341&cast=101l1.301k1.101m1&hide=k&clip=abcdefghi9"
 );
+// the 3D venue and the camera view (`stage=1`, `view`): kept with the clip and put back on its link
+assert.equal(validateShareRequest({ ...goodShare, stage: true, cameraView: "onair" }).share.stage, true);
+assert.equal(validateShareRequest({ ...goodShare, stage: true, cameraView: "onair" }).share.cameraView, "onair");
+assert.equal(validateShareRequest({ ...goodShare, stage: false }).share.stage, undefined);
+assert.equal(validateShareRequest({ ...goodShare, stage: "1" }).ok, false);
+assert.equal(validateShareRequest({ ...goodShare, cameraView: "javascript:" }).ok, false);
+assert.equal(
+  clipUrl("https://x.run.app", { live: "fes-20251031", t: 3341, hide: "k", stage: true, cameraView: "onair" }, "abcdefghi9"),
+  "https://x.run.app/live.html?live=fes-20251031&t=3341&hide=k&stage=1&view=onair&clip=abcdefghi9"
+);
 const castPage = renderSharePage({
   meta: { ...goodShare, cast: "105a3@b" },
   id: "abcdefghi9",

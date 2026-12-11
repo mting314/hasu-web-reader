@@ -15,7 +15,7 @@ import { MoveCue, MoveTicks, useMoves } from "./MoveCues";
 import { assetUrl } from "../remoteAssets";
 import { ReloadLatestFilesButton } from "../components/ReloadLatestFilesButton";
 import { ClipRecorder, downloadBlob, recordingSupported } from "./recorder";
-import { PREVIEW_BITRATE, currentCast, currentHide, shareSupported, uploadShare, type PreviewClip } from "./shareClip";
+import { PREVIEW_BITRATE, currentCast, currentHide, currentLook, shareSupported, uploadShare, type PreviewClip } from "./shareClip";
 import { freezeFrame, offlineRenderSupported, renderClip } from "./shareRender";
 import { ReplayBuffer } from "./replayBuffer";
 import { LiveSubtitles } from "./LiveSubtitles";
@@ -33,7 +33,7 @@ import { FrameStats, deviceInfo, deviceLine, perfHints, type DeviceInfo, type Pe
 import { Spark } from "../components/Spark";
 import { copyText } from "../components/copyText";
 import { CostumePicker, MemberMenu, castDetail, castLabel, useCostumeCatalog } from "./CastEditor";
-import { parseCast, parseHidden, setOverride, writeCast, writeHidden, type Cast, type CastOverride } from "./wardrobe";
+import { parseCast, parseHidden, setOverride, setParam, writeCast, writeHidden, type Cast, type CastOverride } from "./wardrobe";
 
 /**
  * Fes×LIVE 3D choreo viewer: the decoded live motion of every member on a free-camera stage,
@@ -295,6 +295,11 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
    * stored: a shared link doesn't change their settings. Their own Show/hide clears it.
    */
   const savedHidden = useRef<number[] | null>(null);
+  /** Likewise `stage=1`: the link's 3D stage until the settings carry it, then the visitor's own saved value. */
+  const urlStage = useRef<boolean | null>(null);
+  const savedStage = useRef<boolean | null>(null);
+  /** The URL's `view` has been applied (the camera views are only written back after it). */
+  const viewApplied = useRef(false);
   const [wantCatalog, setWantCatalog] = useState(false);
   const catalog = useCostumeCatalog(wantCatalog || cast.size > 0);
   const [fanCam, setFanCam] = useState(false);
@@ -625,7 +630,11 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
     };
   }, [fs, chromeHidden, portrait]);
   useEffect(() => {
-    const own = savedHidden.current ? { ...settings, hidden: savedHidden.current } : settings;
+    const own = {
+      ...settings,
+      ...(savedHidden.current ? { hidden: savedHidden.current } : {}),
+      ...(savedStage.current !== null ? { stage: savedStage.current } : {}),
+    };
     localStorage.setItem(storageKey, JSON.stringify(own));
     localStorage.setItem(DETAIL_STORAGE_KEY, JSON.stringify(pick(settings)));
   }, [storageKey, settings]);
@@ -755,6 +764,21 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
           return { ...s, hidden: fromLink };
         });
       }
+      // `stage=1`: the 3D venue, where the live has one (a link can open it the way it was filmed)
+      if (params.get("stage") === "1" && index.stage) {
+        urlStage.current = true;
+        setSettings((s) => {
+          savedStage.current = s.stage;
+          return { ...s, stage: true };
+        });
+      }
+      // `view`: a camera preset, the broadcast's cameras (`onair`) or the game's Arena / Stand view
+      const view = params.get("view");
+      if (view === "onair" && (index.camera || index.timelineCameras?.length)) setOnAir(true);
+      else if (view === "arena" || view === "stand") {
+        if (choreo && stageCameras(index.stage)) selectFixedView(view); // as fixedViews offers them
+      } else if (CAMERAS.some((c) => c === view)) setCamera(view as CameraPreset);
+      viewApplied.current = true;
     }
     stage.setCast(castRef.current); // before preload, so it loads the costumes she'll be drawn in
     stage.preload(t0);
@@ -940,6 +964,17 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
     urlHidden.current = null;
     writeHidden(hidden, index.members.map((m) => m.characterId));
   }, [hidden, index]);
+
+  useEffect(() => {
+    // and the 3D stage and camera view, so a shared link opens the way it looks here
+    if (!index || !castParsed.current || (urlStage.current !== null && settings.stage !== urlStage.current)) return;
+    urlStage.current = null;
+    setParam("stage", settings.stage && index.stage ? "1" : "");
+  }, [settings.stage, index]);
+  useEffect(() => {
+    if (!index || !viewApplied.current) return;
+    setParam("view", onAir ? "onair" : fixedView ?? (camera === "front" ? "" : camera));
+  }, [onAir, fixedView, camera, index]);
 
   // Mirror flips only the main (front) view, through its projection, so split halves never swap.
   useEffect(() => {
@@ -1197,6 +1232,11 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
     stageRef.current?.setFixedView(v);
   }, []);
 
+  /** The 3D stage on or off by the visitor's own hand (the T key, the checkbox): from here on it's her setting. */
+  const setStageShown = (on: boolean) => {
+    savedStage.current = null;
+    update({ stage: on });
+  };
   const toggleHidden = (cid: number) => {
     savedHidden.current = null; // her own choice from here on
     update({ hidden: hidden.includes(cid) ? hidden.filter((h) => h !== cid) : [...hidden, cid] });
@@ -1416,7 +1456,7 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
       const label = songAt(clip.t0)?.label;
       const title = [index?.title ?? liveId, label, fmtSec(clip.t0)].filter(Boolean).join(" · ");
       return uploadShare(
-        { live: liveId, t: clip.t0, seconds: clip.seconds, title, view: currentView(), addAudio: true, cast: currentCast(), hide: currentHide() },
+        { live: liveId, t: clip.t0, seconds: clip.seconds, title, view: currentView(), addAudio: true, cast: currentCast(), hide: currentHide(), ...currentLook() },
         { blob: clip.blob, mime: "video/mp4", width: clip.width, height: clip.height },
         onStage,
       );
@@ -1456,7 +1496,7 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
       };
       const label = songAt(from)?.label;
       const title = [index?.title ?? liveId, label, fmtSec(from)].filter(Boolean).join(" · ");
-      const request = { live: liveId, t: from, seconds: b - from, title, view, cast: currentCast(), hide: currentHide() };
+      const request = { live: liveId, t: from, seconds: b - from, title, view, cast: currentCast(), hide: currentHide(), ...currentLook() };
 
       // Rendered offline where WebCodecs can encode H.264 (a few seconds, no waiting on real time;
       // the signer adds the audio), else recorded in real time with its sound.
@@ -1576,7 +1616,7 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
       else if (k === "f") setFollowMember(null);
       else if (k === "v" && follow !== null) startFanCam(fanCam ? null : follow);
       else if (k === "w" && choreo) update({ moves: !moves });
-      else if (k === "t" && index?.stage && !audioOnly) update({ stage: !settings.stage });
+      else if (k === "t" && index?.stage && !audioOnly) setStageShown(!settings.stage);
       else if (k === "i" && index?.covers?.length && !audioOnly) update({ covers: !settings.covers });
       else if (k === "r" && recSupported) toggleRecording();
       else if (k === "g" && !e.repeat) openDiag(!showDiagRef.current);
@@ -2499,7 +2539,7 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
               label="3D stage (T)"
               title="The venue as exported from the game, lit like each song and MC in the game (house lights, colour washes and moving lights). A ~33 MB download the first time (T)"
               checked={showStage}
-              onChange={(v) => update({ stage: v })}
+              onChange={(v) => setStageShown(v)}
             />
           )}
           <LabeledSelect

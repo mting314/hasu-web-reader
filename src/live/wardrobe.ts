@@ -87,8 +87,8 @@ const letterOf = (cid: number) => (LETTERS.indexOf(cid) >= 0 ? String.fromCharCo
 const cidOf = (letter: string) => LETTERS[letter.charCodeAt(0) - 97];
 const CODE_RE = new RegExp(`^(\\d)(\\d\\d)([a-${String.fromCharCode(96 + LETTERS.length)}])(\\d{1,2})$`);
 
-/** Set (or with an empty value, drop) a query parameter, keeping `cast` readable in a shared link. */
-function setParam(name: string, value: string) {
+/** Set (or with an empty value, drop) a query parameter in the address bar, keeping `cast` readable in a shared link. */
+export function setParam(name: string, value: string) {
   const url = new URL(window.location.href);
   if (value) url.searchParams.set(name, value);
   else url.searchParams.delete(name);
