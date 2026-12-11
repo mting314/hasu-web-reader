@@ -833,6 +833,8 @@
   {"id":"3d_costume_1008900701","characterId":9007,"seriesId":1008,"hair":1,"nameJa":"制服(冬)_腕章なし_大賀美沙知","exported":false,"thumb":false,"wornIn":[]},
   {"id":"3d_costume_2020900701","characterId":9007,"seriesId":2020,"hair":1,"nameJa":"外出着(秋冬)_コートなし_大賀美沙知","exported":false,"thumb":false,"wornIn":[]},
   {"id":"3d_costume_2007900801","characterId":9008,"seriesId":2007,"hair":1,"nameJa":"外出着(春夏)_村野つかさ","exported":false,"thumb":false,"wornIn":[]},
-  {"id":"3d_costume_2007901101","characterId":9011,"seriesId":2007,"hair":1,"nameJa":"外出着(春夏)_大道広実","exported":false,"thumb":false,"wornIn":[]}
+  {"id":"3d_costume_2007901101","characterId":9011,"seriesId":2007,"hair":1,"nameJa":"外出着(春夏)_大道広実","exported":false,"thumb":false,"wornIn":[]},
+  {"id":"3d_costume_1001901201","characterId":9012,"seriesId":1001,"hair":1,"nameJa":"制服(冬)_上靴_錦上マイカ","exported":true,"thumb":true,"wornIn":[]},
+  {"id":"3d_costume_1001901301","characterId":9013,"seriesId":1001,"hair":1,"nameJa":"制服(冬)_上靴_令沢葵","exported":true,"thumb":true,"wornIn":[]}
  ]
 }

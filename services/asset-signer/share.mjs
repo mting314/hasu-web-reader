@@ -44,6 +44,8 @@ export const SHARE_ID_RE = /^[A-Za-z0-9]{10}$/;
 export const LIVE_ID_RE = /^(fes|wm)-\d{8}(-\d)?$/;
 /** The viewer's `cast` parameter (wardrobe.ts: per member a costume code and/or @source, joined by dots). */
 export const CAST_RE = /^[0-9A-Za-z!@.]{1,300}$/;
+/** The viewer's `hide` parameter (wardrobe.ts: the hidden members' letters). */
+export const HIDE_RE = /^[a-z]{1,26}$/;
 export const SHARE_LIMITS = {
   clipBytes: 10_000_000, // 15 s at the viewer's preview bitrate is ~8 MB
   thumbBytes: 1_000_000,
@@ -104,10 +106,14 @@ export function validateShareRequest(body, limits = SHARE_LIMITS) {
     return { ok: false, reason: "bad cast" };
   }
   const cast = typeof body.cast === "string" ? body.cast : undefined;
+  if (body.hide !== undefined && body.hide !== null && (typeof body.hide !== "string" || !HIDE_RE.test(body.hide))) {
+    return { ok: false, reason: "bad hide" };
+  }
+  const hide = typeof body.hide === "string" ? body.hide : undefined;
   if (addAudio && mime !== "video/mp4") return { ok: false, reason: "audio is only added to MP4 clips" };
   return {
     ok: true,
-    share: { live, t: Math.round(t * 1000) / 1000, seconds: Math.round(seconds * 10) / 10, mime, width, height, title, view, addAudio, cast },
+    share: { live, t: Math.round(t * 1000) / 1000, seconds: Math.round(seconds * 10) / 10, mime, width, height, title, view, addAudio, cast, hide },
   };
 }
 
@@ -219,6 +225,8 @@ export function clipUrl(base, meta, id) {
     url.searchParams.set("t", String(Math.floor(meta.t)));
     // the cast the clip was filmed with, so the viewer opens the same members (wardrobe.ts)
     if (meta.cast && CAST_RE.test(meta.cast)) url.searchParams.set("cast", meta.cast);
+    // and the members it left out
+    if (meta.hide && HIDE_RE.test(meta.hide)) url.searchParams.set("hide", meta.hide);
     url.searchParams.set("clip", id);
   }
   // readable like the viewer's own links (wardrobe.writeCast)

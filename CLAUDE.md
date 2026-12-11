@@ -937,7 +937,9 @@ Believers). From the 5.1.0 code (`Inspix.Timeline.ActiveCameraTrack` / `ActiveCa
 - Exported per song to `<live>/camera/<timeline>.json` (constant channels as one frame; 0.5–1.7 MB each),
   listed in `index.json` `timelineCameras`. Bloom Garden Party has them (and `camera.json`, from
   `alst_export.py --items`; its index only gained `camera` / `cameras` / `timelineCameras`, the original
-  is in `.inspect-tmp/live-backups/`). 竜胆祭 and The Buds still have timeline bundles too.
+  is in `.inspect-tmp/live-backups/`). 竜胆祭 has them too (exported 2026-12-10: 7 songs, Dream Believers
+  `3d_timeline_0050048371`, 13 rigs; no `camera.json`, so On air follows the song cameras only). The Buds
+  still has timeline bundles too.
 
 ### Idol camera and the broadcast's Target camera (`src/live/idolCamera.ts`)
 
@@ -1275,7 +1277,9 @@ Each Members row has a member menu (draw her slot as another character) and a co
 of thumbnails, plus whose recorded motion drives the slot). `LiveStage.setCast` applies them; the URL
 carries them in one compact `?cast=` (`wardrobe.ts` has the codec: a token per member in index.json order,
 e.g. `319g1` = series 3019, Ginko, variant 01; `@e` = Sayaka's motion; 11 swaps fit in ~65 characters), so
-Share links keep the cast. A cast costume that can't load falls back to the recorded one. What makes it
+Share links keep the cast. Hidden members ride along in `?hide=` (their letters, `?hide=f` = Rurino;
+`parseHidden` / `writeHidden`): a link with it overrides the live's saved Show/hide choice, and the address
+bar then follows the toggles. A cast costume that can't load falls back to the recorded one. What makes it
 work, and the traps:
 - **Any avatar takes any recording.** Every live costume's avatar has the same humanoid bones and the
   same 16/26 sub-bone order (checked across characters), so the muscles drive any costume. A cast
@@ -1306,7 +1310,16 @@ work, and the traps:
   costume) stays, and nothing of the donor's `Cos` comes along.
 - **Catalog:** `scripts/build_live_costume_catalog.py` → `public/data/live_costumes.json` (committed):
   every costume model in masterdata (`costumemodels.tsv`, 473), which the viewer can load, where each was
-  worn. Labels are the masterdata series names ("Live costume 01"): nothing in the data gives a costume
+  worn, plus `EXTRA_COSTUMES`: story costumes the table omits. Those are the 106th term's winter uniforms,
+  filed under NPC ids (`3d_costume_1001901201` Maika = 9012, `1001901301` Aoi = 9013; masterdata characters
+  1054/1055). They joined after the last recorded live, so they appear only as cast picks (`CAST_NAMES_EN`,
+  `?cast=` letters `l`/`m`). The game's `charasymbol` atlas has symbols for the 11 members only (and a
+  `mob` one), and llernote has none for them either, so `live/icons/icon_charasymbol_9012/9013.png` are made
+  from the official site's member icons (`lovelive-anime.jp/hasunosora/shared/img/member/12_icon.png`, 13;
+  fetched with the site as Referer, else 403) in the game's style: the white symbol at 0.95 scale on an 80 px
+  disk of the icon's colour, which reproduces Izumi's game symbol from the site's 11. Those colours (Maika
+  `#ff9300`, Aoi `#cfed7d`) are their member colours; the site's Izumi is exactly 1051's. Their prefabs carry every component a member's does (ExpressionSettings, SubBoneReference, the
+  same sub-bone order). Labels are the masterdata series names ("Live costume 01"): nothing in the data gives a costume
   its own title or song, and naming them after the songs a live shows them in is wrong (unit costumes
   appear in other songs), so don't. Re-run after exporting costumes, lives or thumbnails.
 - **Thumbnails** (`live/costume-thumb/<id>.webp`, their own folder so they don't re-version the

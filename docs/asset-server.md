@@ -111,9 +111,10 @@ live/
     With×MEETS only: props.json (room props, screen pictures)
     With×MEETS only: subs.json (machine-made Japanese + English subtitles, withmeets_subs.py; named
       by index.json subs)
-  costume/<costumeId>/     465 live costumes shared by every live: every member costume model in the
+  costume/<costumeId>/     467 live costumes shared by every live: every member costume model in the
                            masterdata (the 262 not worn in an exported live added 2026-12-09 for the
-                           cast editor; the NPCs' 8 aren't exported):
+                           cast editor; the NPCs' 8 aren't exported), plus the 106th term's uniforms
+                           (3d_costume_1001901201 Maika, 1001901301 Aoi; added 2026-12-10, story-only):
     <costumeId>.glb, <costumeId>_avatar.json, <costumeId>_materials.json
     <costumeId>_astc.glb     the same model with the game's own ASTC 6x6 textures as KTX2
                              (export_astc.py), loaded where the GPU has ASTC
@@ -139,7 +140,8 @@ live/
   cover/<name>.webp                         the streams' full-screen stills, recovered from the videos
                                             (both: scripts/withmeets_tv_images.py)
   item/<itemId>/<itemId>.glb, item/items.json   hand items (43)
-  icons/icon_charasymbol_<charId>.png           minimap icons
+  icons/icon_charasymbol_<charId>.png           minimap icons (9012 Maika and 9013 Aoi: made from the
+                                                official site's member icons, for the cast editor)
   thumbnails/<uuid>.webp                        archive thumbnails
   effect_forms.json
 ```
@@ -437,7 +439,8 @@ the tags come from here instead:
    once. One that's never finished goes with the staging bucket's 1-day lifecycle, and it was never
    downloadable.
 4. `GET /live.html?live=<id>&t=<s>&clip=<id>` (no origin check) is the link people paste: the
-   viewer's own path and query plus `clip`, on the signer's host (Pages is static, so it can't serve
+   viewer's own path and query plus `clip` (the query keeps the clip's lineup: `cast` and `hide`, validated
+   by `CAST_RE` / `HIDE_RE` and stored with the share), on the signer's host (Pages is static, so it can't serve
    per-clip tags itself). It gives the crawler `og:video`, `og:image`, `twitter:player` etc. and an
    oEmbed link (`GET /oembed?clip=<id>`), whose `author_name` / `author_url` Discord shows as a
    clickable "▶ Open in the 3D viewer at m:ss" line above the title (embeds can't have real

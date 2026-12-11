@@ -163,9 +163,10 @@ def export(costume: str, out_dir: Path, index: UA.BundleIndex) -> Path:
         n = nodes[child]
         if n["m_ClipID"] != NONE:
             face[key] = {"open": clips.pose(clip_container(n["m_ClipID"])), "blink": None}
-        else:  # 1D blend on blink: [open, blink]
+        else:  # 1D blend on blink: [open, blink] (Maika's bitter-smile has only the open clip: it plays as is)
             kids = [nodes[k]["m_ClipID"] for k in n["m_ChildIndices"]]
-            face[key] = {"open": clips.pose(clip_container(kids[0])), "blink": clips.pose(clip_container(kids[1]))}
+            face[key] = {"open": clips.pose(clip_container(kids[0])),
+                         "blink": clips.pose(clip_container(kids[1])) if len(kids) > 1 else None}
     nodes = tree("Mouth")
     for key, child in zip(direct_params(nodes[0]), nodes[0]["m_ChildIndices"]):
         n = nodes[child]

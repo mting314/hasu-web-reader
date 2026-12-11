@@ -9,14 +9,13 @@
  * the costume whose head and hair she wears, then "@" and the member letter whose motion drives the slot,
  * each part optional (`309k1+301d1@e`). Costume code: the series' first and last two digits
  * (3019 -> 319: every series id has a 0 second digit), the character's letter (a Kozue, b Tsuzuri,
- * c Megumi, d Kaho, e Sayaka, f Rurino, g Ginko, h Kosuzu, i Hime, j Izumi, k Ceras) and the variant
- * without its leading zero: 3d_costume_3019104101 -> 319g1. Any other id is written whole after "!".
+ * c Megumi, d Kaho, e Sayaka, f Rurino, g Ginko, h Kosuzu, i Hime, j Izumi, k Ceras, l Maika, m Aoi) and the
+ * variant without its leading zero: 3d_costume_3019104101 -> 319g1. Any other id is written whole after "!".
  *
  * Costume names and availability: public/data/live_costumes.json (scripts/build_live_costume_catalog.py).
  */
 import { dataUrl } from "../remoteAssets";
 import { RETIRED_SLOTS, type FaceJson } from "./face";
-import { MEMBER_NAMES_EN } from "./memberColors";
 
 export interface CastOverride {
   /** Costume id (`3d_costume_…`) worn for the whole live instead of the recorded periods. */
@@ -78,10 +77,27 @@ export function loadCostumeCatalog(): Promise<CostumeCatalog> {
   return catalogPromise;
 }
 
-/** Member character ids in letter order: a = 1021 Kozue … k = 1052 Ceras. */
-const LETTERS = Object.keys(MEMBER_NAMES_EN).map(Number);
+/**
+ * Character ids in letter order: a = 1021 Kozue … k = 1052 Ceras, l = 9012 Maika, m = 9013 Aoi. Written out
+ * (not CAST_NAMES_EN's keys, which sort numerically) so a new character can only be appended: shared links
+ * keep their letters.
+ */
+const LETTERS = [1021, 1022, 1023, 1031, 1032, 1033, 1041, 1042, 1043, 1051, 1052, 9012, 9013];
 const letterOf = (cid: number) => (LETTERS.indexOf(cid) >= 0 ? String.fromCharCode(97 + LETTERS.indexOf(cid)) : null);
 const cidOf = (letter: string) => LETTERS[letter.charCodeAt(0) - 97];
+const CODE_RE = new RegExp(`^(\\d)(\\d\\d)([a-${String.fromCharCode(96 + LETTERS.length)}])(\\d{1,2})$`);
+
+/** Set (or with an empty value, drop) a query parameter, keeping `cast` readable in a shared link. */
+function setParam(name: string, value: string) {
+  const url = new URL(window.location.href);
+  if (value) url.searchParams.set(name, value);
+  else url.searchParams.delete(name);
+  // URLSearchParams re-escapes the whole query; undo it in the cast's value only (another parameter's %2B
+  // must stay one)
+  url.search = url.search.replace(/([?&]cast=)([^&]*)/, (_, key: string, v: string) =>
+    key + v.replace(/%40/g, "@").replace(/%21/g, "!").replace(/%2B/gi, "+"));
+  if (url.href !== window.location.href) window.history.replaceState(window.history.state, "", url);
+}
 
 /** A costume id's URL code (319g1), see the top of the file. */
 export function costumeCode(costume: string): string {
@@ -92,7 +108,7 @@ export function costumeCode(costume: string): string {
 
 /** The costume id of a URL code, or null if it isn't one. */
 export function costumeFromCode(code: string): string | null {
-  const m = /^(\d)(\d\d)([a-k])(\d{1,2})$/.exec(code);
+  const m = CODE_RE.exec(code);
   if (m) return `${PREFIX}${m[1]}0${m[2]}${cidOf(m[3])}${m[4].padStart(2, "0")}`;
   const whole = /^!(\d{10})$/.exec(code);
   return whole ? PREFIX + whole[1] : null;
@@ -120,19 +136,29 @@ export function parseCast(params: URLSearchParams, members: number[]): Cast {
 
 /** Write the cast into the address bar (replaceState, no history entry), so Share links carry it. */
 export function writeCast(cast: Cast, members: number[]) {
-  const url = new URL(window.location.href);
   const tokens = members.map((cid) => {
     const o = cast.get(cid);
     const src = o?.source !== undefined ? letterOf(o.source) : null;
     return `${o?.costume ? costumeCode(o.costume) : ""}${o?.head ? `+${costumeCode(o.head)}` : ""}${src ? `@${src}` : ""}`;
   });
   while (tokens.length && !tokens[tokens.length - 1]) tokens.pop();
-  if (tokens.length) url.searchParams.set("cast", tokens.join("."));
-  else url.searchParams.delete("cast");
-  // readable in a shared link (only in the cast's value: another parameter's %2B must stay one)
-  url.search = url.search.replace(/([?&]cast=)([^&]*)/, (_, key: string, v: string) =>
-    key + v.replace(/%40/g, "@").replace(/%21/g, "!").replace(/%2B/gi, "+"));
-  if (url.href !== window.location.href) window.history.replaceState(window.history.state, "", url);
+  setParam("cast", tokens.join("."));
+}
+
+/**
+ * The members hidden by the URL's `hide` parameter: their letters, as in `cast` (`?hide=f` = Rurino), so a
+ * shared link can leave a slot empty. null when the link has none, or names none of this live's members (a
+ * stray or empty value): the live's saved choice then stands.
+ */
+export function parseHidden(params: URLSearchParams, members: number[]): number[] | null {
+  const v = params.get("hide");
+  const hidden = v ? members.filter((cid) => [...v].some((letter) => cidOf(letter) === cid)) : [];
+  return hidden.length ? hidden : null;
+}
+
+/** Write the hidden members into the address bar like writeCast, so Share links carry them. */
+export function writeHidden(hidden: number[], members: number[]) {
+  setParam("hide", members.filter((cid) => hidden.includes(cid)).map(letterOf).join(""));
 }
 
 /** An override that changes nothing is dropped, so `cast.size` is the number of changed slots. */

@@ -15,7 +15,7 @@ import { MoveCue, MoveTicks, useMoves } from "./MoveCues";
 import { assetUrl } from "../remoteAssets";
 import { ReloadLatestFilesButton } from "../components/ReloadLatestFilesButton";
 import { ClipRecorder, downloadBlob, recordingSupported } from "./recorder";
-import { PREVIEW_BITRATE, currentCast, shareSupported, uploadShare, type PreviewClip } from "./shareClip";
+import { PREVIEW_BITRATE, currentCast, currentHide, shareSupported, uploadShare, type PreviewClip } from "./shareClip";
 import { freezeFrame, offlineRenderSupported, renderClip } from "./shareRender";
 import { ReplayBuffer } from "./replayBuffer";
 import { LiveSubtitles } from "./LiveSubtitles";
@@ -33,7 +33,7 @@ import { FrameStats, deviceInfo, deviceLine, perfHints, type DeviceInfo, type Pe
 import { Spark } from "../components/Spark";
 import { copyText } from "../components/copyText";
 import { CostumePicker, MemberMenu, castDetail, castLabel, useCostumeCatalog } from "./CastEditor";
-import { parseCast, setOverride, writeCast, type Cast, type CastOverride } from "./wardrobe";
+import { parseCast, parseHidden, setOverride, writeCast, writeHidden, type Cast, type CastOverride } from "./wardrobe";
 
 /**
  * Fes×LIVE 3D choreo viewer: the decoded live motion of every member on a free-camera stage,
@@ -288,6 +288,13 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
   castRef.current = cast;
   /** The URL's cast has been read (it needs the live's member order, so it waits for index.json). */
   const castParsed = useRef(false);
+  /** The URL's hidden members (`hide`), read with the cast, until the settings carry them. */
+  const urlHidden = useRef<number[] | null>(null);
+  /**
+   * While the hidden members shown are a link's (`hide`), the visitor's own saved choice, which is what gets
+   * stored: a shared link doesn't change their settings. Their own Show/hide clears it.
+   */
+  const savedHidden = useRef<number[] | null>(null);
   const [wantCatalog, setWantCatalog] = useState(false);
   const catalog = useCostumeCatalog(wantCatalog || cast.size > 0);
   const [fanCam, setFanCam] = useState(false);
@@ -618,7 +625,8 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
     };
   }, [fs, chromeHidden, portrait]);
   useEffect(() => {
-    localStorage.setItem(storageKey, JSON.stringify(settings));
+    const own = savedHidden.current ? { ...settings, hidden: savedHidden.current } : settings;
+    localStorage.setItem(storageKey, JSON.stringify(own));
     localStorage.setItem(DETAIL_STORAGE_KEY, JSON.stringify(pick(settings)));
   }, [storageKey, settings]);
 
@@ -739,6 +747,14 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
       castParsed.current = true;
       castRef.current = parseCast(params, index.members.map((m) => m.characterId));
       setCast(castRef.current);
+      urlHidden.current = parseHidden(params, index.members.map((m) => m.characterId));
+      const fromLink = urlHidden.current;
+      if (fromLink) {
+        setSettings((s) => {
+          savedHidden.current = s.hidden;
+          return { ...s, hidden: fromLink };
+        });
+      }
     }
     stage.setCast(castRef.current); // before preload, so it loads the costumes she'll be drawn in
     stage.preload(t0);
@@ -917,6 +933,13 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
     stageRef.current?.setCast(cast);
     writeCast(cast, index.members.map((m) => m.characterId));
   }, [cast, index]);
+
+  useEffect(() => {
+    // likewise the hidden members, once the URL's are in the settings (not the saved ones they replace)
+    if (!index || !castParsed.current || (urlHidden.current && hidden !== urlHidden.current)) return;
+    urlHidden.current = null;
+    writeHidden(hidden, index.members.map((m) => m.characterId));
+  }, [hidden, index]);
 
   // Mirror flips only the main (front) view, through its projection, so split halves never swap.
   useEffect(() => {
@@ -1174,11 +1197,14 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
     stageRef.current?.setFixedView(v);
   }, []);
 
-  const toggleHidden = (cid: number) =>
+  const toggleHidden = (cid: number) => {
+    savedHidden.current = null; // her own choice from here on
     update({ hidden: hidden.includes(cid) ? hidden.filter((h) => h !== cid) : [...hidden, cid] });
+  };
   const solo = (cid: number) => {
     const all = index?.members.map((m) => m.characterId) ?? [];
     const isSolo = hidden.length === all.length - 1 && !hidden.includes(cid);
+    savedHidden.current = null;
     update({ hidden: isSolo ? [] : all.filter((c) => c !== cid) });
   };
 
@@ -1390,7 +1416,7 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
       const label = songAt(clip.t0)?.label;
       const title = [index?.title ?? liveId, label, fmtSec(clip.t0)].filter(Boolean).join(" · ");
       return uploadShare(
-        { live: liveId, t: clip.t0, seconds: clip.seconds, title, view: currentView(), addAudio: true, cast: currentCast() },
+        { live: liveId, t: clip.t0, seconds: clip.seconds, title, view: currentView(), addAudio: true, cast: currentCast(), hide: currentHide() },
         { blob: clip.blob, mime: "video/mp4", width: clip.width, height: clip.height },
         onStage,
       );
@@ -1430,7 +1456,7 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
       };
       const label = songAt(from)?.label;
       const title = [index?.title ?? liveId, label, fmtSec(from)].filter(Boolean).join(" · ");
-      const request = { live: liveId, t: from, seconds: b - from, title, view, cast: currentCast() };
+      const request = { live: liveId, t: from, seconds: b - from, title, view, cast: currentCast(), hide: currentHide() };
 
       // Rendered offline where WebCodecs can encode H.264 (a few seconds, no waiting on real time;
       // the signer adds the audio), else recorded in real time with its sound.

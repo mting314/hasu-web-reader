@@ -9,7 +9,7 @@ data has no costume's own title or song, so the editor doesn't make one up.
 Inputs:
   .inspect-tmp/gam0454/dl/masterdata-decoded/costumemodels.tsv
       one row per model (3d_costume_<id>): id, Japanese name (`ライブ衣装01_日野下花帆`),
-      character id, series id, hairstyle variant
+      character id, series id, hairstyle variant (plus EXTRA_COSTUMES below: story costumes it omits)
   .inspect-tmp/gam0454/dl/masterdata-decoded/costumes.tsv
       series id -> Japanese series name (`ライブ衣装01`); SERIES_EN below has the English
   gs://hasu-web-reader-assets/live/costume/<id>/<id>_avatar.json and live/face/<id>_face.json
@@ -108,6 +108,14 @@ SERIES_EN = {
     3033: "Live costume 28",
 }
 
+# Costume models the story uses that costumemodels.tsv doesn't list, as its rows (id, name, character,
+# series, hairstyle): the 106th-term members' uniforms, filed under NPC character ids in the costume id
+# (9012 Maika = masterdata character 1054, 9013 Aoi = 1055; story part 10501291).
+EXTRA_COSTUMES = [
+    ["1001901201", "制服(冬)_上靴_錦上マイカ", "9012", "1001", "1"],
+    ["1001901301", "制服(冬)_上靴_令沢葵", "9013", "1001", "1"],
+]
+
 
 def read_tsv(path: Path) -> list[list[str]]:
     """decode_masterdata.py's TSV: a header of column hashes, then one row per record."""
@@ -160,7 +168,12 @@ def main() -> None:
                     uses.append(live_id)
 
     costumes = []
-    for r in read_tsv(args.masterdata / "costumemodels.tsv"):
+    models = read_tsv(args.masterdata / "costumemodels.tsv")
+    listed = {r[0] for r in models}
+    stale = [r[0] for r in EXTRA_COSTUMES if r[0] in listed]
+    if stale:
+        print(f"note: costumemodels.tsv now lists {', '.join(stale)}; drop them from EXTRA_COSTUMES", file=sys.stderr)
+    for r in models + [r for r in EXTRA_COSTUMES if r[0] not in listed]:
         model_id, name, cid, series_id, hair = r[0], r[1], int(r[2]), int(r[3]), int(r[4])
         cid_name = f"3d_costume_{model_id}"
         costumes.append({
