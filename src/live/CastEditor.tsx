@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Check, Loader2, RotateCcw, Shirt, Users, X } from "lucide-react";
 import { assetUrl } from "../remoteAssets";
-import { MEMBER_COLORS, MEMBER_NAMES_EN } from "./memberColors";
+import { CAST_NAMES_EN, MEMBER_COLORS, MEMBER_NAMES_EN } from "./memberColors";
 import { CostumePreview } from "./costumePreview";
 import { isTouch, type LiveStage } from "./LiveStage";
 import { characterOf, loadCostumeCatalog, rigKey, type CastOverride, type CatalogCostume, type CostumeCatalog } from "./wardrobe";
@@ -31,12 +31,25 @@ export function useCostumeCatalog(enabled: boolean): CostumeCatalog | null {
   return catalog;
 }
 
-const CHARACTERS = Object.keys(MEMBER_NAMES_EN).map(Number);
-const nameOf = (cid: number, fallback = `#${cid}`) => MEMBER_NAMES_EN[cid] ?? fallback;
+const CHARACTERS = Object.keys(CAST_NAMES_EN).map(Number);
+const nameOf = (cid: number, fallback = `#${cid}`) => CAST_NAMES_EN[cid] ?? fallback;
 const thumbUrl = (id: string) => assetUrl(`/assets/live/costume-thumb/${id}.webp`);
 
-/** A member's symbol (the minimap's icon_charasymbol), on her colour while it loads. */
+/**
+ * A member's symbol (the minimap's icon_charasymbol), on her colour while it loads. The game has symbols
+ * for the members only, so anyone else gets her initial.
+ */
 function MemberIcon({ cid, size = 16 }: { cid: number; size?: number }) {
+  if (!(cid in MEMBER_NAMES_EN)) {
+    return (
+      <span
+        className="flex shrink-0 items-center justify-center rounded-full font-bold text-slate-900"
+        style={{ width: size, height: size, fontSize: size * 0.6, background: MEMBER_COLORS[cid] }}
+      >
+        {nameOf(cid)[0]}
+      </span>
+    );
+  }
   return (
     <img
       src={assetUrl(`/assets/live/icons/icon_charasymbol_${cid}.png`)}

@@ -23,7 +23,8 @@ import { characterOf, faceOf } from "./wardrobe";
  * nine 102nd-104th term members up in (mot_00_90170-90178, one `<name>汎用N` each), taken from the standalone
  * motion of the same pose where there is one (its @a is a short move into the pose; the lineup's @a is the
  * whole 12 s scene). Kaho's 「片手をグッとする」 exists only in the lineup, so she starts in its held pose.
- * Izumi and Ceras aren't in it and get shared 立ち汎用 poses.
+ * Izumi and Ceras aren't in it and get shared 立ち汎用 poses; the 106th term (Maika, Aoi) has no pose of her own
+ * and gets SHARED_POSE.
  */
 const SIGNATURE: Record<number, { id: number; intro: boolean }> = {
   1021: { id: 30030, intro: true }, // Kozue 梢汎用1_立ち

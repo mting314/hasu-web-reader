@@ -9,14 +9,14 @@
  * the costume whose head and hair she wears, then "@" and the member letter whose motion drives the slot,
  * each part optional (`309k1+301d1@e`). Costume code: the series' first and last two digits
  * (3019 -> 319: every series id has a 0 second digit), the character's letter (a Kozue, b Tsuzuri,
- * c Megumi, d Kaho, e Sayaka, f Rurino, g Ginko, h Kosuzu, i Hime, j Izumi, k Ceras) and the variant
- * without its leading zero: 3d_costume_3019104101 -> 319g1. Any other id is written whole after "!".
+ * c Megumi, d Kaho, e Sayaka, f Rurino, g Ginko, h Kosuzu, i Hime, j Izumi, k Ceras, l Maika, m Aoi) and the
+ * variant without its leading zero: 3d_costume_3019104101 -> 319g1. Any other id is written whole after "!".
  *
  * Costume names and availability: public/data/live_costumes.json (scripts/build_live_costume_catalog.py).
  */
 import { dataUrl } from "../remoteAssets";
 import { RETIRED_SLOTS, type FaceJson } from "./face";
-import { MEMBER_NAMES_EN } from "./memberColors";
+import { CAST_NAMES_EN } from "./memberColors";
 
 export interface CastOverride {
   /** Costume id (`3d_costume_…`) worn for the whole live instead of the recorded periods. */
@@ -78,8 +78,8 @@ export function loadCostumeCatalog(): Promise<CostumeCatalog> {
   return catalogPromise;
 }
 
-/** Member character ids in letter order: a = 1021 Kozue … k = 1052 Ceras. */
-const LETTERS = Object.keys(MEMBER_NAMES_EN).map(Number);
+/** Character ids in letter order: a = 1021 Kozue … k = 1052 Ceras, l = 9012 Maika, m = 9013 Aoi. */
+const LETTERS = Object.keys(CAST_NAMES_EN).map(Number);
 const letterOf = (cid: number) => (LETTERS.indexOf(cid) >= 0 ? String.fromCharCode(97 + LETTERS.indexOf(cid)) : null);
 const cidOf = (letter: string) => LETTERS[letter.charCodeAt(0) - 97];
 
@@ -92,7 +92,7 @@ export function costumeCode(costume: string): string {
 
 /** The costume id of a URL code, or null if it isn't one. */
 export function costumeFromCode(code: string): string | null {
-  const m = /^(\d)(\d\d)([a-k])(\d{1,2})$/.exec(code);
+  const m = /^(\d)(\d\d)([a-m])(\d{1,2})$/.exec(code);
   if (m) return `${PREFIX}${m[1]}0${m[2]}${cidOf(m[3])}${m[4].padStart(2, "0")}`;
   const whole = /^!(\d{10})$/.exec(code);
   return whole ? PREFIX + whole[1] : null;
