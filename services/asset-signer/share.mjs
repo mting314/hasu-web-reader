@@ -113,11 +113,9 @@ export function validateShareRequest(body, limits = SHARE_LIMITS) {
   }
   const hide = typeof body.hide === "string" ? body.hide : undefined;
   if (body.stage !== undefined && body.stage !== null && typeof body.stage !== "boolean") return { ok: false, reason: "bad stage" };
-  const stage = body.stage === true || undefined;
-  if (body.cameraView !== undefined && body.cameraView !== null && !CAMERA_VIEWS.has(body.cameraView)) {
-    return { ok: false, reason: "bad camera view" };
-  }
-  const cameraView = typeof body.cameraView === "string" ? body.cameraView : undefined;
+  const stage = typeof body.stage === "boolean" ? body.stage : undefined;
+  // a view this signer doesn't know (a newer viewer) is dropped, not refused: the link just opens without it
+  const cameraView = CAMERA_VIEWS.has(body.cameraView) ? body.cameraView : undefined;
   if (addAudio && mime !== "video/mp4") return { ok: false, reason: "audio is only added to MP4 clips" };
   return {
     ok: true,
@@ -239,7 +237,7 @@ export function clipUrl(base, meta, id) {
     // and the members it left out
     if (meta.hide && HIDE_RE.test(meta.hide)) url.searchParams.set("hide", meta.hide);
     // and how it was filmed: the 3D venue and the camera view
-    if (meta.stage === true) url.searchParams.set("stage", "1");
+    if (typeof meta.stage === "boolean") url.searchParams.set("stage", meta.stage ? "1" : "0");
     if (CAMERA_VIEWS.has(meta.cameraView)) url.searchParams.set("view", meta.cameraView);
     url.searchParams.set("clip", id);
   }

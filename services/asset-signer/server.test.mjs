@@ -305,9 +305,16 @@ assert.equal(
 // the 3D venue and the camera view (`stage=1`, `view`): kept with the clip and put back on its link
 assert.equal(validateShareRequest({ ...goodShare, stage: true, cameraView: "onair" }).share.stage, true);
 assert.equal(validateShareRequest({ ...goodShare, stage: true, cameraView: "onair" }).share.cameraView, "onair");
-assert.equal(validateShareRequest({ ...goodShare, stage: false }).share.stage, undefined);
+assert.equal(validateShareRequest({ ...goodShare, stage: false }).share.stage, false);
+assert.equal(validateShareRequest(goodShare).share.stage, undefined);
 assert.equal(validateShareRequest({ ...goodShare, stage: "1" }).ok, false);
-assert.equal(validateShareRequest({ ...goodShare, cameraView: "javascript:" }).ok, false);
+// an unknown view is dropped, not refused (a newer viewer than this signer)
+assert.equal(validateShareRequest({ ...goodShare, cameraView: "javascript:" }).ok, true);
+assert.equal(validateShareRequest({ ...goodShare, cameraView: "javascript:" }).share.cameraView, undefined);
+assert.equal(
+  clipUrl("https://x.run.app", { live: "wm-20250529", t: 10, stage: false }, "abcdefghi9"),
+  "https://x.run.app/live.html?live=wm-20250529&t=10&stage=0&clip=abcdefghi9"
+);
 assert.equal(
   clipUrl("https://x.run.app", { live: "fes-20251031", t: 3341, hide: "k", stage: true, cameraView: "onair" }, "abcdefghi9"),
   "https://x.run.app/live.html?live=fes-20251031&t=3341&hide=k&stage=1&view=onair&clip=abcdefghi9"

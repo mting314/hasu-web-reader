@@ -80,20 +80,25 @@ export interface ShareRequest {
   cast?: string;
   /** The hidden members as in the page's `hide` parameter (wardrobe.ts), so the link leaves the same slots empty. */
   hide?: string;
-  /** The page's `stage=1` and `view` parameters, so the link opens the venue and camera the clip was filmed with. */
+  /** The page's `stage` (1 or 0) and `view` parameters, so the link opens the venue and camera the clip was filmed with. */
   stage?: boolean;
   cameraView?: string;
 }
 
-/** The cast the page is showing (wardrobe.writeCast keeps it in the address bar), or undefined. */
-export const currentCast = (): string | undefined => new URLSearchParams(window.location.search).get("cast") || undefined;
-/** The members the page hides (wardrobe.writeHidden keeps them in the address bar), or undefined. */
-export const currentHide = (): string | undefined => new URLSearchParams(window.location.search).get("hide") || undefined;
-/** The page's `stage` and `view` parameters (LiveViewer keeps them in the address bar), for a share request. */
-export const currentLook = (): { stage?: boolean; cameraView?: string } => {
+/**
+ * The lineup and look the page's address bar carries (wardrobe.writeCast / writeHidden, LiveViewer's stage and
+ * view), for a share request: the signer puts them back on the clip's link.
+ */
+export function currentLinkParams(): Pick<ShareRequest, "cast" | "hide" | "stage" | "cameraView"> {
   const q = new URLSearchParams(window.location.search);
-  return { ...(q.get("stage") === "1" ? { stage: true } : {}), ...(q.get("view") ? { cameraView: q.get("view")! } : {}) };
-};
+  const stage = q.get("stage");
+  return {
+    ...(q.get("cast") ? { cast: q.get("cast")! } : {}),
+    ...(q.get("hide") ? { hide: q.get("hide")! } : {}),
+    ...(stage === "1" || stage === "0" ? { stage: stage === "1" } : {}),
+    ...(q.get("view") ? { cameraView: q.get("view")! } : {}),
+  };
+}
 
 /**
  * A JPEG of the clip's first moments for the embed's still: the recorded clip is decoded in a detached

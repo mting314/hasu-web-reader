@@ -15,7 +15,7 @@ import { MoveCue, MoveTicks, useMoves } from "./MoveCues";
 import { assetUrl } from "../remoteAssets";
 import { ReloadLatestFilesButton } from "../components/ReloadLatestFilesButton";
 import { ClipRecorder, downloadBlob, recordingSupported } from "./recorder";
-import { PREVIEW_BITRATE, currentCast, currentHide, currentLook, shareSupported, uploadShare, type PreviewClip } from "./shareClip";
+import { PREVIEW_BITRATE, currentLinkParams, shareSupported, uploadShare, type PreviewClip } from "./shareClip";
 import { freezeFrame, offlineRenderSupported, renderClip } from "./shareRender";
 import { ReplayBuffer } from "./replayBuffer";
 import { LiveSubtitles } from "./LiveSubtitles";
@@ -764,19 +764,21 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
           return { ...s, hidden: fromLink };
         });
       }
-      // `stage=1`: the 3D venue, where the live has one (a link can open it the way it was filmed)
-      if (params.get("stage") === "1" && index.stage) {
-        urlStage.current = true;
+      // `stage`: the 3D venue on (1) or off (0), where the live has one (a link opens it the way it was filmed)
+      const stageParam = params.get("stage");
+      if ((stageParam === "1" || stageParam === "0") && index.stage) {
+        const on = stageParam === "1";
+        urlStage.current = on;
         setSettings((s) => {
           savedStage.current = s.stage;
-          return { ...s, stage: true };
+          return { ...s, stage: on };
         });
       }
-      // `view`: a camera preset, the broadcast's cameras (`onair`) or the game's Arena / Stand view
+      // `view`: a camera preset, the broadcast's cameras (`onair`) or the game's Arena / Stand view, where offered
       const view = params.get("view");
-      if (view === "onair" && (index.camera || index.timelineCameras?.length)) setOnAir(true);
+      if (view === "onair" && hasOnAir) setOnAir(true);
       else if (view === "arena" || view === "stand") {
-        if (choreo && stageCameras(index.stage)) selectFixedView(view); // as fixedViews offers them
+        if (fixedViews.includes(view)) selectFixedView(view);
       } else if (CAMERAS.some((c) => c === view)) setCamera(view as CameraPreset);
       viewApplied.current = true;
     }
@@ -969,12 +971,16 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
     // and the 3D stage and camera view, so a shared link opens the way it looks here
     if (!index || !castParsed.current || (urlStage.current !== null && settings.stage !== urlStage.current)) return;
     urlStage.current = null;
-    setParam("stage", settings.stage && index.stage ? "1" : "");
-  }, [settings.stage, index]);
+    // only where it can be shown, and only when it isn't this live's default (concerts off, rooms on)
+    const canShow = !!index.stage && !audioOnly;
+    setParam("stage", canShow && settings.stage !== !choreo ? (settings.stage ? "1" : "0") : "");
+  }, [settings.stage, index, audioOnly, choreo]);
   useEffect(() => {
     if (!index || !viewApplied.current) return;
-    setParam("view", onAir ? "onair" : fixedView ?? (camera === "front" ? "" : camera));
-  }, [onAir, fixedView, camera, index]);
+    // following a member or the fan cam is no preset: the link then names no view rather than a wrong one
+    const own = follow !== null || fanCam;
+    setParam("view", own ? "" : onAir ? "onair" : fixedView ?? (camera === "front" ? "" : camera));
+  }, [onAir, fixedView, camera, follow, fanCam, index]);
 
   // Mirror flips only the main (front) view, through its projection, so split halves never swap.
   useEffect(() => {
@@ -1456,7 +1462,7 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
       const label = songAt(clip.t0)?.label;
       const title = [index?.title ?? liveId, label, fmtSec(clip.t0)].filter(Boolean).join(" · ");
       return uploadShare(
-        { live: liveId, t: clip.t0, seconds: clip.seconds, title, view: currentView(), addAudio: true, cast: currentCast(), hide: currentHide(), ...currentLook() },
+        { live: liveId, t: clip.t0, seconds: clip.seconds, title, view: currentView(), addAudio: true, ...currentLinkParams() },
         { blob: clip.blob, mime: "video/mp4", width: clip.width, height: clip.height },
         onStage,
       );
@@ -1496,7 +1502,7 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
       };
       const label = songAt(from)?.label;
       const title = [index?.title ?? liveId, label, fmtSec(from)].filter(Boolean).join(" · ");
-      const request = { live: liveId, t: from, seconds: b - from, title, view, cast: currentCast(), hide: currentHide(), ...currentLook() };
+      const request = { live: liveId, t: from, seconds: b - from, title, view, ...currentLinkParams() };
 
       // Rendered offline where WebCodecs can encode H.264 (a few seconds, no waiting on real time;
       // the signer adds the audio), else recorded in real time with its sound.
