@@ -168,7 +168,12 @@ def main() -> None:
                     uses.append(live_id)
 
     costumes = []
-    for r in read_tsv(args.masterdata / "costumemodels.tsv") + EXTRA_COSTUMES:
+    models = read_tsv(args.masterdata / "costumemodels.tsv")
+    listed = {r[0] for r in models}
+    stale = [r[0] for r in EXTRA_COSTUMES if r[0] in listed]
+    if stale:
+        print(f"note: costumemodels.tsv now lists {', '.join(stale)}; drop them from EXTRA_COSTUMES", file=sys.stderr)
+    for r in models + [r for r in EXTRA_COSTUMES if r[0] not in listed]:
         model_id, name, cid, series_id, hair = r[0], r[1], int(r[2]), int(r[3]), int(r[4])
         cid_name = f"3d_costume_{model_id}"
         costumes.append({

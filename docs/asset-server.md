@@ -439,7 +439,8 @@ the tags come from here instead:
    once. One that's never finished goes with the staging bucket's 1-day lifecycle, and it was never
    downloadable.
 4. `GET /live.html?live=<id>&t=<s>&clip=<id>` (no origin check) is the link people paste: the
-   viewer's own path and query plus `clip`, on the signer's host (Pages is static, so it can't serve
+   viewer's own path and query plus `clip` (the query keeps the clip's lineup: `cast` and `hide`, validated
+   by `CAST_RE` / `HIDE_RE` and stored with the share), on the signer's host (Pages is static, so it can't serve
    per-clip tags itself). It gives the crawler `og:video`, `og:image`, `twitter:player` etc. and an
    oEmbed link (`GET /oembed?clip=<id>`), whose `author_name` / `author_url` Discord shows as a
    clickable "▶ Open in the 3D viewer at m:ss" line above the title (embeds can't have real

@@ -78,10 +78,14 @@ export interface ShareRequest {
   addAudio?: boolean;
   /** The cast as in the page's `cast` parameter (wardrobe.ts), so the link opens the same members. */
   cast?: string;
+  /** The hidden members as in the page's `hide` parameter (wardrobe.ts), so the link leaves the same slots empty. */
+  hide?: string;
 }
 
 /** The cast the page is showing (wardrobe.writeCast keeps it in the address bar), or undefined. */
 export const currentCast = (): string | undefined => new URLSearchParams(window.location.search).get("cast") || undefined;
+/** The members the page hides (wardrobe.writeHidden keeps them in the address bar), or undefined. */
+export const currentHide = (): string | undefined => new URLSearchParams(window.location.search).get("hide") || undefined;
 
 /**
  * A JPEG of the clip's first moments for the embed's still: the recorded clip is decoded in a detached

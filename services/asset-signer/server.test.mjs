@@ -293,6 +293,15 @@ assert.equal(
   "https://x.run.app/live.html?live=fes-20250629&t=1062&cast=105a3@b..!3020104102&clip=abcdefghi9"
 );
 assert.equal(clipUrl("https://x.run.app", { live: "fes-20250629", t: 1062.8 }, "abcdefghi9"), "https://x.run.app/live.html?live=fes-20250629&t=1062&clip=abcdefghi9");
+// the hidden members (wardrobe `hide`): kept with the clip and put back on its link
+assert.equal(validateShareRequest({ ...goodShare, hide: "k" }).share.hide, "k");
+assert.equal(validateShareRequest({ ...goodShare, hide: "K<" }).ok, false);
+assert.equal(validateShareRequest({ ...goodShare, hide: 3 }).ok, false);
+assert.equal(validateShareRequest(goodShare).share.hide, undefined);
+assert.equal(
+  clipUrl("https://x.run.app", { live: "fes-20251031", t: 3341.2, cast: "101l1.301k1.101m1", hide: "k" }, "abcdefghi9"),
+  "https://x.run.app/live.html?live=fes-20251031&t=3341&cast=101l1.301k1.101m1&hide=k&clip=abcdefghi9"
+);
 const castPage = renderSharePage({
   meta: { ...goodShare, cast: "105a3@b" },
   id: "abcdefghi9",
