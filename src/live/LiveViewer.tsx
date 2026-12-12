@@ -306,6 +306,8 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
   const [playing, setPlaying] = useState(false);
   const [time, setTime] = useState(0);
   const [buffering, setBuffering] = useState(false);
+  /** Play was pressed and the clock waits for the audio to start (clock.waiting), "slow" past its SLOW_START_MS. */
+  const [audioWait, setAudioWait] = useState<"wait" | "slow" | null>(null);
   const [models, setModels] = useState({ loaded: 0, total: 0, missing: 0 });
   const [loadingStageModels, setLoadingStageModels] = useState<string[]>([]);
   const [loadingVenue, setLoadingVenue] = useState(false);
@@ -917,6 +919,7 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
           }
           setSilent(clock.silentReason);
           setBuffering(!storeRef.current?.isReady(t));
+          setAudioWait(clock.waiting ? (clock.slowStart ? "slow" : "wait") : null);
           const loaded = stage.loadedModels();
           setModels(loaded);
           const pending = stage.pendingStageModels(t);
@@ -925,7 +928,7 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
           );
           setLoadingVenue(stage.stageLoading);
           busyRef.current =
-            !storeRef.current?.isReady(t) || pending.length > 0 || stage.stageLoading ||
+            !storeRef.current?.isReady(t) || clock.waiting || pending.length > 0 || stage.stageLoading ||
             // phones load costumes as needed: any being set up still hitches frames
             (stage.lowMemory ? stage.rigsLoading() > 0 : loaded.loaded + loaded.missing < loaded.total);
           const staged = stage.onStageMembers();
@@ -1949,11 +1952,11 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
             {subs && <LiveSubtitles cues={subCues} mode={subMode} lift={subLift} style={subStyle} />}
           </div>
           {/* phones: a spinner in the play button's place instead (the controls in the middle) */}
-          {(!index || buffering) && !phone && (
+          {(!index || buffering || audioWait) && !phone && (
             <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
               <div className="flex items-center gap-2.5 rounded-full border border-slate-700/80 bg-slate-950/85 px-4 py-2 text-xs text-slate-200 shadow-lg backdrop-blur-sm">
                 <span className="h-3.5 w-3.5 animate-spin rounded-full border-2 border-amber-400 border-t-transparent" />
-                <span>{!index ? "Loading live…" : "Loading motion…"}</span>
+                <span>{!index ? "Loading live…" : buffering ? "Loading motion…" : "Loading audio…"}</span>
               </div>
             </div>
           )}
@@ -2083,8 +2086,8 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
             // goes on while motion loads, and it's the only sign of it on a phone)
             <div className={`pointer-events-none absolute inset-0 z-10 flex items-center justify-center gap-8 ${chromeHidden ? "[&>button]:opacity-0" : "[&>*]:pointer-events-auto"} [&>button]:transition-opacity [&>button]:duration-300`}>
               <SkipButton large seconds={-skipStep} onClick={(e) => seekBy(-skipFor(e.shiftKey || shiftHeld))} />
-              {!index || buffering ? (
-                <span className="flex h-14 w-14 items-center justify-center rounded-full bg-black/35" role="status" aria-label={!index ? "Loading live" : "Loading motion"}>
+              {!index || buffering || audioWait ? (
+                <span className="flex h-14 w-14 items-center justify-center rounded-full bg-black/35" role="status" aria-label={!index ? "Loading live" : buffering ? "Loading motion" : "Loading audio"}>
                   <span className="h-7 w-7 animate-spin rounded-full border-[3px] border-amber-400 border-t-transparent" />
                 </span>
               ) : (
@@ -2149,7 +2152,7 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
               onClose={() => setShowDiag(false)}
             />
           )}
-          {(autoNote || crashNote || (homeTip && fs === "fake")) && (
+          {(autoNote || crashNote || audioWait === "slow" || (homeTip && fs === "fake")) && (
             <div className={`absolute left-1/2 z-10 flex w-max max-w-[90%] -translate-x-1/2 flex-col items-center gap-2 text-xs ${fs ? "top-[calc(env(safe-area-inset-top)+3.5rem)]" : "top-14"}`}>
               {crashNote && (
                 <div className="flex items-center gap-2 rounded-lg bg-slate-900/95 py-1 pl-3 pr-1 text-slate-200 shadow-lg ring-1 ring-slate-700">
@@ -2165,6 +2168,18 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
                   </button>
                   <button onClick={() => setCrashNote(null)} className="p-1.5 text-slate-500 hover:text-slate-200" aria-label="Dismiss">
                     <X size={13} />
+                  </button>
+                </div>
+              )}
+              {audioWait === "slow" && (
+                // the picture waits for the sound, as a video player does; going on without it is the viewer's choice
+                <div className="flex items-center gap-2 rounded-lg bg-slate-900/95 py-1 pl-3 pr-1 text-slate-200 shadow-lg ring-1 ring-slate-700">
+                  <span>The audio is taking a while to load</span>
+                  <button
+                    onClick={() => clockRef.current?.playSilently()}
+                    className="rounded px-2 py-1 font-medium text-amber-300 hover:bg-slate-800 touch:py-2"
+                  >
+                    Play without sound
                   </button>
                 </div>
               )}
@@ -2802,7 +2817,8 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
       <audio
         ref={audioRef}
         src={assetUrl(`${base}/audio.m4a`)} // versioned: <audio> skips the fetch wrapper
-        preload="metadata"
+        // buffered from the start, as a video player does: the first Play doesn't wait for the whole round trip
+        preload="auto"
         crossOrigin="anonymous" // so recorder.ts can capture it (the store and signer allow any origin)
       />
     </div>

@@ -6,12 +6,15 @@
  * seek the clock holds still until the audio is actually playing (`playing` / `seeked` with data),
  * and it freezes while the audio stalls (`waiting`). Starting the wall clock at once ran the
  * animation ahead of the still-buffering audio, and the later snap back to it showed as a stutter
- * on every play, pause/play and ±5 s skip. If the audio doesn't start within AUDIO_START_TIMEOUT_MS
- * the clock runs anyway (and catches up with the audio when it arrives). Play and pause from outside
- * the viewer (lock screen, media keys) are followed too.
+ * on every play, pause/play and ±5 s skip. It waits as long as the audio takes, as a video player
+ * waits on its stream (`waiting` drives the viewer's spinner): running on after a timeout put the
+ * picture seconds ahead of a first load's audio, then snapped it back when the sound came. Past
+ * SLOW_START_MS the viewer offers to go on without sound (`playSilently`); it runs silently by
+ * itself only when the audio fails. Play and pause from outside the viewer (lock screen, media keys)
+ * are followed too.
  */
-// long enough for a phone to seek into an unbuffered stretch of a two-hour m4a over cellular
-const AUDIO_START_TIMEOUT_MS = 4000;
+// a phone seeking into an unbuffered stretch of a two-hour m4a over cellular can take this long
+const SLOW_START_MS = 4000;
 /** Drift beyond this is a real jump (a stall we missed, a seek): snap to the audio. */
 const SNAP_DRIFT_S = 0.25;
 /** Smaller drift is eased out over a few audio updates instead of jumping. */
@@ -27,6 +30,8 @@ export class PlaybackClock {
   /** Waiting for the audio to start after Play, a seek or a stall: `time` holds at `base`. */
   private holding = false;
   private holdTimer: ReturnType<typeof setTimeout> | null = null;
+  /** The audio has kept the clock waiting past SLOW_START_MS (the viewer offers to play on without it). */
+  slowStart = false;
   /** Release from the audio's time (after a seek) rather than our own `base` (a resume that didn't seek). */
   private releaseFromAudio = true;
   /** The audio time at the last sync, to correct drift only on fresh samples (currentTime is coarse). */
@@ -56,7 +61,8 @@ export class PlaybackClock {
     // is an event a later call has overtaken (`paused` is already current when the queued event runs);
     // the end of the audio isn't a pause (the clock runs on silently, and a seek back restarts the audio)
     audio.addEventListener("pause", () => {
-      if (this.running && audio.paused && !audio.ended) this.pause();
+      // (not while running silently: playSilently pauses the audio itself)
+      if (this.running && this.audible && audio.paused && !audio.ended) this.pause();
     });
     audio.addEventListener("play", () => {
       if (!this.running && !audio.paused) {
@@ -97,6 +103,19 @@ export class PlaybackClock {
 
   get paused(): boolean {
     return !this.running;
+  }
+
+  /** Play was pressed and the clock is waiting for the audio (buffering): the viewer shows a spinner. */
+  get waiting(): boolean {
+    return this.running && this.holding && this.audible;
+  }
+
+  /** Go on without sound while the audio is slow to start; the next Play tries the audio again. */
+  playSilently() {
+    if (!this.waiting) return;
+    this.silentReason = "Playing without sound: the audio was slow to load";
+    this.audio.pause();
+    this.release();
   }
 
   get rate(): number {
@@ -147,14 +166,15 @@ export class PlaybackClock {
     this.audio.pause();
   }
 
-  /** Hold the clock at `at` (default: now) until the audio plays (or the timeout gives up on it). */
+  /** Hold the clock at `at` (default: now) until the audio plays. */
   private hold(at = this.time) {
     this.base = at;
     this.startedAt = null;
     this.holding = true;
+    this.slowStart = false;
     this.lastAudioTime = -1;
     if (this.holdTimer !== null) clearTimeout(this.holdTimer);
-    this.holdTimer = setTimeout(() => this.release(), AUDIO_START_TIMEOUT_MS);
+    this.holdTimer = setTimeout(() => (this.slowStart = true), SLOW_START_MS);
   }
 
   /** Start (or resume) the wall clock, from `from` (the audio's time) when given. */
@@ -168,6 +188,7 @@ export class PlaybackClock {
 
   private clearHold() {
     this.holding = false;
+    this.slowStart = false;
     if (this.holdTimer !== null) clearTimeout(this.holdTimer);
     this.holdTimer = null;
   }
