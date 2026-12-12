@@ -53,7 +53,7 @@ export { MEMBER_COLORS };
 
 export type CameraPreset = "front" | "back" | "left" | "right" | "top";
 
-/** A viewport and its camera (LiveStage.layout): the whole canvas, or a half of it with split on. */
+/** A viewport and its camera (LiveStage.layout): the whole canvas. */
 type View = { cam: THREE.PerspectiveCamera; x: number; w: number; h: number; mirror: boolean };
 
 /**
@@ -394,7 +394,6 @@ export class LiveStage {
   readonly camera = new THREE.PerspectiveCamera(DEFAULT_FOV, 1, 0.05, 200);
   readonly controls: OrbitControls;
   readonly members = new Map<number, Member>();
-  showSkeleton = false;
   follow: number | null = null;
   /** Fan cam: the game's idol camera on `follow` (idolCamera.ts), instead of orbiting. */
   fanCamActive = false;
@@ -412,12 +411,8 @@ export class LiveStage {
   plain = false;
   /** Unit vector (three.js space) from the stage towards the audience: members face +z at MC lineups. */
   audience = new THREE.Vector3(0, 0, 1);
-  /** Split view: the main camera on the left, its exact back view (backCamera) on the right. */
-  split = false;
-  /** Mirror the main view left-right (the back view never is: from behind, left and right already match). */
+  /** Mirror the view left-right (a dance mirror). */
   mirror = false;
-  /** The main camera mirrored through the controls' target, re-placed every frame while split. */
-  readonly backCamera = new THREE.PerspectiveCamera(32, 1, 0.05, 200);
   /** Time (s) of the last update. */
   time = 0;
 
@@ -495,9 +490,6 @@ export class LiveStage {
   private dirty = true;
   private drawnT = NaN;
   private drawnKey = "";
-  /** Called by update(t) after everyone is posed and before the render: overlays that follow the
-   *  members (the move-cue arrows), so they see this frame's pose, not the last one. */
-  onPosed: ((t: number) => void) | null = null;
   /**
    * Draws the mirrored main view: the main camera's world matrix conjugated by the x mirror, looking
    * at the scene scaled by -1 in x. That gives the mirror image of the main view, and since every
@@ -721,15 +713,12 @@ export class LiveStage {
   }
 
   /**
-   * Viewports in CSS pixels: the whole canvas, or with split on the left half for the main camera
-   * and the right half for the back camera. Sets each camera's aspect and projection (every frame,
-   * so toggling split needs no extra call). The main view is mirrored at render time when `mirror`.
+   * The view in CSS pixels: the whole canvas. Sets the camera's aspect and projection (every frame). It's
+   * mirrored at render time when `mirror`.
    */
   private layout(): View[] {
     const { x: width, y: h } = this.renderer.getSize(new THREE.Vector2());
-    const half = this.split ? Math.floor(width / 2) : width;
-    const views: View[] = [{ cam: this.camera, x: 0, w: half, h, mirror: this.mirror }];
-    if (this.split) views.push({ cam: this.backCamera, x: half, w: width - half, h, mirror: false });
+    const views: View[] = [{ cam: this.camera, x: 0, w: width, h, mirror: this.mirror }];
     for (const v of views) {
       v.cam.aspect = Math.max(1, v.w) / Math.max(1, h);
       v.cam.updateProjectionMatrix();
@@ -737,25 +726,10 @@ export class LiveStage {
     return views;
   }
 
-  /**
-   * Render the main view, and with split on the back view beside it: the main camera rotated 180°
-   * about the vertical through the target (same height and distance), so orbit, zoom, follow and fan
-   * cam all carry over to it.
-   */
   private render() {
-    if (this.split) {
-      const back = this.backCamera;
-      const target = this.controls.target;
-      const eye = this.camera.position;
-      back.fov = this.camera.fov;
-      back.near = this.camera.near;
-      back.far = this.camera.far;
-      back.position.set(2 * target.x - eye.x, eye.y, 2 * target.z - eye.z);
-      back.lookAt(target);
-    }
     const views = this.layout();
     const bloom = this.bloom && this.venueBloom && this.bloomSupported && !!this.venue?.visible;
-    // free the HDR targets (hundreds of MB at 4K) while unused, and the back view's without split
+    // free the HDR targets (hundreds of MB at 4K) while unused
     for (let i = bloom ? views.length : 0; i < this.bloomViews.length; i++) this.bloomViews[i]?.dispose();
     this.bloomViews.length = bloom ? Math.min(this.bloomViews.length, views.length) : 0;
     const draw = (cam: THREE.Camera, i: number, v: View) => {
@@ -763,10 +737,10 @@ export class LiveStage {
       this.bloomViews[i] ??= new InspixBloom(InspixBloom.samples(this.renderer));
       this.bloomViews[i].render(this.renderer, this.scene, cam, v.w, v.h);
     };
-    this.renderer.setScissorTest(this.split);
+    this.renderer.setScissorTest(false);
     this.culled = { members: 0, outlines: 0 };
     // Every renderer.render() works out all the world matrices again (~7,400 nodes with the venue, ~0.8 ms),
-    // and a frame has several: the pools' depth pass (one per cull side), split view's back view. Posing
+    // and a frame has several: the pools' depth pass (one per cull side). Posing
     // is done by now, so work them out once here and let every pass reuse them (a mirrored first view
     // works out its own before anything reads them).
     if (views[0]?.mirror) this.scene.matrixWorldAutoUpdate = false;
@@ -781,7 +755,7 @@ export class LiveStage {
 
   private drawViews(views: View[], draw: (cam: THREE.Camera, i: number, v: View) => void, bloom: boolean) {
     for (const [i, v] of views.entries()) {
-      // the cameras aren't in the scene: OrbitControls and the back camera's lookAt leave their world
+      // the camera isn't in the scene: OrbitControls leaves its world
       // matrix a frame old, which the pools' depth (its redraw check and inverse view) would read
       v.cam.updateMatrixWorld();
       this.renderer.setViewport(v.x, 0, v.w, v.h);
@@ -2047,7 +2021,7 @@ export class LiveStage {
     this.dmx = new DmxEngine(data, this.index.timelines, load);
     this.dmxRender = new DmxRenderer(this.dmx, venue, this.liveBase, () => this.invalidate());
     this.invalidate();
-    for (const cam of [this.camera, this.backCamera, this.mirrorCamera]) cam.layers.enable(DMX_LAYER);
+    for (const cam of [this.camera, this.mirrorCamera]) cam.layers.enable(DMX_LAYER);
   }
 
   /** Draw the venue's like renderers as batches (venueBatch.ts). */
@@ -2565,7 +2539,7 @@ export class LiveStage {
     if (this.faces === "all") return true;
     if (this.faces === "off") return false;
     const big = (cam: THREE.PerspectiveCamera) => this.pxTall(FACE_HEAD, m.hips, cam) >= FACE_MIN_PX;
-    return big(this.camera) || (this.split && big(this.backCamera));
+    return big(this.camera);
   }
 
   /** Something changed that update(t) would draw differently: a load finished, a setting moved. */
@@ -2589,8 +2563,8 @@ export class LiveStage {
    */
   private settingsKey(): string {
     return [
-      this.plain, this.split, this.mirror, this.follow, this.fanCamActive,
-      this.othersOpacity, this.showSkeleton, this.subBones, this.movingLights, this.faces, this.bloom, this.cullMembers,
+      this.plain, this.mirror, this.follow, this.fanCamActive,
+      this.othersOpacity, this.subBones, this.movingLights, this.faces, this.bloom, this.cullMembers,
       this.store.version, this.lips.version, this.subs.version,
     ].join();
   }
@@ -2688,7 +2662,7 @@ export class LiveStage {
         if (this.cullMembers && shown) this.memberBounds(m, rig, pose, rig.model);
         if (m.shadow && shown && footShadowOn(m.shadowChanges, t)) this.placeShadow(m, rig, entry);
       }
-      this.drawSkeleton(m, rig, pose, m.visible && (this.showSkeleton || !rig.model));
+      this.drawSkeleton(m, rig, pose, m.visible && !rig.model); // stands in until her model loads
       m.active = rig;
     }
     this.boneCache.clear(); // the members are posed: bone positions for this frame's lights and cameras
@@ -2712,7 +2686,6 @@ export class LiveStage {
         if (this.dmx && !this.dmx.ready) this.dirty = true;
       }
     }
-    this.onPosed?.(t);
     const now = performance.now();
     // after an idle stretch (nothing redrawn while paused) step one frame, not the whole gap
     const gap = (now - this.lastFrame) / 1000;
@@ -2741,7 +2714,7 @@ export class LiveStage {
     if (this.fanCamActive && this.follow !== null) {
       const target = this.focusTarget(this.follow);
       this.applyCameraPose(this.idolCam.step(target, t, dt));
-      // split view mirrors the main camera through the orbit target: keep it on her head
+      // the orbit target on her head, where orbiting starts when the fan cam hands the view back
       if (target) this.controls.target.set(-target.head[0], target.head[1], target.head[2]);
       if (this.idolCam.settling) this.dirty = true;
     } else if (this.fixedView && this.fixedCams) this.applyCameraPose(this.fixedCams[this.fixedView].pose());
