@@ -1,0 +1,42 @@
+name: CI
+
+# Every PR: typecheck + build, the service tests, and a headless render of one story line and one live
+# against the real asset server (scripts/smoke.mjs). Agents merge their own PRs once this is green.
+on:
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "npm"
+
+      - run: npm ci
+
+      - name: Service tests
+        run: |
+          node services/asset-signer/server.test.mjs
+          node services/admin/server.test.mjs
+
+      - name: Typecheck and build
+        env:
+          VITE_ASSET_BASE_URL: https://hasu-asset-signer-278890546984.us-central1.run.app
+        run: npm run build
+
+      - name: Headless render
+        run: |
+          npx playwright install --with-deps chromium
+          npx vite preview --port 4173 --strictPort &
+          for i in $(seq 30); do curl -sf http://localhost:4173 >/dev/null && break; sleep 1; done
+          node scripts/smoke.mjs http://localhost:4173
