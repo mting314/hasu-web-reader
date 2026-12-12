@@ -188,6 +188,7 @@ const qualityOf = (s: Detail): Quality | null =>
  */
 const detailStorageKey = (choreo: boolean) => (choreo ? "live-viewer:quality" : "live-viewer:quality-wm");
 const pick = (s: Detail): Detail => Object.fromEntries(DETAIL_KEYS.map((k) => [k, s[k]])) as Detail;
+const omit = (o: Record<string, unknown>, keys: string[]) => Object.fromEntries(Object.entries(o).filter(([k]) => !keys.includes(k)));
 /**
  * Detail saved before a key existed: the missing keys come from the preset the saved ones match (Game's
  * if none), so a device on Light stays on Light instead of turning Custom.
@@ -224,19 +225,33 @@ const DEFAULTS: Settings = {
 /**
  * Defaults that changed after settings were first saved: the keys each version drops once from every
  * live's saved settings (`wm:` ones from With×MEETS' only), so they take the new default (anything set
- * again afterwards sticks). The version reached is kept device-wide, so a tab still on an older build
- * can't make it run again.
+ * again afterwards sticks). The versions applied are kept device-wide, each on its own, so one landing
+ * after a higher-numbered one still runs, and a tab on an older build can't run one again.
  */
 const SETTINGS_RESETS: Record<number, (keyof Settings | `wm:${keyof Settings}`)[]> = {
   2: ["moves"], // the spin & walk cues start off
   3: ["covers"], // the stream's still images start off: the 3D room shows through the breaks
-  4: ["minimap", "wm:stage"], // the formation minimap starts off; a With×MEETS opens in its 3D room
+  // 4 is taken by the Fes×LIVE stage default (another branch)
+  5: ["minimap", "wm:stage"], // the formation minimap starts off; a With×MEETS opens in its 3D room
 };
+/** The highest version applied: what builds before the set below kept (and still read). */
 const SETTINGS_VERSION_KEY = "live-viewer:settings-version";
+/** Every version applied (a JSON array); missing: everything up to SETTINGS_VERSION_KEY's. */
+const SETTINGS_RESETS_KEY = "live-viewer:settings-resets";
 function migrateSavedSettings() {
-  const from = Number(localStorage.getItem(SETTINGS_VERSION_KEY) ?? 1);
-  const drop = Object.entries(SETTINGS_RESETS).flatMap(([v, keys]) => (Number(v) > from ? keys : []));
-  if (drop.length === 0) return;
+  let applied: number[];
+  try {
+    applied = JSON.parse(localStorage.getItem(SETTINGS_RESETS_KEY) ?? "null");
+  } catch {
+    applied = [];
+  }
+  if (!Array.isArray(applied)) {
+    const upTo = Number(localStorage.getItem(SETTINGS_VERSION_KEY) ?? 1);
+    applied = Object.keys(SETTINGS_RESETS).map(Number).filter((v) => v <= upTo);
+  }
+  const pending = Object.keys(SETTINGS_RESETS).map(Number).filter((v) => !applied.includes(v));
+  if (pending.length === 0) return;
+  const drop = pending.flatMap((v) => SETTINGS_RESETS[v]);
   for (let i = 0; i < localStorage.length; i++) {
     const key = localStorage.key(i);
     if (!key?.startsWith("live-viewer:")) continue;
@@ -252,7 +267,8 @@ function migrateSavedSettings() {
       // not JSON: not ours to fix
     }
   }
-  localStorage.setItem(SETTINGS_VERSION_KEY, String(Math.max(...Object.keys(SETTINGS_RESETS).map(Number))));
+  localStorage.setItem(SETTINGS_RESETS_KEY, JSON.stringify([...applied, ...pending].sort((a, b) => a - b)));
+  localStorage.setItem(SETTINGS_VERSION_KEY, String(Math.max(...applied, ...pending)));
 }
 
 export default function LiveViewer({ liveId }: { liveId: string }) {
@@ -322,8 +338,10 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
     try {
       migrateSavedSettings();
       const saved = JSON.parse(localStorage.getItem(storageKey) ?? "{}");
-      const live = saved && typeof saved === "object" ? saved : {};
       const device = completeDetail(JSON.parse(localStorage.getItem(detailStorageKey(choreo)) ?? "null"));
+      // a live's saved settings carry the detail keys too (from when they were shared by every live): with no detail
+      // saved under this kind's key yet (a With×MEETS before it had its own), they're not this kind's choice
+      const live = saved && typeof saved === "object" ? (device === null ? omit(saved, DETAIL_KEYS) : saved) : {};
       // a first visit on a phone or tablet starts on Light rather than everything the game draws
       const first = device === null && isTouch() ? QUALITY.light.detail : {};
       // a With×MEETS opens in its room: the stream is the members in it, not a choreography on a floor
@@ -640,7 +658,7 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
       clearTimeout(t);
       window.removeEventListener("resize", measure);
     };
-  }, [fs, overlay, phone, chromeHidden, portrait]);
+  }, [fs, overlay, chromeHidden, portrait]);
   useEffect(() => {
     const own = savedHidden.current ? { ...settings, hidden: savedHidden.current } : settings;
     localStorage.setItem(storageKey, JSON.stringify(own));
@@ -1858,13 +1876,19 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
 
       <div
         // a finger on the stage shows or hides the controls when it lifts as a tap (tapRef), not here
-        onPointerDown={overlay ? (e) => (e.pointerType !== "touch" || e.target !== stageRef.current?.renderer.domElement) && pokeChrome() : undefined}
+        onPointerDown={overlay ? (e) => (e.pointerType !== "touch" || (e.target !== stageRef.current?.renderer.domElement && e.target !== stageBoxRef.current)) && pokeChrome() : undefined}
         onPointerMove={overlay ? (e) => e.pointerType === "mouse" && pokeChrome() : undefined}
         // phones: the controls are drawn over the stage, positioned in this box (landscape phones don't pin it)
         className={fs ? "absolute inset-0" : `sticky top-0 z-20 bg-[#0b0e14] ${phone ? "short:relative" : "short:static wide:contents"}`}
       >
         <div
           ref={stageBoxRef}
+          // a finger on the black bars round a letterboxed picture shows or hides the controls like one on it
+          onClick={(e) => {
+            if (!overlay || e.target !== e.currentTarget) return;
+            if (gearOpen || camMenuOpen) return;
+            (chromeHidden ? pokeChrome : hideChrome)();
+          }}
           className={
             fs
               ? "absolute inset-0 bg-black [container-type:size]"
@@ -1928,10 +1952,10 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
           {split && (
             <>
               <div className="pointer-events-none absolute inset-y-0 left-1/2 w-px bg-slate-700/80" />
-              <span className="pointer-events-none absolute bottom-3 left-3 rounded bg-black/70 px-1.5 py-0.5 text-xs text-slate-200">
+              <span className={`pointer-events-none absolute left-3 rounded bg-black/70 px-1.5 py-0.5 text-xs text-slate-200 ${phone ? "bottom-[5.5rem]" : "bottom-3"}`}>
                 Front{mirror && <span className="text-sky-300"> (mirrored)</span>}
               </span>
-              <span className="pointer-events-none absolute bottom-3 left-[calc(50%+0.75rem)] rounded bg-black/70 px-1.5 py-0.5 text-xs text-slate-200">
+              <span className={`pointer-events-none absolute left-[calc(50%+0.75rem)] rounded bg-black/70 px-1.5 py-0.5 text-xs text-slate-200 ${phone ? "bottom-[5.5rem]" : "bottom-3"}`}>
                 Back
               </span>
             </>
@@ -2033,8 +2057,9 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
           </div>
           {phone && !camMenuOpen && (
             // phones: back, play / pause and forward in the middle of the picture, as in the YouTube app; while
-            // motion loads, a spinner in the play button's place
-            <div className={`pointer-events-none absolute inset-0 z-10 flex items-center justify-center gap-8 transition-opacity duration-300 ${chromeHidden ? "opacity-0" : "[&>*]:pointer-events-auto"}`}>
+            // motion loads, a spinner in the play button's place, which stays when the controls fade (playback
+            // goes on while motion loads, and it's the only sign of it on a phone)
+            <div className={`pointer-events-none absolute inset-0 z-10 flex items-center justify-center gap-8 ${chromeHidden ? "[&>button]:opacity-0" : "[&>*]:pointer-events-auto"} [&>button]:transition-opacity [&>button]:duration-300`}>
               <SkipButton large seconds={-skipStep} onClick={(e) => seekBy(-skipFor(e.shiftKey || shiftHeld))} />
               {!index || buffering ? (
                 <span className="flex h-14 w-14 items-center justify-center rounded-full bg-black/35" role="status" aria-label={!index ? "Loading live" : "Loading motion"}>
@@ -2289,7 +2314,7 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
                 <div
                   role="dialog"
                   aria-label="Speed, loop and tools"
-                  className={`absolute right-0 z-30 w-[min(20rem,calc(100vw-1.5rem))] space-y-3 ${fs ? "bottom-full mb-2" : "top-full mt-2 wide:top-auto wide:bottom-full wide:mt-0 wide:mb-2"} rounded-lg bg-slate-900/95 p-3 text-xs text-slate-300 shadow-2xl ring-1 ring-slate-700`}
+                  className={`absolute right-0 z-30 w-[min(20rem,calc(100vw-1.5rem))] space-y-3 ${fs ? "bottom-full mb-2" : phone ? "top-full mt-2 short:top-auto short:bottom-full short:mt-0 short:mb-2" : "top-full mt-2 wide:top-auto wide:bottom-full wide:mt-0 wide:mb-2"} ${phone ? "max-h-[calc(100dvh-4rem)] overflow-y-auto" : ""} rounded-lg bg-slate-900/95 p-3 text-xs text-slate-300 shadow-2xl ring-1 ring-slate-700`}
                 >
                   <div>
                     <div className="mb-1.5 font-medium text-slate-400">Speed</div>
@@ -2430,8 +2455,9 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
             const setO = (next: CastOverride) => setCast((c) => setOverride(c, m.characterId, next));
             return (
               // phones: the six buttons keep their height but not their side padding, so the name has room (it ran
-              // under the member button), and a long one is cut short
-              <div key={m.characterId} className="flex items-center gap-2 py-0.5 touch:gap-0.5 touch:[&_button]:px-2">
+              // under the member button), and a long one is cut short; only the row's own buttons (`>`): the member
+              // menu and the costume picker render inside it
+              <div key={m.characterId} className="flex items-center gap-2 py-0.5 touch:gap-0.5 touch:[&>button]:px-2 touch:[&>div>button]:px-2">
                 <span className="mr-1.5 h-2.5 w-2.5 shrink-0 rounded-full" style={{ background: MEMBER_COLORS[m.characterId], opacity: away ? 0.35 : 1 }} />
                 <span className={`min-w-0 flex-1 ${off || away ? "text-slate-600" : "text-slate-200"}`}>
                   <span className="block truncate">

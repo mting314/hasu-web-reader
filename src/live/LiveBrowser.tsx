@@ -282,6 +282,21 @@ function matches(live: LiveIndexEntry, f: FilterState): boolean {
   return true;
 }
 
+/** One observer for every scrolling name in the list (there are hundreds), each entry in order (the last one wins). */
+let marqueeObserver: IntersectionObserver | null = null;
+const marqueeWatchers = new Map<Element, (visible: boolean) => void>();
+function watchVisible(el: Element, onChange: (visible: boolean) => void): () => void {
+  marqueeObserver ??= new IntersectionObserver((entries) => {
+    for (const e of entries) marqueeWatchers.get(e.target)?.(e.isIntersecting);
+  });
+  marqueeWatchers.set(el, onChange);
+  marqueeObserver.observe(el);
+  return () => {
+    marqueeWatchers.delete(el);
+    marqueeObserver?.unobserve(el);
+  };
+}
+
 /**
  * The game's TextAutoScroll: when the name is wider than its box, hold for initWaitTime (3 s), then
  * scroll it left by its width plus `space` (50 px) over scrollSeconds (10 s) and loop, with a
@@ -322,9 +337,7 @@ function MarqueeText({ text, className }: { text: string; className?: string }) 
   useEffect(() => {
     const box = boxRef.current;
     if (!box || !overflow) return;
-    const io = new IntersectionObserver(([e]) => setVisible(e.isIntersecting));
-    io.observe(box);
-    return () => io.disconnect();
+    return watchVisible(box, setVisible);
   }, [overflow]);
   useEffect(() => {
     const track = trackRef.current;
