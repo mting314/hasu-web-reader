@@ -128,7 +128,7 @@ type Settings = {
   replay: boolean;
   /** Spin/walk markers: timeline ticks, early cues and floor arrows (moves.ts). */
   moves: boolean;
-  /** The venue model (index.stage) instead of the placeholder floor; off by default (~26 MB). */
+  /** The venue model (index.stage) instead of the placeholder floor (~26 MB); on by default on Game quality and in a With×MEETS. */
   stage: boolean;
   /** The stream's full-screen stills over the stage while it showed them (index.covers; With×MEETS). */
   covers: boolean;
@@ -231,7 +231,7 @@ const DEFAULTS: Settings = {
 const SETTINGS_RESETS: Record<number, (keyof Settings | `wm:${keyof Settings}`)[]> = {
   2: ["moves"], // the spin & walk cues start off
   3: ["covers"], // the stream's still images start off: the 3D room shows through the breaks
-  // 4 is taken by the Fes×LIVE stage default (another branch)
+  4: ["stage"], // a Fes×LIVE opens on its stage on Game quality (lives saved the old default, off, with every change)
   5: ["minimap", "wm:stage"], // the formation minimap starts off; a With×MEETS opens in its 3D room
 };
 /** The highest version applied: what builds before the set below kept (and still read). */
@@ -336,7 +336,7 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
   // the game's Arena / Stand views (fixedCamera.ts) for the venue, on concert stages (a With×MEETS room's
   // walls stand where the Stand camera would be, and the game offered only its own camera there)
   const fixedViews: FixedView[] = useMemo(() => (choreo && stageCameras(index?.stage) ? ["arena", "stand"] : []), [choreo, index]);
-  const [settings, setSettings] = useState<Settings>(() => {
+  const [initial] = useState<{ settings: Settings; stageDefault: boolean }>(() => {
     try {
       migrateSavedSettings();
       const saved = JSON.parse(localStorage.getItem(storageKey) ?? "{}");
@@ -346,13 +346,15 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
       const live = saved && typeof saved === "object" ? (device === null ? omit(saved, DETAIL_KEYS) : saved) : {};
       // a first visit on a phone or tablet starts on Light rather than everything the game draws
       const first = device === null && isTouch() ? QUALITY.light.detail : {};
-      // a With×MEETS opens in its room: the stream is the members in it, not a choreography on a floor
-      const room = choreo ? {} : { stage: true };
-      return { ...DEFAULTS, ...room, ...first, ...live, ...device };
+      // a With×MEETS opens in its room (the stream is the members in it, not a choreography on a floor), a
+      // Fes×LIVE on its stage when the quality is Game's (on anything lighter the ~26 MB venue waits to be asked for)
+      const stageDefault = !choreo || qualityOf({ ...DEFAULTS, ...first, ...device }) === "game";
+      return { settings: { ...DEFAULTS, stage: stageDefault, ...first, ...live, ...device }, stageDefault };
     } catch {
-      return choreo ? DEFAULTS : { ...DEFAULTS, stage: true };
+      return { settings: { ...DEFAULTS, stage: true }, stageDefault: true };
     }
   });
+  const [settings, setSettings] = useState<Settings>(initial.settings);
   const { rate, offsetMs, hidden, volume, muted, othersOpacity, plain, loopGap, segments } = settings;
   const mirror = choreo && settings.mirror;
   const skeleton = choreo && settings.skeleton;
@@ -663,9 +665,12 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
   }, [fs, overlay, chromeHidden, portrait]);
   useEffect(() => {
     const own = savedHidden.current ? { ...settings, hidden: savedHidden.current } : settings;
-    localStorage.setItem(storageKey, JSON.stringify(own));
+    // the stage is kept with the live only when switched away from its default, so a live left on the default
+    // follows the quality the next time it's opened
+    const { stage, ...rest } = own;
+    localStorage.setItem(storageKey, JSON.stringify(stage === initial.stageDefault ? rest : own));
     localStorage.setItem(detailStorageKey(choreo), JSON.stringify(pick(settings)));
-  }, [storageKey, settings, choreo]);
+  }, [storageKey, settings, choreo, initial]);
 
   const base = `${ASSET_BASE}/${liveId}`;
   const duration = index?.duration ?? 0;
