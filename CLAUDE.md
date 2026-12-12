@@ -32,9 +32,11 @@ choreo viewer, `live.html`), the way the game showed them.
 - **Don't reinvent Unity, glTF or three.js.** Read the costume prefab's `MonoBehaviour`s
   (`3d_costume_<id>`, not just the `__*.fbx` bundles). Write glTF with `pygltflib` / `trimesh` (or AssetRipper,
   AssetStudioMod, headless Unity with glTFast / UniGLTF), not by extending `GlbBuilder`'s
-  `struct.pack` writer. Use `THREE.AnimationUtils.makeClipAdditive` for
-  additive layers, `@pixiv/three-vrm-springbone` for spring bones and colliders, and `protobuf` /
-  `protoc --decode_raw` with schemas from the dump for binary streams.
+  `struct.pack` writer. Keep bone animation inside `THREE.AnimationMixer`
+  (`THREE.AnimationUtils.makeClipAdditive` for additive layers). Use `@pixiv/three-vrm-springbone`
+  for spring bones and colliders and `@pixiv/three-vrm-animation` for full humanoid retargeting,
+  not custom solvers. Get C# and protobuf schemas from `dump.cs` (Il2CppDumper / AssetRipper) and
+  decode with `protobuf` / `protoc --decode_raw`; don't guess schemas from hex dumps.
 - **Check rendering in the real viewers** (VS Code browser, Chrome over CDP, phone emulators;
   `docs/dev-environment.md`), never with CPU renderers like `scripts/render_motion_preview.py`.
 - **Validate against the raw data itself**, never against third-party exports.

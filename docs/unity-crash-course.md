@@ -29,7 +29,7 @@ flowchart LR
   unitypy -->|export_toon_materials.py| mat["costume *_materials.json"]
   mot --> store["public/assets ⇄ gs://hasu-web-reader-assets"]
   mat --> store
-  script["hasu-dub story_main_*.txt"] -->|build_scenarios.py| scen["public/data/scenarios/*.json"]
+  script["data-inspect/story_main_txt/*.txt"] -->|build_scenarios.py| scen["public/data/scenarios/*.json"]
   store --> reader["Reader (three.js)<br/>StageCanvas.tsx"]
   scen --> reader
 ```

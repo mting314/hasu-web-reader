@@ -100,8 +100,11 @@ layout, its own property set with a tertiary colour layer, and an inline `sample
 whose state the converter emits as `*_SAMPLERS`) and `MELPOT/Toon/UberToonShader_Eye` (one Forward
 variant, a highlight animated with URP's `_TimeParameters`, set per frame by `setToonTime`). They
 bind render state to the same material properties as the current shaders, so `TOON_PROGRAMS` /
-`EYE_PROGRAMS` in `gameToonMaterial.ts` only swap programs and defaults by shader name. `msl_to_glsl.py` takes a directory of the
-programs extracted from the shader bundle, plus each shader's decompiled ShaderLab text. Read
+`EYE_PROGRAMS` in `gameToonMaterial.ts` only swap programs and defaults by shader name.
+`msl_to_glsl.py` takes a directory of the programs extracted from the shader bundles, plus each
+shader's decompiled ShaderLab text. The earlier extraction (`.inspect-tmp/shader/`, `hlsl_*`,
+`ueye_*`) isn't on this machine (checked 2026-12-12), so re-extract from `__ubertoonshader.shader` /
+`__toonshader_charactereye.shader` when the GLSL needs regenerating. Read
 render state from the shader's serialized `m_State` (it names the bound properties), not from
 UnityPy's decompiled text, which prints `Cull [_CullMode]` as `Cull Off`.
 
@@ -120,8 +123,7 @@ What the controllers say (all 144 that episode 1 uses, dumped with UnityPy):
   `着座` motion, hips 32.7 cm lower; running). Held `@l` poses are 22° (median) to 58° away.
 - Many `@l` clips are just the held end pose, so **playing only `@l` skips the gesture**.
 - How the game switches between motions, fires `out`, and reads the extra command arguments
-  isn't in the bundles. It's in the game's code, decoded under "The game's code → Story motions"
-  below.
+  isn't in the bundles. It's in the game's code, decoded under "Story motions" below.
 
 `src/engine/storyMotion.ts` reproduces exactly that subset instead of a general blender: one clip
 plays per character, the next starts when it ends with the leftover time carried over, and a new
@@ -380,8 +382,10 @@ lip-sync on `Mouth_A…O`, plus an A/B mode (`Mouth_A`, `LipWeights [0, 40, 70]`
 ## Look-at (`Tecotec.CharaLookCommand`, `ModelHandler.OnIKPass`)
 
 Unity's own humanoid look-at, ported in `src/engine/storyLookAt.ts`:
-- `SightWeightSettings` lives on the shared `ModelHolder` prefab in `data-inspect/apk/data.unity3d`
-  (`resources.assets`, `GameObject` `"ModelHolder"` `path_id=35845`, `MonoBehaviour` `path_id=125774`):
+- `SightWeightSettings` lives on the shared `ModelHolder` prefab in the APK's `data.unity3d`
+  (`resources.assets`, `GameObject` `"ModelHolder"` `path_id=35845`, `MonoBehaviour` `path_id=125774`;
+  those path ids are from the older APK copy, `data-inspect/apk/`, which isn't on this machine any more;
+  in the 5.1.0 APK (`docs/game-data.md`) find `ModelHolder` by name, the ids may differ):
   `weight = 0.5`, `bodyWeight = 0.1`, `headWeight = 0.25`, `eyesWeight = 0.25`, `clampWeight = 0.5`.
 - `ModelHandler.OnCostumeLoaded` (RVA 0x497B62C) caches `eye = bodyAnimator.GetBoneTransform(HumanBodyBones.LeftEye)`
   (`<Chr>DeA_LEye`); `DistanceToEye` (RVA 0x497B1F0) is `eye.position.y - transform.position.y`.

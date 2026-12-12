@@ -10,6 +10,9 @@ Setup is in the README. This is what trips agents up on the user's Mac.
 - `npm run dev` reads assets through the signer when `.env.local` sets `VITE_ASSET_BASE_URL`
   (copy `.env.local` from the main checkout; `localhost` and `127.0.0.1` are allowed origins). Unset
   it to serve `public/assets/` locally (`docs/asset-server.md`, "How the app uses it").
+- uv's managed Python 3.12 gets SIGKILLed on this Mac (seen running `withmeets_subs.py`); if a
+  `uv run` dies that way, prefix it with
+  `UV_PYTHON=/usr/local/fbcode/platform010/Python3.12.framework/Versions/3.12/bin/python3.12`.
 - In zsh, don't use `path` as a loop variable; it's tied to `$PATH`.
 
 ## Looking at it in a browser
@@ -22,10 +25,18 @@ Check rendering in the real viewers (`<StageCanvas />`, `LiveStage`), never with
   with `--remote-debugging-port`; attach with `agent-browser --cdp <port>`. Chrome reports the tab
   `hidden` when its window is behind VS Code, which stops requestAnimationFrame and smooth
   scrolling (stale screenshots).
-- `?debug=1` on either viewer opens the diagnostics panel (device, frame timings, texture memory).
+- `?debug=1` on either viewer opens the diagnostics panel (device, frame timings, texture memory);
+  in the story reader also G, or Performance & diagnostics in the settings.
+- Headless Chromium / Playwright works for scripted checks of the real page.
 
 ## Phones
 
+- **iPhone**: the local Xcode simulators. `xcrun simctl list devices available` has the iPhone 18
+  Pro (the regular size) on iOS 27. Open a page with `xcrun simctl openurl <udid> <url>` (it
+  reaches the Mac's dev server at 127.0.0.1, or use the Pages site), screenshot with `xcrun simctl io
+  <udid> screenshot <png>`. Taps go through the device-control tools in points (402×874), not
+  pixels; there's no pinch. iPhone Safari has no element full screen or orientation lock, so the
+  viewers use their own CSS full screen there.
 - **Android** (the low-end device): the SDK's emulator (`~/Library/Android/sdk/emulator/emulator -avd
   LLLL_alfa -gpu host -feature -Vulkan`; the default Vulkan path draws WebGL blank while still
   reporting 60 fps) and adb (`~/Library/Android/sdk/platform-tools/adb`, not on PATH). Processes
