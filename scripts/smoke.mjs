@@ -84,7 +84,13 @@ async function run(browser, check) {
     await page.waitForTimeout(1000);
     // the canvas alone: subtitles, pills and panels drawn over it mustn't count as a picture
     await page.addStyleTag({ content: "* { visibility: hidden !important } canvas { visibility: visible !important }" });
-    const spread = await imageSpread(page, await page.locator("canvas").first().screenshot());
+    // the biggest canvas is the stage; a clip, not locator.screenshot, which waits for the element to sit still
+    const clip = await page.evaluate(() => {
+      const r = [...document.querySelectorAll("canvas")].map((c) => c.getBoundingClientRect()).sort((a, b) => b.width * b.height - a.width * a.height)[0];
+      return r && { x: r.x, y: r.y, width: r.width, height: r.height };
+    });
+    if (!clip?.width) throw new Error("no canvas on the page");
+    const spread = await imageSpread(page, await page.screenshot({ clip }));
     const bad = [...glbs].filter(([, s]) => s !== 200 && s !== 302);
     if (glbs.size === 0) problems.push("no .glb was requested");
     if (bad.length) problems.push(`.glb not loaded: ${bad.map(([u, s]) => `${u.split("/").pop()} (${s})`).join(", ")}`);
