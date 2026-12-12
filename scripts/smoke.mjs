@@ -90,7 +90,7 @@ async function run(browser, check) {
       return r && { x: r.x, y: r.y, width: r.width, height: r.height };
     });
     if (!clip?.width) throw new Error("no canvas on the page");
-    const spread = await imageSpread(page, await page.screenshot({ clip }));
+    const spread = await imageSpread(page, await page.screenshot({ clip, timeout: TIMEOUT }));
     const bad = [...glbs].filter(([, s]) => s !== 200 && s !== 302);
     if (glbs.size === 0) problems.push("no .glb was requested");
     if (bad.length) problems.push(`.glb not loaded: ${bad.map(([u, s]) => `${u.split("/").pop()} (${s})`).join(", ")}`);
