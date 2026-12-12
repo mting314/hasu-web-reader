@@ -316,10 +316,20 @@ function MarqueeText({ text, className }: { text: string; className?: string }) 
       live = false;
     };
   }, []);
+  // only names on screen scroll: hundreds of With×MEETS titles are too long for their cells, and that many
+  // endless animations made scrolling the list stutter on phones
+  const [visible, setVisible] = useState(false);
+  useEffect(() => {
+    const box = boxRef.current;
+    if (!box || !overflow) return;
+    const io = new IntersectionObserver(([e]) => setVisible(e.isIntersecting));
+    io.observe(box);
+    return () => io.disconnect();
+  }, [overflow]);
   useEffect(() => {
     const track = trackRef.current;
     const span = textRef.current;
-    if (!overflow || !track || !span || window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    if (!overflow || !visible || !track || !span || window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
     const SPACE = 50;
     const WAIT = 3;
     const SCROLL = 10;
@@ -333,7 +343,7 @@ function MarqueeText({ text, className }: { text: string; className?: string }) 
       { duration: (WAIT + SCROLL) * 1000, iterations: Infinity, easing: "linear" },
     );
     return () => anim.cancel();
-  }, [overflow, text, fontsReady]);
+  }, [overflow, visible, text, fontsReady]);
   return (
     <div ref={boxRef} className={`overflow-hidden whitespace-nowrap ${className ?? ""}`} title={text}>
       <div ref={trackRef} className="inline-flex">
@@ -410,6 +420,8 @@ function ArchiveCell({ live, current, onReturn, t }: { live: LiveIndexEntry; cur
   ]
     .filter(Boolean)
     .join("\n");
+  // cells off screen skip layout and paint (369 of them, most With×MEETS); the size is a phone's cell until measured
+  const lazy = "[contain-intrinsic-size:auto_9rem] [content-visibility:auto]";
   const body = (
     <>
       <div
@@ -423,6 +435,7 @@ function ArchiveCell({ live, current, onReturn, t }: { live: LiveIndexEntry; cur
             src={assetUrl(`/assets/${live.thumbnail}`)}
             alt=""
             loading="lazy"
+            decoding="async"
             className={`absolute inset-0 h-full w-full object-cover transition ${available ? "" : "opacity-45 grayscale-[60%]"}`}
           />
         ) : (
@@ -459,7 +472,7 @@ function ArchiveCell({ live, current, onReturn, t }: { live: LiveIndexEntry; cur
   );
   if (!available) {
     return (
-      <div aria-disabled="true" title={tip} className="cursor-not-allowed rounded-lg p-1">
+      <div aria-disabled="true" title={tip} className={`cursor-not-allowed rounded-lg p-1 ${lazy}`}>
         {body}
       </div>
     );
@@ -478,7 +491,7 @@ function ArchiveCell({ live, current, onReturn, t }: { live: LiveIndexEntry; cur
             }
           : undefined
       }
-      className="group block rounded-lg p-1 outline-none transition hover:bg-slate-800/60 focus-visible:ring-2 focus-visible:ring-amber-400"
+      className={`group block rounded-lg p-1 outline-none transition hover:bg-slate-800/60 focus-visible:ring-2 focus-visible:ring-amber-400 ${lazy}`}
     >
       {body}
     </a>
@@ -737,7 +750,9 @@ export default function LiveBrowser({ open, currentLiveId, onClose }: LiveBrowse
   const standalone = !onClose;
 
   return (
-    <div className={`fixed inset-0 z-50 flex justify-center ${standalone ? "bg-[#0b0e14]" : "bg-black/70 backdrop-blur-[2px]"}`} onClick={onClose}>
+    // the blur only where the list leaves the page beside it visible (md and up): under a phone's full-width list it
+    // was redrawn on every scrolled frame for nothing
+    <div className={`fixed inset-0 z-50 flex justify-center ${standalone ? "bg-[#0b0e14]" : "bg-black/70 md:backdrop-blur-[2px]"}`} onClick={onClose}>
       <div
         ref={dialogRef}
         tabIndex={-1}

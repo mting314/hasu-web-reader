@@ -58,11 +58,12 @@ function MemberIcon({ src, srcSet, size, color, frame }: { src: string; srcSet: 
   );
 }
 
-export function ViewButton({ uiBase, onClick, active }: { uiBase: string; onClick: () => void; active: boolean }) {
+/** compact: in a phone's one-row play bar, with the other buttons there. */
+export function ViewButton({ uiBase, onClick, active, compact = false }: { uiBase: string; onClick: () => void; active: boolean; compact?: boolean }) {
   return (
     <button onClick={onClick} className="flex flex-col items-center drop-shadow-[0_1px_3px_rgba(0,0,0,0.8)]" aria-label="Camera views" title="Camera: Dynamic / Arena / Stand views and the idol camera">
-      <img src={assetUrl(`${uiBase}/ic_view.png`)} alt="" className={`h-7 w-7 ${active ? "" : "opacity-90"}`} />
-      <span className="font-['Poppins'] text-[11px] font-medium leading-tight text-white">View</span>
+      <img src={assetUrl(`${uiBase}/ic_view.png`)} alt="" className={`${compact ? "h-5 w-5" : "h-7 w-7"} ${active ? "" : "opacity-90"}`} />
+      <span className={`font-['Poppins'] font-medium leading-tight text-white ${compact ? "text-[10px]" : "text-[11px]"}`}>View</span>
     </button>
   );
 }
