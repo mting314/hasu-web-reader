@@ -2249,11 +2249,16 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
               </>
             )}
             {phone ? (
-              // YouTube's mobile player: "1:00:46 / 1:58:35" in whole seconds, the total dimmer (the frame-exact
-              // time with tenths is the wide transport's, for stepping through a move)
-              <span className="shrink-0 text-xs font-medium tabular-nums text-white drop-shadow-[0_1px_2px_rgba(0,0,0,0.9)]">
+              // YouTube's Android player: "1:00:46 / 1:58:35" in whole seconds, in a dark pill on the page and as plain
+              // text about 20 px in at full screen (the frame-exact time with tenths is the wide transport's, for
+              // stepping through a move)
+              <span
+                className={`shrink-0 text-[13px] font-medium tabular-nums text-white ${
+                  fs ? "pl-2 drop-shadow-[0_1px_2px_rgba(0,0,0,0.9)]" : "rounded-full bg-black/50 px-2.5 py-1"
+                }`}
+              >
                 {fmtClock(time, duration)}
-                <span className="text-white/70"> / {fmtClock(duration, duration)}</span>
+                <span className="text-white/80"> / {fmtClock(duration, duration)}</span>
               </span>
             ) : (
               <span className="shrink-0 font-mono text-xs text-slate-400">
@@ -2371,9 +2376,10 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
                 </div>
               )}
               {phone && (
+                // YouTube's Android player: in a round bubble on the page, bare at full screen
                 <button
                   onClick={toggleFullscreen}
-                  className="p-2 text-white"
+                  className={`ml-0.5 p-2 text-white ${fs ? "" : "rounded-full bg-black/50"}`}
                   title={fs ? "Exit full screen" : "Full screen"}
                   aria-label={fs ? "Exit full screen" : "Full screen"}
                 >
