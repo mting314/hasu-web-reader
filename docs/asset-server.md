@@ -27,6 +27,10 @@ Cloud Run hasu-asset-signer ── checks origin + prefix, signs with IAM signBl
 GCS serves the bytes directly (CORS GET/HEAD from *, gzip Content-Encoding for GLB/JSON)
 ```
 
+The CORS rule (on the bucket, and on the signer's redirect) is required: the live viewer loads its
+audio with `crossOrigin="anonymous"` so practice-clip recording (`src/live/recorder.ts`) can capture
+it, and without CORS that audio wouldn't load at all.
+
 Local dev doesn't need the signer at all: with `VITE_ASSET_BASE_URL` unset, Vite serves
 `public/assets/` as `/assets/…`.
 
@@ -89,7 +93,7 @@ assets/charaicon/charamini_icon_face_sd_<charId>_01.webp      speaker icons
 ```
 
 Id formats (script ids `TTTEEEPP`, character ids, costume ids `3d_costume_1001<charId><variant>`)
-are in CLAUDE.md under "Layout and naming".
+are in `docs/game-data.md` under "Ids".
 
 ### Live viewer assets (`live/`)
 
@@ -158,7 +162,7 @@ The cast editor (pick any costume or character for a member) lists costumes from
 `public/data/live_costumes.json` (`scripts/build_live_costume_catalog.py`, which reads which costumes
 have an avatar, a face and a thumbnail here): re-run it after exporting costumes or rendering thumbnails.
 Bloom Garden Party (`fes-20260330`) has extra files from older work
-(`lighting/`, `beats.json`, `keyposes.json`); keep them (see CLAUDE.md, Bucket section).
+(`lighting/`, `beats.json`, `keyposes.json`); keep them (see `docs/live-viewer.md`, "BGP extras").
 
 ### Project Sekai models (`pjsk/`)
 
@@ -332,7 +336,8 @@ How long browsers keep a file:
   302 is cached for a day (never past the link's expiry, less an hour), and the object's 7-day
   `Cache-Control` lets the browser reuse the file. So a file is downloaded at most once per window, and a
   new version always means a new link. **A file overwritten without regenerating the versions can stay
-  stale for up to 6 days**, until the window rolls over.
+  stale for up to 6 days**, until the window rolls over. Google rotating the signBlob key occasionally
+  changes a link mid-window (one extra download).
 - **Unversioned requests** (`pjsk/`, pages from before versioning): 1-hour links re-signed every 45
   minutes and a 15-minute 302, so at most about an hour.
 
@@ -591,7 +596,7 @@ rebuilt scenario JSON in `public/data/` always needs a deploy.
 - Never fetch from or point at hamproductions' `llll-card` bucket. Missing assets get exported
   from the raw game data (`dump/` in this bucket, extracted under `data-inspect/`) and uploaded.
 - Run exporters from an up-to-date `origin/main` before uploading; stale checkouts have
-  overwritten good exports in the bucket before (see CLAUDE.md, Bucket section).
+  overwritten good exports in the bucket before (see `docs/live-viewer.md`, "Which lives we have").
 - `public/assets/` is git-ignored. Never commit assets, and don't put game renders in the public
   docs bucket beyond what the docs link.
 

@@ -29,7 +29,7 @@ flowchart LR
   unitypy -->|export_toon_materials.py| mat["costume *_materials.json"]
   mot --> store["public/assets ⇄ gs://hasu-web-reader-assets"]
   mat --> store
-  script["hasu-dub story_main_*.txt"] -->|build_scenarios.py| scen["public/data/scenarios/*.json"]
+  script["data-inspect/story_main_txt/*.txt"] -->|build_scenarios.py| scen["public/data/scenarios/*.json"]
   store --> reader["Reader (three.js)<br/>StageCanvas.tsx"]
   scen --> reader
 ```
@@ -295,8 +295,8 @@ Every arrow is an instant cut: exit time 1.0 (the clip's end) and a 0-second ble
 The controller has a single parameter, the `out` trigger. A story command like
 `[キャラモーション再生 綴理 mot_00_01140 2]` starts the motion at `in`. It plays `@i` and `@a`
 once, then loops `@l` until something else happens. Many `@l` clips are just the held end pose,
-so a player that only plays `@l` skips the gesture entirely. The game's code (see CLAUDE.md,
-"The game's code") explains the arguments. The third is the start state: `0` = `in`, `1` = `loop`,
+so a player that only plays `@l` skips the gesture entirely. The game's code (see
+`docs/story-reader.md`, "Story motions") explains the arguments. The third is the start state: `0` = `in`, `1` = `loop`,
 `2` = `action`. So the usual `2` starts at `@a` and skips `@i`. The optional fourth is the breathing
 layer's weight (0.2 if omitted). `キャラモーション即時再生` ("play immediately", 213 uses, none in
 episode 1) jumps to normalized time `<4th arg>` within that state, with no blend.
@@ -414,6 +414,6 @@ uv run --group docs scripts/crash_course_figures.py
 
 ## What still comes from elsewhere
 
-Motions in the store are now exported from data-inspect. Costume GLBs, props, backgrounds, voice,
-BGM and SE are still older hamproductions-derived exports. Re-exporting them from data-inspect is
-the remaining work; CLAUDE.md lists the rules.
+Motions, costume GLBs, voices, SEs and most BGM, props and backgrounds in the store are exported
+from data-inspect. What's left (10 early hamproductions props, BGM still in `.mp3`) is in
+`docs/story-reader.md` ("Known gaps", "BGM loops").
