@@ -1,7 +1,7 @@
 // Headless smoke test for CI: one story line and one live render with real assets.
 // Usage: node scripts/smoke.mjs [baseUrl]   (a `vite preview` or dev server; default http://localhost:4173)
-// Passes when each page shows its content, every .glb it asked for loaded, the canvas has an image
-// (not one flat colour), and the page threw no errors.
+// Passes when each page shows its content, every .glb it asked for loaded, the canvas itself (overlays
+// hidden) has an image rather than one flat colour, and the page logged no errors or failed loads.
 import { chromium } from "playwright";
 
 const base = (process.argv[2] ?? "http://localhost:4173").replace(/\/$/, "");
@@ -11,8 +11,7 @@ const checks = [
   {
     name: "story 103-ep1-part1 line 12",
     url: `${base}/?story=103-ep1-part1&line=12`,
-    ready: (page) => page.getByText("12 / ", { exact: false }).first().waitFor({ timeout: TIMEOUT }),
-    canvas: "canvas",
+    ready: (page) => page.getByText(/^12 \/ \d+$/).first().waitFor({ timeout: TIMEOUT }),
   },
   {
     name: "live fes-20260330 at 21:11",
@@ -26,9 +25,13 @@ const checks = [
         null,
         { timeout: TIMEOUT, polling: 500 },
       ),
-    canvas: "canvas",
   },
 ];
+
+/** What the app logs when a model, motion or prop doesn't load or a shader doesn't compile. */
+const isAppFailure = (type, text) =>
+  (type === "error" && !text.startsWith("Failed to load resource")) || // resources: checked through the .glb statuses
+  (type === "warning" && /^\[(StageCanvas|live)\]/.test(text) && !text.includes("using the plain GLB"));
 
 /** Standard deviation of the luminance of a screenshot, measured in the page (no image library). */
 async function imageSpread(page, png) {
@@ -42,44 +45,55 @@ async function imageSpread(page, png) {
     const g = c.getContext("2d");
     g.drawImage(img, 0, 0, c.width, c.height);
     const d = g.getImageData(0, 0, c.width, c.height).data;
-    let n = 0, sum = 0, sq = 0;
-    for (let i = 0; i < d.length; i += 4) {
-      const y = 0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2];
-      n++; sum += y; sq += y * y;
-    }
-    const mean = sum / n;
-    return Math.sqrt(sq / n - mean * mean);
+    const ys = [];
+    for (let i = 0; i < d.length; i += 4) ys.push(0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2]);
+    const mean = ys.reduce((a, y) => a + y, 0) / ys.length;
+    return Math.sqrt(ys.reduce((a, y) => a + (y - mean) ** 2, 0) / ys.length);
   }, png.toString("base64"));
 }
 
 async function run(browser, check) {
   const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
-  const errors = [];
+  const problems = [];
+  /** Every .glb by full URL: "pending", its HTTP status, or why it failed (a failure is never overwritten). */
   const glbs = new Map();
-  page.on("pageerror", (e) => errors.push(e.message));
+  const isGlb = (u) => /\.glb(\?|$)/.test(u);
+  page.on("pageerror", (e) => problems.push(`page error: ${e.message}`));
+  page.on("console", (m) => isAppFailure(m.type(), m.text()) && problems.push(`console ${m.type()}: ${m.text().slice(0, 300)}`));
+  page.on("request", (r) => isGlb(r.url()) && !glbs.has(r.url()) && glbs.set(r.url(), "pending"));
   page.on("response", (r) => {
-    const u = r.url();
-    if (/\.glb(\?|$)/.test(u)) glbs.set(u.split("/").pop(), r.status());
+    if (!isGlb(r.url())) return;
+    const prev = glbs.get(r.url());
+    if (prev === "pending" || prev === undefined || prev === 200 || prev === 302) glbs.set(r.url(), r.status());
   });
-  page.on("requestfailed", (r) => {
-    const u = r.url();
-    if (/\.glb(\?|$)/.test(u)) glbs.set(u.split("/").pop(), r.failure()?.errorText ?? "failed");
-  });
+  page.on("requestfailed", (r) => isGlb(r.url()) && glbs.set(r.url(), r.failure()?.errorText ?? "failed"));
+  let timedOut = false;
   try {
     await page.goto(check.url, { waitUntil: "domcontentloaded", timeout: TIMEOUT });
     await check.ready(page);
-    await page.waitForLoadState("networkidle", { timeout: TIMEOUT }).catch(() => {});
-    await page.waitForTimeout(2000);
-    const spread = await imageSpread(page, await page.locator(check.canvas).first().screenshot());
+    // settled: some model loaded and none still downloading, for 2 s in a row
+    const deadline = Date.now() + TIMEOUT;
+    let quietSince = 0;
+    while (Date.now() < deadline) {
+      const pending = [...glbs.values()].filter((s) => s === "pending").length;
+      const quiet = glbs.size > 0 && pending === 0;
+      quietSince = quiet ? quietSince || Date.now() : 0;
+      if (quietSince && Date.now() - quietSince > 2000) break;
+      await page.waitForTimeout(250);
+    }
+    await page.waitForTimeout(1000);
+    // the canvas alone: subtitles, pills and panels drawn over it mustn't count as a picture
+    await page.addStyleTag({ content: "* { visibility: hidden !important } canvas { visibility: visible !important }" });
+    const spread = await imageSpread(page, await page.locator("canvas").first().screenshot());
     const bad = [...glbs].filter(([, s]) => s !== 200 && s !== 302);
-    const problems = [];
     if (glbs.size === 0) problems.push("no .glb was requested");
-    if (bad.length) problems.push(`.glb not loaded: ${bad.map(([u, s]) => `${u} (${s})`).join(", ")}`);
-    if (spread < 8) problems.push(`canvas looks blank (luminance spread ${spread.toFixed(1)})`);
-    if (errors.length) problems.push(`page errors: ${errors.join(" | ")}`);
-    return { problems, detail: `${glbs.size} .glb, spread ${spread.toFixed(1)}` };
+    if (bad.length) problems.push(`.glb not loaded: ${bad.map(([u, s]) => `${u.split("/").pop()} (${s})`).join(", ")}`);
+    if (!(spread >= 8)) problems.push(`canvas looks blank (luminance spread ${spread.toFixed(1)})`);
+    return { problems, timedOut, detail: `${glbs.size} .glb, spread ${spread.toFixed(1)}` };
   } catch (e) {
-    return { problems: [String(e).split("\n")[0], ...errors.map((m) => `page error: ${m}`)], detail: "" };
+    timedOut = true;
+    problems.unshift(String(e).split("\n")[0]);
+    return { problems, timedOut, detail: "" };
   } finally {
     await page.close();
   }
@@ -88,9 +102,14 @@ async function run(browser, check) {
 const browser = await chromium.launch({ args: ["--use-angle=swiftshader", "--enable-unsafe-swiftshader", "--ignore-gpu-blocklist"] });
 let failed = 0;
 for (const check of checks) {
-  // the asset server is a network away: one retry before calling it a failure
   let result = await run(browser, check);
-  if (result.problems.length) result = await run(browser, check);
+  // the asset server is a network away: a timeout or a model that didn't arrive gets one more try
+  // (shown, not hidden); app errors don't
+  const network = result.timedOut || result.problems.every((p) => p.startsWith(".glb not loaded"));
+  if (result.problems.length && network) {
+    console.log(`retry ${check.name}\n  ${result.problems.join("\n  ")}`);
+    result = await run(browser, check);
+  }
   if (result.problems.length) {
     failed++;
     console.log(`FAIL ${check.name}\n  ${result.problems.join("\n  ")}`);
