@@ -157,7 +157,9 @@ export function MemberMenu({ slot, override, catalog, liveId, onOpen, onChange }
         <Users size={14} />
       </button>
       {open && (
-        <div className="absolute right-0 top-full z-30 mt-1 w-44 rounded-md border border-slate-700 bg-slate-950 py-1 text-sm shadow-xl">
+        // opening rightwards from the button (it's in the left half of a phone's row; leftwards it ran off the
+        // screen's edge), and scrolling when the screen is too short for every member
+        <div className="absolute left-0 top-full z-30 mt-1 max-h-[min(30rem,60dvh)] w-44 overflow-y-auto rounded-md border border-slate-700 bg-slate-950 py-1 text-sm shadow-xl">
           {CHARACTERS.map((cid) => (
             <button
               key={cid}

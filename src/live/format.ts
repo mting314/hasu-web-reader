@@ -11,3 +11,14 @@ export function fmtSec(t: number): string {
   const s = Math.round(Math.max(0, t));
   return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
 }
+
+/**
+ * A video player's clock, as YouTube's mobile player shows it: whole seconds counted down (the second you're in),
+ * "h:mm:ss" when the whole runs an hour or more (so the time and the total line up), else "m:ss".
+ */
+export function fmtClock(t: number, total: number): string {
+  const s = Math.floor(Math.max(0, t));
+  const ss = String(s % 60).padStart(2, "0");
+  if (total < 3600) return `${Math.floor(s / 60)}:${ss}`;
+  return `${Math.floor(s / 3600)}:${String(Math.floor(s / 60) % 60).padStart(2, "0")}:${ss}`;
+}
