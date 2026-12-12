@@ -159,7 +159,7 @@ export function MemberMenu({ slot, override, catalog, liveId, onOpen, onChange }
       {open && (
         // opening rightwards from the button (it's in the left half of a phone's row; leftwards it ran off the
         // screen's edge), and scrolling when the screen is too short for every member
-        <div className="absolute left-0 top-full z-30 mt-1 max-h-[min(30rem,60dvh)] w-44 overflow-y-auto rounded-md border border-slate-700 bg-slate-950 py-1 text-sm shadow-xl">
+        <div className="absolute left-0 top-full z-30 mt-1 max-h-[min(30rem,60dvh)] w-max min-w-[8rem] overflow-y-auto rounded-md border border-slate-700 bg-slate-950 py-1 text-sm shadow-xl">
           {CHARACTERS.map((cid) => (
             <button
               key={cid}
@@ -169,8 +169,12 @@ export function MemberMenu({ slot, override, catalog, liveId, onOpen, onChange }
               className="flex w-full items-center gap-2 px-3 py-1 text-left hover:bg-slate-800 disabled:opacity-40 touch:py-2"
             >
               <MemberIcon cid={cid} />
-              <span className="flex-1">{nameOf(cid)}{cid === slot ? " (herself)" : ""}</span>
-              {cid === current && <Check size={13} className="text-amber-300" />}
+              <span className="flex-1 whitespace-nowrap">
+                {nameOf(cid)}
+                {cid === slot && <span className="ml-1 text-xs text-slate-500">(herself)</span>}
+              </span>
+              {/* the tick keeps its place on every row, so the menu is as wide as its longest name and no wider */}
+              <Check size={13} className={cid === current ? "text-amber-300" : "invisible"} />
             </button>
           ))}
         </div>
