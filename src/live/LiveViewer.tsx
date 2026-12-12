@@ -323,6 +323,8 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
   const catalog = useCostumeCatalog(wantCatalog || cast.size > 0);
   const [fanCam, setFanCam] = useState(false);
   const [camera, setCameraState] = useState<CameraPreset>("front");
+  /** The view was dragged, panned or zoomed away from the preset: its button isn't lit (a click snaps back to it). */
+  const [cameraMoved, setCameraMoved] = useState(false);
   /** Showing the stream's own camera (camera.json), instead of a preset or orbiting. */
   const [onAir, setOnAirState] = useState(false);
   /**
@@ -768,6 +770,9 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
     const ro = new ResizeObserver(onResize);
     ro.observe(containerRef.current);
     const taps = new StageTaps(containerRef.current, stage.renderer.domElement, stage.controls, (x, y, t) => tapRef.current(x, y, t));
+    // the user grabbed the view (orbit, pan or zoom; a tap never reaches the controls)
+    const onGrab = () => setCameraMoved(true);
+    stage.controls.addEventListener("start", onGrab);
 
     const song = params.get("song");
     const startT = Number(params.get("t") ?? NaN);
@@ -798,6 +803,7 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
       window.removeEventListener("resize", onResize);
       ro.disconnect();
       taps.dispose();
+      stage.controls.removeEventListener("start", onGrab);
       // a recording of this canvas would go on capturing a dead one: end it with what it has
       void stopRecordingRef.current("The stage was reloaded, so the recording stopped");
       stage.dispose();
@@ -1167,6 +1173,7 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
 
   const setCamera = useCallback((p: CameraPreset) => {
     setCameraState(p);
+    setCameraMoved(false);
     setOnAirState(false);
     setFixedViewState(null);
     const stage = stageRef.current;
@@ -1206,6 +1213,7 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
       if (stage.fanCamActive) stage.fanCam(null); // hands the view back (orbiting, the viewer's fov)
       stage.follow = cid;
       stage.setCamera(camera);
+      setCameraMoved(false); // the view is back on the preset (around her, or the stage)
     }
   }, [camera]);
 
@@ -2036,7 +2044,7 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
               <button
                 key={c}
                 onClick={() => setCamera(c)}
-                className={`rounded px-2 py-0.5 capitalize touch:py-2 ${narrow ? "" : "touch:px-3"} ${camera === c && !onAir && !fixedView && !fanCam ? "bg-amber-500 text-black" : "bg-black/60 text-slate-200 hover:bg-black/80"}`}
+                className={`rounded px-2 py-0.5 capitalize touch:py-2 ${narrow ? "" : "touch:px-3"} ${camera === c && !cameraMoved && !onAir && !fixedView && !fanCam ? "bg-amber-500 text-black" : "bg-black/60 text-slate-200 hover:bg-black/80"}`}
                 title={`Camera: ${c} (${i + 1})`}
               >
                 {c}
