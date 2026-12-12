@@ -25,7 +25,7 @@ import {
   type RenderersJson, type AvatarValues,
 } from "./stageLighting";
 import {
-  AvatarTrackWriter, bindAvatarTrack, hasUnityMaterials, isOpaquePass, prepareLiveCostume, setGhostAlpha, useLiveLighting,
+  AvatarTrackWriter, bindAvatarTrack, hasUnityMaterials, prepareLiveCostume, useLiveLighting,
   type AvatarBinding,
   type GameCostume, type MemberMaterialSlot,
 } from "./memberToon";
@@ -53,7 +53,7 @@ export { MEMBER_COLORS };
 
 export type CameraPreset = "front" | "back" | "left" | "right" | "top";
 
-/** A viewport and its camera (LiveStage.layout): the whole canvas, or a half of it with split on. */
+/** A viewport and its camera (LiveStage.layout): the whole canvas. */
 type View = { cam: THREE.PerspectiveCamera; x: number; w: number; h: number; mirror: boolean };
 
 /**
@@ -208,11 +208,7 @@ interface LookMesh {
   array: boolean;
   costume: THREE.Material[];
   plain: THREE.Material[];
-  /** Per material slot, as exported: restored when the member stops being ghosted. */
-  base: { transparent: boolean; opacity: number }[];
-  /** Depth-only twin drawn just before the mesh while the member is ghosted (see depthTwin). */
-  depth: THREE.Mesh | null;
-  /** The exported glTF materials the depth twin takes its texture and alpha mode from. */
+  /** The exported glTF materials the look takes its cut-out from (texture alpha, alpha test). */
   twinSrc: THREE.Material[];
   /** The game's Outline pass (memberToon.ts), drawn only with the costume look. */
   outline: THREE.Mesh | null;
@@ -263,8 +259,6 @@ function textureBytes(model: THREE.Object3D, looks: LookMesh[]): number {
   return texturesBytes(textures);
 }
 
-/** Render-order stride between ghosted members (above every Unity render queue). */
-const GHOST_ORDER = 10000;
 
 /**
  * With faces "near", a member's face is animated only while her head (~FACE_HEAD m) spans at least
@@ -359,7 +353,8 @@ interface Member {
   visible: boolean;
   present: boolean;
   /** Opacity the model was drawn at in the last update (0 = not drawn). */
-  drawnAlpha: number;
+  /** Drawn this frame (on stage, not hidden): prepareView leaves the others hidden. */
+  drawn: boolean;
   /** Her solved pose at the last update (null while she isn't drawn), for the timeline camera's bone lookups. */
   pose: Pose | null;
   /** Where she is this frame (world space; radius 0 until worked out), and how tall, for cullMembers. */
@@ -394,7 +389,6 @@ export class LiveStage {
   readonly camera = new THREE.PerspectiveCamera(DEFAULT_FOV, 1, 0.05, 200);
   readonly controls: OrbitControls;
   readonly members = new Map<number, Member>();
-  showSkeleton = false;
   follow: number | null = null;
   /** Fan cam: the game's idol camera on `follow` (idolCamera.ts), instead of orbiting. */
   fanCamActive = false;
@@ -406,18 +400,12 @@ export class LiveStage {
   private idolInput: IdolCameraInput;
   /** The broadcast switcher's Target cameras by camera id, started when one comes on air. */
   private targetCams = new Map<number, BroadcastTargetCamera>();
-  /** Opacity of everyone except the followed member (1 = no ghosting). */
-  othersOpacity = 1;
   /** Draw members in one flat colour each instead of their costume textures. */
   plain = false;
   /** Unit vector (three.js space) from the stage towards the audience: members face +z at MC lineups. */
   audience = new THREE.Vector3(0, 0, 1);
-  /** Split view: the main camera on the left, its exact back view (backCamera) on the right. */
-  split = false;
-  /** Mirror the main view left-right (the back view never is: from behind, left and right already match). */
+  /** Mirror the view left-right (a dance mirror). */
   mirror = false;
-  /** The main camera mirrored through the controls' target, re-placed every frame while split. */
-  readonly backCamera = new THREE.PerspectiveCamera(32, 1, 0.05, 200);
   /** Time (s) of the last update. */
   time = 0;
 
@@ -495,9 +483,6 @@ export class LiveStage {
   private dirty = true;
   private drawnT = NaN;
   private drawnKey = "";
-  /** Called by update(t) after everyone is posed and before the render: overlays that follow the
-   *  members (the move-cue arrows), so they see this frame's pose, not the last one. */
-  onPosed: ((t: number) => void) | null = null;
   /**
    * Draws the mirrored main view: the main camera's world matrix conjugated by the x mirror, looking
    * at the scene scaled by -1 in x. That gives the mirror image of the main view, and since every
@@ -662,7 +647,7 @@ export class LiveStage {
         new THREE.BufferGeometry(),
         new THREE.LineBasicMaterial({ color, depthTest: false, transparent: true }),
       );
-      skeleton.renderOrder = 1000; // after the ghosts, whose render order goes up with their count
+      skeleton.renderOrder = 1000; // over the members
       this.scene.add(skeleton);
       // the recording's FootShadowManipulator (exports before it was decoded have none: no shadow)
       const shadow = m.footShadow ? new FootShadow() : null;
@@ -672,7 +657,7 @@ export class LiveStage {
         cid: m.characterId, name: m.name, costumes, worn: costumes, source: m.characterId,
         visibility: m.visibility ?? [], onStage: true, rigs: new Map(), ready: new Map(), failed: new Set(),
         active: null, skeleton, hips: new THREE.Vector3(), facing: new THREE.Vector3(0, 0, 1),
-        visible: true, present: false, drawnAlpha: 0, pose: null, bounds: new THREE.Sphere(new THREE.Vector3(), 0), height: 0, heldItems: new Set(),
+        visible: true, present: false, drawn: false, pose: null, bounds: new THREE.Sphere(new THREE.Vector3(), 0), height: 0, heldItems: new Set(),
         shadow, shadowChanges: m.footShadow,
       });
     }
@@ -721,15 +706,12 @@ export class LiveStage {
   }
 
   /**
-   * Viewports in CSS pixels: the whole canvas, or with split on the left half for the main camera
-   * and the right half for the back camera. Sets each camera's aspect and projection (every frame,
-   * so toggling split needs no extra call). The main view is mirrored at render time when `mirror`.
+   * The view in CSS pixels: the whole canvas. Sets the camera's aspect and projection (every frame). It's
+   * mirrored at render time when `mirror`.
    */
   private layout(): View[] {
     const { x: width, y: h } = this.renderer.getSize(new THREE.Vector2());
-    const half = this.split ? Math.floor(width / 2) : width;
-    const views: View[] = [{ cam: this.camera, x: 0, w: half, h, mirror: this.mirror }];
-    if (this.split) views.push({ cam: this.backCamera, x: half, w: width - half, h, mirror: false });
+    const views: View[] = [{ cam: this.camera, x: 0, w: width, h, mirror: this.mirror }];
     for (const v of views) {
       v.cam.aspect = Math.max(1, v.w) / Math.max(1, h);
       v.cam.updateProjectionMatrix();
@@ -737,25 +719,10 @@ export class LiveStage {
     return views;
   }
 
-  /**
-   * Render the main view, and with split on the back view beside it: the main camera rotated 180°
-   * about the vertical through the target (same height and distance), so orbit, zoom, follow and fan
-   * cam all carry over to it.
-   */
   private render() {
-    if (this.split) {
-      const back = this.backCamera;
-      const target = this.controls.target;
-      const eye = this.camera.position;
-      back.fov = this.camera.fov;
-      back.near = this.camera.near;
-      back.far = this.camera.far;
-      back.position.set(2 * target.x - eye.x, eye.y, 2 * target.z - eye.z);
-      back.lookAt(target);
-    }
     const views = this.layout();
     const bloom = this.bloom && this.venueBloom && this.bloomSupported && !!this.venue?.visible;
-    // free the HDR targets (hundreds of MB at 4K) while unused, and the back view's without split
+    // free the HDR targets (hundreds of MB at 4K) while unused
     for (let i = bloom ? views.length : 0; i < this.bloomViews.length; i++) this.bloomViews[i]?.dispose();
     this.bloomViews.length = bloom ? Math.min(this.bloomViews.length, views.length) : 0;
     const draw = (cam: THREE.Camera, i: number, v: View) => {
@@ -763,10 +730,10 @@ export class LiveStage {
       this.bloomViews[i] ??= new InspixBloom(InspixBloom.samples(this.renderer));
       this.bloomViews[i].render(this.renderer, this.scene, cam, v.w, v.h);
     };
-    this.renderer.setScissorTest(this.split);
+    this.renderer.setScissorTest(false);
     this.culled = { members: 0, outlines: 0 };
     // Every renderer.render() works out all the world matrices again (~7,400 nodes with the venue, ~0.8 ms),
-    // and a frame has several: the pools' depth pass (one per cull side), split view's back view. Posing
+    // and a frame has several: the pools' depth pass (one per cull side). Posing
     // is done by now, so work them out once here and let every pass reuse them (a mirrored first view
     // works out its own before anything reads them).
     if (views[0]?.mirror) this.scene.matrixWorldAutoUpdate = false;
@@ -781,7 +748,7 @@ export class LiveStage {
 
   private drawViews(views: View[], draw: (cam: THREE.Camera, i: number, v: View) => void, bloom: boolean) {
     for (const [i, v] of views.entries()) {
-      // the cameras aren't in the scene: OrbitControls and the back camera's lookAt leave their world
+      // the camera isn't in the scene: OrbitControls leaves its world
       // matrix a frame old, which the pools' depth (its redraw check and inverse view) would read
       v.cam.updateMatrixWorld();
       this.renderer.setViewport(v.x, 0, v.w, v.h);
@@ -830,11 +797,9 @@ export class LiveStage {
   }
 
   /**
-   * Per-view visibility and order: hide whoever blocks this camera's fan-cam shot, and sort the
-   * ghosted members back to front, each one's depth twins just before her colour (see depthTwin).
+   * Per-view visibility: members outside this camera's view (cullMembers), and outlines too small to show.
    */
   private prepareView(cam: THREE.PerspectiveCamera) {
-    const ghosts: Member[] = [];
     const cull = this.cullMembers;
     if (cull) {
       TMP_FRUSTUM.setFromProjectionMatrix(TMP_PROJ.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse));
@@ -842,7 +807,7 @@ export class LiveStage {
     const culled = this.culled; // summed over the frame's views (render resets it)
     for (const m of this.members.values()) {
       const model = m.active?.model;
-      if (!model || m.drawnAlpha <= 0) continue;
+      if (!model || !m.drawn) continue;
       const seen = !cull || !m.active!.warm || m.bounds.radius <= 0 || TMP_FRUSTUM.intersectsSphere(m.bounds);
       if (!seen) culled.members++;
       model.visible = seen;
@@ -851,19 +816,7 @@ export class LiveStage {
       const thin = cull && model.visible && m.bounds.radius > 0 && this.pxTall(m.height, m.bounds.center, cam) < OUTLINE_MIN_PX;
       if (thin) culled.outlines++;
       for (const l of m.active!.looks) if (l.outline) l.outline.visible = (l.outlineOn ?? true) && !thin;
-      if (model.visible && m.drawnAlpha < 0.999) ghosts.push(m);
     }
-    const d = (m: Member) => m.hips.distanceToSquared(cam.position);
-    ghosts.sort((a, b) => d(b) - d(a));
-    ghosts.forEach((m, i) => {
-      // all of her depth twins, then her colour in the game's queue order (outlines after their pass)
-      const k = GHOST_ORDER * (i + 1);
-      for (const l of m.active!.looks) {
-        if (l.depth) l.depth.renderOrder = k;
-        l.mesh.renderOrder = k + 1 + l.order;
-        if (l.outline) l.outline.renderOrder = k + 1.5 + l.order;
-      }
-    });
   }
 
   /**
@@ -1329,7 +1282,7 @@ export class LiveStage {
     const av = await this.avatar(outfitOf(key));
     const built = await this.buildModel(key, av, "preview", "#ffffff");
     if (!built) return null;
-    this.applyLook(built.looks, false, 1);
+    this.applyLook(built.looks, false);
     return {
       model: built.model, face: built.face, copyFaceBones: built.copyFaceBones, faceCostume: built.faceCostume,
       subBones: createSubBoneController(built.model),
@@ -1362,7 +1315,7 @@ export class LiveStage {
     model.visible = true;
     rig.sub.move.forEach((n, i) => n && rig.subRest.move[i] && twin.get(n)!.position.copy(rig.subRest.move[i]!));
     rig.sub.rotate.forEach((n, i) => n && rig.subRest.rotate[i] && twin.get(n)!.quaternion.copy(rig.subRest.rotate[i]!));
-    // own materials (ghost alpha, object space), sharing the stage's textures
+    // own materials (object space), sharing the stage's textures
     const materials: THREE.Material[] = [];
     const own = (m: THREE.Material) => {
       const c = m.clone();
@@ -1391,14 +1344,12 @@ export class LiveStage {
         outline.morphTargetInfluences = mesh.morphTargetInfluences; // the outline follows the face's expression
         rebind(l.outline!, outline);
       }
-      const depth = l.depth ? (twin.get(l.depth) as THREE.Mesh) : null;
-      if (depth) depth.morphTargetInfluences = mesh.morphTargetInfluences;
       if (l.objectSpace) rebind(l.mesh, mesh);
       return {
-        ...l, mesh, outline, costume, plain: costume, depth, objectSpace: l.objectSpace ? mesh.onBeforeRender : null,
+        ...l, mesh, outline, costume, plain: costume, objectSpace: l.objectSpace ? mesh.onBeforeRender : null,
       };
     });
-    this.applyLook(looks, false, 1);
+    this.applyLook(looks, false);
     const skeletons = new Set<THREE.Skeleton>();
     model.traverse((o) => {
       const sk = (o as THREE.SkinnedMesh).skeleton;
@@ -1578,7 +1529,7 @@ export class LiveStage {
     for (const l of hairLooks) {
       meshGroup.add(l.mesh);
       if (l.outline) meshGroup.add(l.outline);
-      for (const mesh of [l.mesh, l.outline, l.depth]) if ((mesh as THREE.SkinnedMesh | null)?.isSkinnedMesh) rebind(mesh as THREE.SkinnedMesh);
+      for (const mesh of [l.mesh, l.outline]) if ((mesh as THREE.SkinnedMesh | null)?.isSkinnedMesh) rebind(mesh as THREE.SkinnedMesh);
       const root = rootOf.get(l);
       if (root && objectSpaced(l.mesh)) {
         const space = own.has(root) ? root : mapped(root);
@@ -1625,7 +1576,7 @@ export class LiveStage {
       const array = Array.isArray(mesh.material);
       const mats = array ? (mesh.material as THREE.Material[]) : [mesh.material as THREE.Material];
       const look: LookMesh = {
-        mesh, array, costume: [], plain: [], base: [], depth: null, twinSrc: [], outline: null, order: 0, objectSpace: null,
+        mesh, array, costume: [], plain: [], twinSrc: [], outline: null, order: 0, objectSpace: null,
       };
       for (const mat of mats) {
         const src = mat as THREE.MeshStandardMaterial;
@@ -1645,12 +1596,10 @@ export class LiveStage {
         look.costume.push(m);
         look.plain.push(plain);
         look.twinSrc.push(m);
-        look.base.push({ transparent: m.transparent, opacity: m.opacity });
       }
       mesh.material = array ? look.costume : look.costume[0];
       looks.push(look);
     });
-    for (const l of looks) l.depth = this.depthTwin(l); // after the traversal, which would visit them
     return looks;
   }
 
@@ -1689,12 +1638,10 @@ export class LiveStage {
       plain.visible = !g.plainHidden;
       return {
         mesh: g.mesh, array: false, costume: [g.mesh.material as THREE.Material], plain: [plain],
-        // only the plain look reads base (setLook fades game materials by constant alpha)
-        base: [{ transparent: plain.transparent, opacity: plain.opacity }], depth: null, twinSrc: [src], outline: g.outline,
+        twinSrc: [src], outline: g.outline,
         order: g.order, objectSpace: g.objectSpace,
       };
     });
-    for (const l of looks) l.depth = this.depthTwin(l);
     return looks;
   }
 
@@ -2047,7 +1994,7 @@ export class LiveStage {
     this.dmx = new DmxEngine(data, this.index.timelines, load);
     this.dmxRender = new DmxRenderer(this.dmx, venue, this.liveBase, () => this.invalidate());
     this.invalidate();
-    for (const cam of [this.camera, this.backCamera, this.mirrorCamera]) cam.layers.enable(DMX_LAYER);
+    for (const cam of [this.camera, this.mirrorCamera]) cam.layers.enable(DMX_LAYER);
   }
 
   /** Draw the venue's like renderers as batches (venueBatch.ts). */
@@ -2074,87 +2021,24 @@ export class LiveStage {
     return this.dmx ? { engine: this.dmx, renderer: this.dmxRender } : null;
   }
 
-  /**
-   * A depth-only copy of a mesh for ghosting. Drawn just before the ghost's colour, it leaves only
-   * her nearest surface able to pass the depth test (colour uses LessEqual), so she reads as one
-   * translucent silhouette instead of showing eyes through hair and body through costume. Shares the
-   * mesh's geometry, skeleton and morph weights; hidden until the member is ghosted.
-   */
-  private depthTwin(l: LookMesh): THREE.Mesh {
-    const src = l.mesh;
-    const mats = l.twinSrc.map((m) => {
-      const c = m as THREE.MeshBasicMaterial;
-      const d = new THREE.MeshBasicMaterial({
-        map: c.map, side: c.side, transparent: true, colorWrite: false, depthWrite: true,
-        // blended textures (lace, soft hair tips) only hide what's behind where they're mostly opaque
-        alphaTest: Math.max(c.alphaTest, c.transparent ? 0.5 : 0),
-        // a hair further back, so the same surface's colour never loses the depth test to it
-        polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1,
-      });
-      d.name = `${c.name} (depth)`;
-      d.visible = c.depthWrite && c.blending === THREE.NormalBlending; // not the additive eye sparkles
-      return d;
-    });
-    const mat = l.array ? mats : mats[0];
-    let twin: THREE.Mesh;
-    if ((src as THREE.SkinnedMesh).isSkinnedMesh) {
-      const s = src as THREE.SkinnedMesh;
-      const t = new THREE.SkinnedMesh(src.geometry, mat);
-      t.bindMode = s.bindMode;
-      t.bind(s.skeleton, s.bindMatrix);
-      twin = t;
-    } else twin = new THREE.Mesh(src.geometry, mat);
-    twin.morphTargetInfluences = src.morphTargetInfluences; // the same array, so expressions carry over
-    twin.morphTargetDictionary = undefined; // keeps FaceRig from driving it a second time
-    twin.name = `depth:${src.name}`;
-    twin.frustumCulled = false;
-    twin.visible = false;
-    src.add(twin); // identity transform: same world matrix as the mesh
-    return twin;
-  }
-
-  /**
-   * Costume or plain materials, at the given opacity. Ghosted members draw in the transparent pass
-   * after everyone opaque, so the followed member is never washed out by someone in front.
-   */
-  private setLook(rig: Rig, plain: boolean, alpha: number) {
-    const key = `${plain ? "plain" : "costume"}|${alpha}`;
+  /** Costume or plain materials (the `plain` option). */
+  private setLook(rig: Rig, plain: boolean) {
+    const key = plain ? "plain" : "costume";
     if (rig.lookKey === key) return;
     rig.lookKey = key;
-    this.applyLook(rig.looks, plain, alpha);
+    this.applyLook(rig.looks, plain);
   }
 
-  /** Put the costume or plain materials on `looks`, at the given opacity (see setLook). */
-  private applyLook(looks: LookMesh[], plain: boolean, alpha: number) {
-    const ghost = alpha < 0.999;
+  /** Put the costume or plain materials on `looks` (see setLook). */
+  private applyLook(looks: LookMesh[], plain: boolean) {
     for (const l of looks) {
       const mats = plain ? l.plain : l.costume;
-      const game = !plain && l.objectSpace !== null;
-      mats.forEach((mat, i) => {
-        if (game) {
-          setGhostAlpha(mat, alpha); // the game's passes keep their output; blend by constant alpha
-          return;
-        }
-        const b = l.base[i];
-        if (mat.transparent !== (b.transparent || ghost)) mat.needsUpdate = true;
-        mat.transparent = b.transparent || ghost;
-        mat.opacity = b.opacity * alpha;
-      });
       l.mesh.material = l.array ? mats : mats[0];
       // the game pass reads its object space per draw; MeshToon has no such uniforms
       if (l.objectSpace) l.mesh.onBeforeRender = plain ? () => {} : l.objectSpace;
-      if (l.outline) {
-        const om = l.outline.material as THREE.Material;
-        // a blended outline (brows) can't be faded by a constant alpha too, so it sits out ghosting
-        l.outline.visible = l.outlineOn = !plain && (!ghost || isOpaquePass(om));
-        setGhostAlpha(om, alpha);
-      }
-      if (l.depth) l.depth.visible = ghost;
-      if (!ghost) {
-        // ghosts are ordered per view in prepareView
-        l.mesh.renderOrder = l.order;
-        if (l.outline) l.outline.renderOrder = l.order + 0.5;
-      }
+      if (l.outline) l.outline.visible = l.outlineOn = !plain;
+      l.mesh.renderOrder = l.order;
+      if (l.outline) l.outline.renderOrder = l.order + 0.5;
     }
   }
 
@@ -2347,8 +2231,7 @@ export class LiveStage {
    * rig's model at the bone's world position and rotation without its scale, like ItemSyncTransform,
    * with the prefab inside it keeping its root's grip offset. A prop belongs to the costume it was
    * spawned with (the game destroys and respawns them at each costume change), so it isn't carried
-   * onto the next costume, which the viewer shows slightly early. Not drawn on ghosted members, whose
-   * materials fade while the props' wouldn't. A reassigned slot holds her source performer's props, and
+   * onto the next costume, which the viewer shows slightly early. A reassigned slot holds her source performer's props, and
    * a cast costume holds those of the recorded costume it stands in for.
    */
   private placeItems(m: Member, rig: Rig, t: number, show: boolean) {
@@ -2565,7 +2448,7 @@ export class LiveStage {
     if (this.faces === "all") return true;
     if (this.faces === "off") return false;
     const big = (cam: THREE.PerspectiveCamera) => this.pxTall(FACE_HEAD, m.hips, cam) >= FACE_MIN_PX;
-    return big(this.camera) || (this.split && big(this.backCamera));
+    return big(this.camera);
   }
 
   /** Something changed that update(t) would draw differently: a load finished, a setting moved. */
@@ -2589,8 +2472,8 @@ export class LiveStage {
    */
   private settingsKey(): string {
     return [
-      this.plain, this.split, this.mirror, this.follow, this.fanCamActive,
-      this.othersOpacity, this.showSkeleton, this.subBones, this.movingLights, this.faces, this.bloom, this.cullMembers,
+      this.plain, this.mirror, this.follow, this.fanCamActive,
+      this.subBones, this.movingLights, this.faces, this.bloom, this.cullMembers,
       this.store.version, this.lips.version, this.subs.version,
     ].join();
   }
@@ -2608,7 +2491,7 @@ export class LiveStage {
     this.lips.prefetch(t);
     if (this.subBones) this.subs.prefetch(t);
     for (const m of this.members.values()) {
-      m.drawnAlpha = 0;
+      m.drawn = false;
       const entry = this.costumeEntryAt(m, t);
       if (!entry) continue;
       const costume = entry.costume;
@@ -2650,12 +2533,11 @@ export class LiveStage {
       const fwd = new THREE.Vector3(0, 0, 1).applyQuaternion(new THREE.Quaternion(rq[0], rq[1], rq[2], rq[3])).setY(0);
       if (fwd.lengthSq() > 1e-6) m.facing.copy(fwd.normalize());
       if (rig.model) {
-        const alpha = this.follow !== null && m.cid !== this.follow ? this.othersOpacity : 1;
-        const shown = m.visible && alpha > 0.01;
+        const shown = m.visible;
         rig.model.visible = shown;
-        m.drawnAlpha = shown ? alpha : 0;
+        m.drawn = shown;
         if (shown) {
-          this.setLook(rig, this.plain, alpha);
+          this.setLook(rig, this.plain);
           this.applyPose(rig, pose);
           const sb = this.subBones ? this.subs.sample(src.cid, t, s.blend) : null;
           // the helper bones' offsets are the performer's own proportions: another character's body
@@ -2684,11 +2566,11 @@ export class LiveStage {
             rig.faceResting = true;
           }
         }
-        this.placeItems(m, rig, t, shown && alpha > 0.999);
+        this.placeItems(m, rig, t, shown);
         if (this.cullMembers && shown) this.memberBounds(m, rig, pose, rig.model);
         if (m.shadow && shown && footShadowOn(m.shadowChanges, t)) this.placeShadow(m, rig, entry);
       }
-      this.drawSkeleton(m, rig, pose, m.visible && (this.showSkeleton || !rig.model));
+      this.drawSkeleton(m, rig, pose, m.visible && !rig.model); // stands in until her model loads
       m.active = rig;
     }
     this.boneCache.clear(); // the members are posed: bone positions for this frame's lights and cameras
@@ -2712,7 +2594,6 @@ export class LiveStage {
         if (this.dmx && !this.dmx.ready) this.dirty = true;
       }
     }
-    this.onPosed?.(t);
     const now = performance.now();
     // after an idle stretch (nothing redrawn while paused) step one frame, not the whole gap
     const gap = (now - this.lastFrame) / 1000;
@@ -2741,7 +2622,7 @@ export class LiveStage {
     if (this.fanCamActive && this.follow !== null) {
       const target = this.focusTarget(this.follow);
       this.applyCameraPose(this.idolCam.step(target, t, dt));
-      // split view mirrors the main camera through the orbit target: keep it on her head
+      // the orbit target on her head, where orbiting starts when the fan cam hands the view back
       if (target) this.controls.target.set(-target.head[0], target.head[1], target.head[2]);
       if (this.idolCam.settling) this.dirty = true;
     } else if (this.fixedView && this.fixedCams) this.applyCameraPose(this.fixedCams[this.fixedView].pose());

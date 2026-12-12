@@ -1,17 +1,14 @@
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent, type ReactNode } from "react";
 import {
-  Bone, BookmarkPlus, ChevronLeft, ChevronRight, Circle, Crosshair, Eye, EyeOff, FlipHorizontal2, Gauge, Info, Keyboard, LayoutGrid, Maximize2, Minimize2, Minus, Pause, Play, Plus, Repeat,
+  ChevronLeft, ChevronRight, Circle, Crosshair, Eye, EyeOff, FlipHorizontal2, Gauge, Info, Keyboard, LayoutGrid, Maximize2, Minimize2, Minus, Pause, Play, Plus, Repeat,
   RotateCcw, RotateCw, Settings, Shirt, Square, StepBack, StepForward, Users, Video, Volume2, VolumeX, X,
 } from "lucide-react";
 import { ChunkStore, type LiveIndex } from "./motion";
 import { LiveStage, MEMBER_COLORS, isTouch, type CameraPreset } from "./LiveStage";
 import { PlaybackClock } from "./clock";
-import Minimap from "./Minimap";
 import ShareButton from "./ShareButton";
 import { ShortcutsDialog, type MouseHint, type ShortcutGroup } from "./ShortcutsDialog";
 import { fmt, fmtClock, fmtSec } from "./format";
-import { MoveArrows, cueMemberFor, leadFor } from "./moves";
-import { MoveCue, MoveTicks, useMoves } from "./MoveCues";
 import { assetUrl } from "../remoteAssets";
 import { ReloadLatestFilesButton } from "../components/ReloadLatestFilesButton";
 import { ClipRecorder, downloadBlob, recordingSupported } from "./recorder";
@@ -63,7 +60,6 @@ const WIDE_QUERY = "(min-width: 768px) and (min-height: 520px)";
 const isPhone = () => matchMedia("(pointer: coarse)").matches && !matchMedia(WIDE_QUERY).matches;
 const CAMERAS: CameraPreset[] = ["front", "back", "left", "right", "top"];
 const FRAME = 1 / 30;
-const LOOP_GAPS = [0, 1, 2, 3, 5];
 /** The skip buttons' and arrow keys' step in seconds: 5, or 1 with Shift. */
 const skipFor = (shift: boolean) => (shift ? 1 : 5);
 /** A second tap within this of the first is a double tap (Android's ViewConfiguration.DOUBLE_TAP_TIMEOUT). */
@@ -109,38 +105,11 @@ type Recording = {
   onDone?: (blob: Blob | null, rec: ClipRecorder | null, error?: string) => void;
 };
 
-/** A saved practice loop. */
-type Segment = { id: string; name: string; a: number; b: number };
+/** What a live remembers for the next visit. */
+type Settings = { rate: number; mirror: boolean; hidden: number[]; volume: number; muted: boolean };
+const DEFAULTS: Settings = { rate: 1, mirror: false, hidden: [], volume: 1, muted: false };
 
-type Settings = {
-  rate: number; mirror: boolean; offsetMs: number; hidden: number[]; skeleton: boolean;
-  volume: number; muted: boolean;
-  /** Opacity of everyone but the followed member. */
-  othersOpacity: number;
-  /** Seconds of pause before each loop repeat. */
-  loopGap: number;
-  segments: Segment[];
-  /** Split view: front (the interactive camera) and its exact back view side by side. */
-  split: boolean;
-  /** Formation minimap overlay. */
-  minimap: boolean;
-  /** Instant replay: keep encoding the last seconds played, so "Share the last N s" is instant (replayBuffer.ts). */
-  replay: boolean;
-  /** Spin/walk markers: timeline ticks, early cues and floor arrows (moves.ts). */
-  moves: boolean;
-  /**
-   * The venue model (index.stage) instead of the placeholder floor (~33 MB), when chosen (saved only then); unset, it
-   * follows stageDefault: a With×MEETS's room, and a Fes×LIVE's venue whenever its lights are on (Game, Balanced).
-   */
-  stage?: boolean;
-  /** The stream's full-screen stills over the stage while it showed them (index.covers; With×MEETS). */
-  covers: boolean;
-} & Detail;
-
-/**
- * Detail the viewer can drop for speed (QUALITY presets set them all; "plain" doubles as its own
- * View switch). lights/bloom only matter with the 3D stage on.
- */
+/** What the viewer draws, by quality step (lights/bloom only matter with the 3D stage on). */
 type Detail = {
   /** The venue's moving lights: everything, cones and string lights only (no floor pools), or off. */
   lights: "full" | "beams" | "off";
@@ -157,127 +126,45 @@ type Detail = {
   /** Skip members outside the view, and the outline pass of members too small on screen to show it. */
   cull: boolean;
 };
-type Quality = "game" | "balanced" | "light" | "minimal";
-const QUALITY: Record<Quality, { label: string; title: string; detail: Detail }> = {
-  game: {
-    label: "Game",
-    title: "Everything the game draws",
-    detail: { lights: "full", bloom: true, faces: "all", secondary: true, resolution: 1, fpsCap: 0, plain: false, cull: false },
-  },
-  balanced: {
-    label: "Balanced",
-    title: "Moving lights without their floor pools; faces too small on screen to read stay still",
-    detail: { lights: "beams", bloom: true, faces: "near", secondary: true, resolution: 1, fpsCap: 0, plain: false, cull: false },
-  },
-  light: {
-    label: "Light",
-    title: "No moving lights or bloom, 75% resolution, 60 fps at most; members out of view aren't drawn, and far-away ones lose their outlines",
-    detail: { lights: "off", bloom: false, faces: "near", secondary: true, resolution: 0.75, fpsCap: 60, plain: false, cull: true },
-  },
-  minimal: {
-    label: "Minimal (practice)",
-    title: "Plain-coloured members without faces or skirt/hair motion, no stage effects: just the formation and the moves",
-    detail: { lights: "off", bloom: false, faces: "off", secondary: false, resolution: 0.75, fpsCap: 60, plain: true, cull: true },
-  },
+type Step = "game" | "balanced" | "light";
+const QUALITY: Record<Step | "practice", { label: string; detail: Detail }> = {
+  game: { label: "Game", detail: { lights: "full", bloom: true, faces: "all", secondary: true, resolution: 1, fpsCap: 0, plain: false, cull: false } },
+  balanced: { label: "Balanced", detail: { lights: "beams", bloom: true, faces: "near", secondary: true, resolution: 1, fpsCap: 0, plain: false, cull: false } },
+  light: { label: "Light", detail: { lights: "off", bloom: false, faces: "near", secondary: true, resolution: 0.75, fpsCap: 60, plain: false, cull: true } },
+  // the formation and the moves: plain-coloured members, no faces, skirt/hair motion or stage effects
+  practice: { label: "Practice", detail: { lights: "off", bloom: false, faces: "off", secondary: false, resolution: 0.75, fpsCap: 60, plain: true, cull: true } },
 };
-const DETAIL_KEYS = Object.keys(QUALITY.game.detail) as (keyof Detail)[];
-/** The preset whose values the settings match, or null (custom). */
-const qualityOf = (s: Detail): Quality | null =>
-  (Object.keys(QUALITY) as Quality[]).find((q) => DETAIL_KEYS.every((k) => QUALITY[q].detail[k] === s[k])) ?? null;
 
 /**
- * Detail settings describe the device, not the live, so they're kept for every live under one key, and With×MEETS
- * (talk in a room) under their own: a concert's practice quality (plain colours, no faces) doesn't carry into them.
+ * Quality is automatic: a device starts on Game (Light on phones and tablets) and steps down when playback
+ * stays under SLOW_FPS for SLOW_WINDOW_MS (loading excluded), saying so; it never steps up, and an Undo stops it.
+ * Practice mode is the one choice left to the user. Kept per device, With×MEETS apart from concerts.
  */
-const detailStorageKey = (choreo: boolean) => (choreo ? "live-viewer:quality" : "live-viewer:quality-wm");
-const pick = (s: Detail): Detail => Object.fromEntries(DETAIL_KEYS.map((k) => [k, s[k]])) as Detail;
-const omit = (o: Record<string, unknown>, keys: string[]) => Object.fromEntries(Object.entries(o).filter(([k]) => !keys.includes(k)));
-/**
- * Detail saved before a key existed: the missing keys come from the preset the saved ones match (Game's
- * if none), so a device on Light stays on Light instead of turning Custom.
- */
-function completeDetail(stored: Partial<Detail> | null): Partial<Detail> | null {
-  if (!stored || typeof stored !== "object") return stored;
-  const missing = DETAIL_KEYS.filter((k) => !(k in stored));
-  if (!missing.length) return stored;
-  const q = (Object.keys(QUALITY) as Quality[]).find((q) =>
-    DETAIL_KEYS.every((k) => missing.includes(k) || QUALITY[q].detail[k] === stored[k])) ?? "game";
-  return { ...Object.fromEntries(missing.map((k) => [k, QUALITY[q].detail[k]])), ...stored };
-}
-
-/**
- * Auto quality: when playback stays under SLOW_FPS for SLOW_WINDOW_MS (loading excluded), step down a
- * preset and say so. It never steps up, and it's off for good once the user sets the quality by hand.
- */
-const autoStorageKey = (choreo: boolean) => (choreo ? "live-viewer:quality-auto" : "live-viewer:quality-auto-wm");
-const AUTO_STEPS: Partial<Record<Quality, Quality>> = { game: "balanced", balanced: "light" };
+type Quality = { step: Step; auto: boolean; practice: boolean };
+const AUTO_STEPS: Partial<Record<Step, Step>> = { game: "balanced", balanced: "light" };
 const SLOW_FPS = 25;
 const SLOW_WINDOW_MS = 3000;
+const qualityKey = (choreo: boolean) => (choreo ? "live-viewer:quality-v2" : "live-viewer:quality-v2-wm");
+function loadQuality(choreo: boolean): Quality {
+  const first: Quality = { step: isTouch() ? "light" : "game", auto: true, practice: false };
+  try {
+    const saved = JSON.parse(localStorage.getItem(qualityKey(choreo)) ?? "null");
+    if (saved && QUALITY[saved.step as Step]) return { ...first, ...saved };
+    // the detail settings of builds before quality was automatic: their lights tell the step, plain is practice
+    const old = JSON.parse(localStorage.getItem(choreo ? "live-viewer:quality" : "live-viewer:quality-wm") ?? "null");
+    if (!old || typeof old !== "object") return first;
+    const step: Step = old.lights === "off" ? "light" : old.lights === "beams" ? "balanced" : "game";
+    const auto = localStorage.getItem(choreo ? "live-viewer:quality-auto" : "live-viewer:quality-auto-wm") !== "off";
+    return { step, auto, practice: !!old.plain };
+  } catch {
+    return first; // storage unreadable or blocked
+  }
+}
+
 /** The "add to Home Screen for real full screen" tip, once dismissed. */
 const HOME_TIP_STORAGE_KEY = "live-viewer:home-screen-tip";
 const fullscreenElement = () =>
   document.fullscreenElement ?? (document as unknown as { webkitFullscreenElement?: Element | null }).webkitFullscreenElement ?? null;
-
-const DEFAULTS: Settings = {
-  rate: 1, mirror: false, offsetMs: 0, hidden: [], skeleton: false, volume: 1, muted: false,
-  othersOpacity: 1, loopGap: 0, segments: [],
-  split: false, minimap: false, replay: true,
-  moves: false, covers: false,
-  ...QUALITY.game.detail,
-};
-/**
- * Defaults that changed after settings were first saved: the keys each version drops once from every
- * live's saved settings (or only With×MEETS' / Fes×LIVE's, or only one saved value), so they take the new
- * default (anything set again afterwards sticks). The versions applied are kept device-wide, each on its own, so one landing
- * after a higher-numbered one still runs, and a tab on an older build can't run one again.
- */
-type SettingsReset = keyof Settings | { key: keyof Settings; only?: "wm" | "fes"; value?: unknown };
-const SETTINGS_RESETS: Record<number, SettingsReset[]> = {
-  2: ["moves"], // the spin & walk cues start off
-  3: ["covers"], // the stream's still images start off: the 3D room shows through the breaks
-  // a Fes×LIVE's venue follows its quality: every live saved the old default (off) with each change, while an "on"
-  // was chosen
-  4: [{ key: "stage", only: "fes", value: false }],
-  5: ["minimap", { key: "stage", only: "wm" }], // the formation minimap starts off; a With×MEETS opens in its 3D room
-};
-/** The highest version applied: what builds before the set below kept (and still read). */
-const SETTINGS_VERSION_KEY = "live-viewer:settings-version";
-/** Every version applied (a JSON array); missing: everything up to SETTINGS_VERSION_KEY's. */
-const SETTINGS_RESETS_KEY = "live-viewer:settings-resets";
-function migrateSavedSettings() {
-  let applied: number[];
-  try {
-    applied = JSON.parse(localStorage.getItem(SETTINGS_RESETS_KEY) ?? "null");
-  } catch {
-    applied = [];
-  }
-  if (!Array.isArray(applied)) {
-    const upTo = Number(localStorage.getItem(SETTINGS_VERSION_KEY) ?? 1);
-    applied = Object.keys(SETTINGS_RESETS).map(Number).filter((v) => v <= upTo);
-  }
-  const pending = Object.keys(SETTINGS_RESETS).map(Number).filter((v) => !applied.includes(v));
-  if (pending.length === 0) return;
-  const drop = pending.flatMap((v) => SETTINGS_RESETS[v]);
-  for (let i = 0; i < localStorage.length; i++) {
-    const key = localStorage.key(i);
-    if (!key?.startsWith("live-viewer:")) continue;
-    try {
-      const saved = JSON.parse(localStorage.getItem(key) ?? "");
-      if (!saved || typeof saved !== "object" || !("rate" in saved)) continue; // not a live's settings
-      const wm = key.startsWith("live-viewer:wm-");
-      for (const r of drop) {
-        const { key: k, only, value } = typeof r === "string" ? { key: r, only: undefined, value: undefined } : r;
-        if ((only === "wm" && !wm) || (only === "fes" && wm)) continue;
-        if (value === undefined || saved[k] === value) delete saved[k];
-      }
-      localStorage.setItem(key, JSON.stringify(saved));
-    } catch {
-      // not JSON: not ours to fix
-    }
-  }
-  localStorage.setItem(SETTINGS_RESETS_KEY, JSON.stringify([...applied, ...pending].sort((a, b) => a - b)));
-  localStorage.setItem(SETTINGS_VERSION_KEY, String(Math.max(...applied, ...pending)));
-}
 
 export default function LiveViewer({ liveId }: { liveId: string }) {
   const params = useMemo(() => new URLSearchParams(window.location.search), []);
@@ -346,44 +233,31 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
   const fixedViews: FixedView[] = useMemo(() => (choreo && stageCameras(index?.stage) ? ["arena", "stand"] : []), [choreo, index]);
   const [settings, setSettings] = useState<Settings>(() => {
     try {
-      migrateSavedSettings();
-      const saved = JSON.parse(localStorage.getItem(storageKey) ?? "{}");
-      const device = completeDetail(JSON.parse(localStorage.getItem(detailStorageKey(choreo)) ?? "null"));
-      // a live's saved settings carry the detail keys too (from when they were shared by every live): with no detail
-      // saved under this kind's key yet (a With×MEETS before it had its own), they're not this kind's choice
-      const live = saved && typeof saved === "object" ? (device === null ? omit(saved, DETAIL_KEYS) : saved) : {};
-      // a first visit on a phone or tablet starts on Light rather than everything the game draws
-      const first = device === null && isTouch() ? QUALITY.light.detail : {};
-      return { ...DEFAULTS, ...first, ...live, ...device };
+      // only the keys still in use: older builds saved many more
+      const saved = JSON.parse(localStorage.getItem(storageKey) ?? "{}") ?? {};
+      return Object.fromEntries(Object.entries(DEFAULTS).map(([k, v]) => [k, typeof saved[k] === typeof v ? saved[k] : v])) as Settings;
     } catch {
-      // storage unreadable or blocked: like a first visit
-      return { ...DEFAULTS, ...(isTouch() ? QUALITY.light.detail : {}) };
+      return DEFAULTS; // storage unreadable or blocked: like a first visit
     }
   });
-  const { rate, offsetMs, hidden, volume, muted, othersOpacity, plain, loopGap, segments } = settings;
+  const { rate, hidden, volume, muted } = settings;
   const mirror = choreo && settings.mirror;
-  const skeleton = choreo && settings.skeleton;
-  const split = choreo && settings.split;
-  const minimap = choreo && settings.minimap;
+  const [qualityState, setQualityState] = useState(() => loadQuality(choreo));
+  const practice = choreo && qualityState.practice;
+  /** The quality drawn: practice, or the step Auto has reached. */
+  const quality = practice ? "practice" : qualityState.step;
+  const { lights, bloom, faces, secondary, resolution, fpsCap, cull, plain } = QUALITY[quality].detail;
+  useEffect(() => localStorage.setItem(qualityKey(choreo), JSON.stringify(qualityState)), [qualityState, choreo]);
   // a stream nobody was on screen in (an ASMR, a radio show) showed its stills the whole time: they're
-  // all there is to see, so they stay on, over black between them; its room (livelocation 3 in the
-  // archive record) was loaded by the game but never on air, so it isn't downloaded or drawn
+  // all there is to see, over black between them; its room (livelocation 3 in the archive record) was
+  // loaded by the game but never on air, so it isn't downloaded or drawn
   const audioOnly = !!index && index.members.length === 0 && !!index.covers?.length;
-  const showCovers = settings.covers || audioOnly;
   // a With×MEETS opens in its room (the stream is the members in it, not a choreography on a floor), a Fes×LIVE on
-  // its venue while its lights are on (Game, Balanced, or custom with lights): lighter quality waits to be asked for
-  // the ~33 MB venue, and when quality drops (Auto, a crash) the venue goes with it unless it was chosen
-  const stageDefault = !choreo || settings.lights !== "off";
-  const stageOn = settings.stage ?? stageDefault;
-  const showStage = stageOn && !audioOnly;
+  // its venue (~33 MB) while its lights are on: not on Light or in practice
+  const showStage = (!choreo || lights !== "off") && !audioOnly;
   // an upright stream (a 1080×1920 video): its cameras kept their vertical fov on that screen, so the
   // stage is a 9:16 frame and the On air view matches the broadcast's framing
   const portrait = !!index?.portrait;
-  const { lights, bloom, faces, secondary, resolution, fpsCap, cull } = settings;
-  const quality = qualityOf(settings);
-  /** Wall-clock time (performance.now) when a paused loop repeat resumes, during a loop gap. */
-  const resumeAtRef = useRef<number | null>(null);
-  const [gapLeft, setGapLeft] = useState<number | null>(null);
   /** The practice clip being recorded (the one source of truth; rec below only mirrors it for the UI). */
   const recRef = useRef<Recording | null>(null);
   /** A share preview is being rendered offline: the render loop leaves the stage alone. */
@@ -395,30 +269,10 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
   const [recNote, setRecNote] = useState<string | null>(null);
   const recSupported = useMemo(recordingSupported, []);
   const update = useCallback((p: Partial<Settings>) => setSettings((s) => ({ ...s, ...p })), []);
-  const [autoInitially] = useState(() => {
-    let auto = localStorage.getItem(autoStorageKey(choreo));
-    if (auto === null) {
-      // Auto is newer than the quality setting: a device already on anything but the old default
-      // (Game) chose it by hand
-      let stored: Partial<Detail> | null = null;
-      try {
-        stored = completeDetail(JSON.parse(localStorage.getItem(detailStorageKey(choreo)) ?? "null"));
-      } catch {
-        // unreadable: like a first visit
-      }
-      auto = stored && qualityOf({ ...QUALITY.game.detail, ...stored }) !== "game" ? "off" : "on";
-      localStorage.setItem(autoStorageKey(choreo), auto);
-    }
-    return auto !== "off";
-  });
-  const autoQualityRef = useRef(autoInitially);
-  /** A detail setting changed by hand: Auto quality stops for good. */
-  const updateDetail = useCallback((p: Partial<Detail>) => {
-    autoQualityRef.current = false;
-    localStorage.setItem(autoStorageKey(choreo), "off");
-    update(p);
-  }, [update, choreo]);
-  const [autoNote, setAutoNote] = useState<{ from: Quality; to: Quality } | null>(null);
+  const autoQualityRef = useRef(qualityState.auto && !practice);
+  autoQualityRef.current = qualityState.auto && !practice;
+  const togglePractice = () => setQualityState((q) => ({ ...q, practice: !q.practice }));
+  const [autoNote, setAutoNote] = useState<{ from: Step; to: Step } | null>(null);
 
   // On-device crash detection (diagnostics.ts): if the last visit died on screen (an iPhone out of
   // memory), say so and drop to Light. The diagnostics panel (?debug=1, the sidebar's Performance &
@@ -466,7 +320,7 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
     return {
       at: new Date().toISOString(),
       url: location.href,
-      quality: quality ?? "custom",
+      quality,
       autoQuality: autoQualityRef.current,
       lastAutoStep: autoStepRef.current,
       settings,
@@ -476,10 +330,9 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
   };
   qualityRef.current = quality;
   useEffect(() => {
-    const guard = new CrashGuard(liveId, qualityRef.current ?? "custom", (report) => {
+    const guard = new CrashGuard(liveId, qualityRef.current, (report) => {
       const heavy = qualityRef.current === "game" || qualityRef.current === "balanced";
-      // and the venue back to following the quality (off on Light), even if it was chosen: it may be what ran out
-      if (heavy) update({ ...QUALITY.light.detail, ...(choreo ? { stage: undefined } : {}) });
+      if (heavy) setQualityState((q) => ({ ...q, step: "light" }));
       setCrashNote({ report, lightened: heavy });
     });
     crashGuardRef.current = guard;
@@ -487,19 +340,21 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
       guard.stop();
       crashGuardRef.current = null;
     };
-  }, [liveId, choreo, update]);
+  }, [liveId]);
   const stepDownRef = useRef(() => {});
   stepDownRef.current = () => {
-    const to = quality && AUTO_STEPS[quality];
-    if (!quality || !to) return;
+    if (quality === "practice") return;
+    const from = quality;
+    const to = AUTO_STEPS[from];
+    if (!to) return;
     const f = framesRef.current.summary();
     const why = f ? `${f.fps} fps; frame ${f.intervalP50} ms, viewer work ${f.workP50} ms` : "slow frames";
-    console.info(`[live] auto quality: ${quality} → ${to} (${why})`);
-    autoStepRef.current = { at: Date.now(), from: quality, to, why };
-    crashGuardRef.current?.note(`auto quality ${quality} → ${to} (${why})`);
-    update(QUALITY[to].detail);
+    console.info(`[live] auto quality: ${from} → ${to} (${why})`);
+    autoStepRef.current = { at: Date.now(), from, to, why };
+    crashGuardRef.current?.note(`auto quality ${from} → ${to} (${why})`);
+    setQualityState((q) => ({ ...q, step: to }));
     // a second step while the notice is up: Undo still goes back to where Auto started
-    setAutoNote((n) => ({ from: n?.from ?? quality, to }));
+    setAutoNote((n) => ({ from: n?.from ?? from, to }));
   };
   useEffect(() => {
     if (!autoNote) return;
@@ -544,7 +399,7 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
     e.currentTarget.blur(); // Space next is play/pause, not this button
     setShortcutsOpen(true);
   };
-  /** The transport's gear panel is open (phones: speed, loop, mute, mirror, skeleton, record; With×MEETS on wide screens: speed and loop). */
+  /** The transport's gear panel is open (phones: speed, loop, mute, mirror, record; With×MEETS on wide screens: speed and loop). */
   const [gearOpen, setGearOpen] = useState(false);
   const gearRef = useRef<HTMLDivElement>(null);
   /** The camera menu (the game's camera-type sidebar: Dynamic / Arena / Stand view, idol camera) is open. */
@@ -675,25 +530,12 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
     };
   }, [fs, overlay, chromeHidden, portrait]);
   useEffect(() => {
-    // (an unset stage isn't written: the live follows the quality the next time it's opened)
     const own = savedHidden.current ? { ...settings, hidden: savedHidden.current } : settings;
     localStorage.setItem(storageKey, JSON.stringify(own));
-    localStorage.setItem(detailStorageKey(choreo), JSON.stringify(pick(settings)));
-  }, [storageKey, settings, choreo]);
+  }, [storageKey, settings]);
 
   const base = `${ASSET_BASE}/${liveId}`;
   const duration = index?.duration ?? 0;
-
-  // spin/walk markers: cues for the followed (or only visible) member
-  const moves = choreo && settings.moves;
-  const movesFile = useMoves(choreo ? base : null);
-  const cueMember = moves && movesFile ? cueMemberFor(follow, onStage, hidden) : null;
-  const cueEvents = cueMember === null ? undefined : movesFile?.members[String(cueMember)];
-  const arrowsRef = useRef(new MoveArrows());
-  const cueRef = useRef({ cid: cueMember, events: cueEvents, lead: leadFor(rate) });
-  cueRef.current = { cid: cueMember, events: cueEvents, lead: leadFor(rate) };
-  // the move-cue arrows are drawn into the scene, so a paused view redraws when they change
-  useEffect(() => stageRef.current?.invalidate(), [cueMember, cueEvents, rate]);
 
   const songs = useMemo(() => {
     if (!index) return [];
@@ -773,8 +615,6 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
     console.info(`[live] device: ${deviceLine(deviceRef.current)}`);
     // the same report as the panel's Copy button, from devtools
     (window as unknown as { __liveReport?: () => object }).__liveReport = () => reportRef.current();
-    stage.onPosed = (t) =>
-      arrowsRef.current.update(stage, t, cueRef.current.events, cueRef.current.cid, cueRef.current.lead);
     const onResize = () => {
       stage.resize();
       setNarrowStage((containerRef.current?.clientWidth ?? 1000) < (isTouch() ? 560 : 440)); // the camera bar's width, roughly
@@ -852,7 +692,6 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
             // paused or not) and a loop gap would start playing again
             clock.pause();
             clock.time = r.until - 0.001;
-            resumeAtRef.current = null;
             clipEnded = true;
             stopRecordingRef.current();
           } else r.rec.setPaused(clock.paused);
@@ -860,16 +699,8 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
         // a share preview runs to its own end, through the A/B loop if one is on
         if (!clipEnded && !r?.onDone && loopOn && loopA !== null && loopB !== null && loopB > loopA && clock.time >= loopB) {
           clock.time = loopA;
-          if (loopGap > 0) {
-            clock.pause();
-            resumeAtRef.current = now + loopGap * 1000;
-          }
         }
-        if (resumeAtRef.current !== null && now >= resumeAtRef.current) {
-          resumeAtRef.current = null;
-          clock.play();
-        }
-        const t = clock.time + offsetMs / 1000;
+        const t = clock.time;
         // the frame cap skips drawing, not the clock or the loop logic above; the schedule advances by
         // whole intervals so a 60 fps cap on a 75 or 144 Hz display averages 60, not every other frame
         const interval = fpsCap ? 1000 / fpsCap : 0;
@@ -878,7 +709,7 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
         // a share preview rendering offline owns the stage (shareRender.ts) until it's done
         if (!clipRenderRef.current && stage.needsUpdate(t) && (!fpsCap || now - lastDraw >= interval - 1)) {
           lastDraw = fpsCap && now - lastDraw < 2 * interval ? lastDraw + interval : now;
-          stage.update(t); // draws the move-cue arrows through onPosed, after posing
+          stage.update(t);
           // instant replay: the frame just drawn, while playing at 1× (live time = the audio clock)
           if (replayRef.current && !clock.paused && clock.rate === 1 && !r) {
             replayRef.current.capture(stage.renderer.domElement, clock.time);
@@ -906,8 +737,7 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
         if (!clipRenderRef.current && now - lastUi > 50) {
           lastUi = now;
           setTime(clock.time);
-          setPlaying(!clock.paused || resumeAtRef.current !== null);
-          setGapLeft(resumeAtRef.current === null ? null : Math.ceil((resumeAtRef.current - now) / 1000));
+          setPlaying(!clock.paused);
           const rr = recRef.current?.rec;
           if (rr) {
             const until = recRef.current?.until ?? null;
@@ -933,7 +763,7 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
           if (now - lastDiag > 500) {
             const d = stage.diagnostics();
             const perf = perfSnapshot(d);
-            crashGuardRef.current?.beat(d, qualityRef.current ?? "custom", perf);
+            crashGuardRef.current?.beat(d, qualityRef.current, perf);
             const heap = (performance as Performance & { memory?: { usedJSHeapSize: number } }).memory;
             const h = historyRef.current;
             h.push({
@@ -964,7 +794,7 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
     };
     raf = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(raf);
-  }, [loopOn, loopA, loopB, offsetMs, loopGap, fpsCap]);
+  }, [loopOn, loopA, loopB, fpsCap]);
 
   useEffect(() => {
     const a = audioRef.current;
@@ -977,10 +807,8 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
     const stage = stageRef.current;
     if (!stage || !index) return;
     for (const m of index.members) stage.setVisible(m.characterId, !hidden.includes(m.characterId));
-    stage.showSkeleton = skeleton;
-    stage.othersOpacity = othersOpacity;
     stage.plain = plain;
-  }, [hidden, skeleton, othersOpacity, plain, index]);
+  }, [hidden, plain, index]);
 
   useEffect(() => {
     // not before the URL's cast has been read, nor with the stale state of the render that read it
@@ -996,13 +824,9 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
     writeHidden(hidden, index.members.map((m) => m.characterId));
   }, [hidden, index]);
 
-  // Mirror flips only the main (front) view, through its projection, so split halves never swap.
   useEffect(() => {
-    const stage = stageRef.current;
-    if (!stage) return;
-    stage.split = split;
-    stage.mirror = mirror;
-  }, [split, mirror, index]);
+    if (stageRef.current) stageRef.current.mirror = mirror;
+  }, [mirror, index]);
 
   useEffect(() => {
     stageRef.current?.setStage(showStage);
@@ -1026,7 +850,6 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
     (t: number) => {
       const clock = clockRef.current;
       if (!clock) return;
-      resumeAtRef.current = null; // moving the playhead cancels a pending loop repeat
       replayRef.current?.reset(); // instant replay keeps only one unbroken stretch (replayBuffer.ts)
       clock.time = Math.min(Math.max(0, t), duration || t);
       setTime(clock.time);
@@ -1119,13 +942,6 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
     const clock = clockRef.current;
     if (!clock) return;
     crashGuardRef.current?.note(clock.paused ? "play" : "pause");
-    if (resumeAtRef.current !== null) {
-      // pausing during a loop gap: cancel the pending repeat
-      resumeAtRef.current = null;
-      setPlaying(false);
-      setGapLeft(null);
-      return;
-    }
     if (clock.paused) {
       if (loopOn && loopA !== null && loopB !== null && (clock.time >= loopB || clock.time < loopA)) clock.time = loopA;
       clock.play();
@@ -1142,9 +958,9 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
   const startSlow = () => {
     const clock = clockRef.current;
     if (!clock || slowRef.current) return;
-    slowRef.current = { wasPlaying: !clock.paused || resumeAtRef.current !== null };
+    slowRef.current = { wasPlaying: !clock.paused };
     setSlowHeld(true);
-    if (clock.paused && resumeAtRef.current === null) togglePlay();
+    if (clock.paused) togglePlay();
   };
   const stopSlowRef = useRef(() => {});
   stopSlowRef.current = () => {
@@ -1153,9 +969,8 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
     slowRef.current = null;
     setSlowHeld(false);
     const clock = clockRef.current;
-    // paused before: pause again (togglePlay also cancels a loop gap's pending repeat), unless a
-    // recording started meanwhile
-    if (clock && !s.wasPlaying && !recRef.current && (!clock.paused || resumeAtRef.current !== null)) togglePlay();
+    // paused before: pause again, unless a recording started meanwhile
+    if (clock && !s.wasPlaying && !recRef.current && !clock.paused) togglePlay();
   };
   useEffect(() => {
     // Z's keyup, or Meta/Control going down: on macOS a key held with Cmd never gets its keyup
@@ -1288,13 +1103,6 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
 
   const songAt = useCallback((t: number) => songs.find((s) => t >= s.start && t < s.end), [songs]);
 
-  /** Save the current A/B loop, named after its song and the times within the song. */
-  const saveSegment = () => {
-    if (loopA === null || loopB === null || loopB <= loopA) return;
-    const song = songAt(loopA);
-    const name = `${song?.label ?? "Live"} ${songTime(loopA, song)}–${songTime(loopB, song)}`;
-    update({ segments: [...segments, { id: `${Date.now()}`, name, a: loopA, b: loopB }] });
-  };
   /** End the clip and download it (or cancel one still getting ready). reason: why it ended early. */
   const stopRecording = useCallback(async (reason?: string) => {
     const r = recRef.current;
@@ -1386,13 +1194,12 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
     const frame = () => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
     const toA = (a: number) => {
       clock.pause();
-      resumeAtRef.current = null;
       seek(a);
     };
     try {
       if (loop) {
         toA(loop.a);
-        const t = loop.a + offsetMs / 1000;
+        const t = loop.a;
         const deadline = performance.now() + 20_000;
         // the same "busy" as the render loop's: motion, venue and costumes all set up
         while (!entry.cancelled && performance.now() < deadline &&
@@ -1431,17 +1238,17 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
       if (entry.onDone) entry.onDone(null, null, message);
       else setRecNote(message);
     }
-  }, [loopA, loopB, songAt, liveId, rate, playRate, mirror, offsetMs, seek]);
+  }, [loopA, loopB, songAt, liveId, playRate, mirror, seek]);
 
   const toggleRecording = useCallback(() => {
     if (recRef.current) void stopRecording();
     else void startRecording();
   }, [startRecording, stopRecording]);
 
-  // instant replay: one buffer per live while the setting is on (replayBuffer.ts); ?debug=1 exposes it
+  // instant replay, for "Share the last N s": one buffer per live (replayBuffer.ts); ?debug=1 exposes it
   // as window.__replay for measuring
   useEffect(() => {
-    if (!settings.replay || !index || !ReplayBuffer.supported()) return;
+    if (!index || !ReplayBuffer.supported()) return;
     const rb = new ReplayBuffer((reason) => setReplayOff(reason));
     replayRef.current = rb;
     setReplayOff(null);
@@ -1450,13 +1257,13 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
       rb.dispose();
       if (replayRef.current === rb) replayRef.current = null;
     };
-  }, [settings.replay, index, params]);
+  }, [index, params]);
 
   /** How the stage is being filmed, kept with a share in case old previews are ever re-rendered. */
   const currentView = () => {
     const stage = stageRef.current;
     return {
-      camera: onAir ? "onAir" : camera, follow, fanCam, mirror, split,
+      camera: onAir ? "onAir" : camera, follow, fanCam, mirror,
       position: stage?.camera.position.toArray().map((v) => +v.toFixed(3)),
       target: stage?.controls.target.toArray().map((v) => +v.toFixed(3)),
       fov: stage?.camera.fov,
@@ -1480,16 +1287,15 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
     },
     // currentView reads the latest camera state on each call
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [songAt, index, liveId, onAir, camera, follow, fanCam, mirror, split],
+    [songAt, index, liveId, onAir, camera, follow, fanCam, mirror],
   );
 
   /** For the Share popover: what the replay buffer holds, or why there's none (its button explains). */
   const replayStatus = useCallback((): { seconds: number; unavailable?: string } => {
     if (!ReplayBuffer.supported()) return { seconds: 0, unavailable: "This browser can't encode video, so there's no instant replay here." };
-    if (!settings.replay) return { seconds: 0, unavailable: "Instant replay is off (View → Advanced → Instant replay)." };
     if (replayOff) return { seconds: 0, unavailable: `Instant replay turned itself off: ${replayOff}.` };
     return { seconds: replayRef.current?.availableSeconds ?? 0 };
-  }, [settings.replay, replayOff]);
+  }, [replayOff]);
 
   const playRateRef = useRef(playRate);
   playRateRef.current = playRate;
@@ -1506,7 +1312,7 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
       const canvas = stage.renderer.domElement;
       // how it was filmed, kept with the share in case old previews are ever re-rendered
       const view = {
-        camera: onAir ? "onAir" : camera, follow, fanCam, mirror, split,
+        camera: onAir ? "onAir" : camera, follow, fanCam, mirror,
         position: stage.camera.position.toArray().map((v) => +v.toFixed(3)),
         target: stage.controls.target.toArray().map((v) => +v.toFixed(3)),
         fov: stage.camera.fov,
@@ -1521,8 +1327,6 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
         const clock = clockRef.current;
         if (!clock || recRef.current) throw new Error(recRef.current ? "A recording is already running" : "The stage isn't ready");
         clock.pause();
-        resumeAtRef.current = null;
-        const offset = offsetMs / 1000;
         const ready = (t: number) => {
           stage.needsUpdate(t); // starts the chunk loads for t
           return !!storeRef.current?.isReady(t) && stage.pendingStageModels(t).length === 0 && !stage.stageLoading && !modelsLoading(stage);
@@ -1532,17 +1336,17 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
         onStage("Getting ready…");
         const readyFrom = performance.now();
         const deadline = readyFrom + 20_000;
-        while (performance.now() < deadline && !(ready(Math.max(0, from + offset - preroll)) && ready(from + offset) && ready(b + offset - 0.05))) {
+        while (performance.now() < deadline && !(ready(Math.max(0, from - preroll)) && ready(from) && ready(b - 0.05))) {
           await new Promise((r) => setTimeout(r, 100));
         }
         // the viewer holds the share time's frame while the clip renders underneath
-        const frozen = freezeFrame(stage, from + offset);
+        const frozen = freezeFrame(stage, from);
         clipRenderRef.current = true;
         let lastPct = -1;
         let rendered: Awaited<ReturnType<typeof renderClip>>;
         try {
           rendered = await renderClip(stage, {
-            from: from + offset,
+            from,
             seconds: b - from,
             preroll,
             ready,
@@ -1578,13 +1382,8 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
       });
       return uploadShare(request, clip, onStage);
     },
-    [startRecording, duration, onAir, camera, follow, fanCam, mirror, split, songAt, index, liveId, offsetMs, seek],
+    [startRecording, duration, onAir, camera, follow, fanCam, mirror, songAt, index, liveId, seek],
   );
-
-  const playSegment = (s: Segment) => loopSong({ start: s.a, end: s.b });
-  const renameSegment = (id: string, name: string) =>
-    update({ segments: segments.map((s) => (s.id === id ? { ...s, name } : s)) });
-  const deleteSegment = (id: string) => update({ segments: segments.filter((s) => s.id !== id) });
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -1620,21 +1419,14 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
         setLoopA(null);
         setLoopB(null);
         setLoopOn(false);
-      } else if (k === "s" && choreo) saveSegment();
-      else if (k === "p") updateDetail({ plain: !plain });
+      } else if (k === "p" && choreo) togglePractice();
       else if (k === "m" && choreo) update({ mirror: !mirror });
-      else if (k === "d" && choreo) update({ split: !split });
-      else if (k === "k" && choreo) update({ skeleton: !skeleton });
-      else if (k === "n" && choreo) update({ minimap: !minimap });
       else if (/^[1-5]$/.test(k)) setCamera(CAMERAS[Number(k) - 1]);
       else if (k === "6" && hasOnAir) setOnAir(!onAir);
       else if (k === "7" && fixedViews.length) selectFixedView(fixedView === "arena" ? null : "arena");
       else if (k === "8" && fixedViews.length) selectFixedView(fixedView === "stand" ? null : "stand");
       else if (k === "f") setFollowMember(null);
       else if (k === "v" && follow !== null) startFanCam(fanCam ? null : follow);
-      else if (k === "w" && choreo) update({ moves: !moves });
-      else if (k === "t" && index?.stage && !audioOnly) update({ stage: !stageOn });
-      else if (k === "i" && index?.covers?.length && !audioOnly) update({ covers: !settings.covers });
       else if (k === "r" && recSupported) toggleRecording();
       else if (k === "g" && !e.repeat) openDiag(!showDiagRef.current);
       else if (k === "z") {
@@ -1700,7 +1492,6 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
         { what: "Loop on / off", keys: [["L"]] },
         // C is the subtitles where the stream has them (the keyboard handler's order)
         ...(subs ? [] : [{ what: "Clear the loop", keys: [["C"]] }]),
-        ...(choreo ? [{ what: "Save the loop to Practice loops", keys: [["S"]] }] : []),
       ],
     },
     {
@@ -1717,18 +1508,7 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
       title: "View",
       rows: [
         ...(subs ? [{ what: "Subtitles on / off", keys: [["C"]] }] : []),
-        { what: "Plain colours (no costume detail)", keys: [["P"]] },
-        ...(choreo
-          ? [
-              { what: "Mirror", keys: [["M"]] },
-              { what: "Skeleton", keys: [["K"]] },
-              { what: "Formation minimap", keys: [["N"]] },
-              { what: "Split view: front and back", keys: [["D"]] },
-              { what: "Spin & walk cues", keys: [["W"]] },
-            ]
-          : []),
-        ...(index?.stage && !audioOnly ? [{ what: "3D stage", keys: [["T"]] }] : []),
-        ...(index?.covers?.length && !audioOnly ? [{ what: "Title cards and slides", keys: [["I"]] }] : []),
+        ...(choreo ? [{ what: "Mirror", keys: [["M"]] }, { what: "Practice mode", keys: [["P"]] }] : []),
       ],
     },
     {
@@ -1771,17 +1551,6 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
       >
         <Repeat size={12} />{label("Loop", inPanel)}
       </button>
-      {choreo && (
-        <button
-          onClick={saveSegment}
-          disabled={loopA === null || loopB === null}
-          className="flex items-center gap-1 rounded bg-slate-800 px-1.5 py-0.5 touch:min-h-9 touch:px-3 touch:py-2 hover:bg-slate-700 disabled:opacity-40"
-          title="Save this loop to Practice loops (S)"
-          aria-label="Save loop"
-        >
-          <BookmarkPlus size={12} />{label("Save", inPanel)}
-        </button>
-      )}
       {(loopA !== null || loopB !== null) && (
         <button
           onClick={() => {
@@ -1816,15 +1585,6 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
           className={`flex items-center gap-1 rounded px-1.5 py-0.5 touch:min-h-9 touch:px-3 touch:py-2 text-xs ${mirror ? "bg-sky-600 text-white" : "bg-slate-800 hover:bg-slate-700"}`}
         >
           <FlipHorizontal2 size={12} />{label("Mirror", inPanel)}
-        </button>
-      )}
-      {choreo && (
-        <button
-          onClick={() => update({ skeleton: !skeleton })}
-          aria-label="Skeleton"
-          className={`flex items-center gap-1 rounded px-1.5 py-0.5 touch:min-h-9 touch:px-3 touch:py-2 text-xs ${skeleton ? "bg-violet-600 text-white" : "bg-slate-800 hover:bg-slate-700"}`}
-        >
-          <Bone size={12} />{label("Skeleton", inPanel)}
         </button>
       )}
       <button
@@ -1864,7 +1624,6 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
             // the browser covers the stage: stop the live (and any recording) while choosing
             if (recRef.current) void stopRecordingRef.current();
             clockRef.current?.pause();
-            resumeAtRef.current = null;
             setPlaying(false);
             setBrowserOpen(true);
           }}
@@ -1935,7 +1694,7 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
           >
             <div ref={containerRef} className="absolute inset-0" />
             {audioOnly && <div className="pointer-events-none absolute inset-0 bg-black" />}
-            {showCovers && currentCover && (
+            {audioOnly && currentCover && (
               // the stream showed this still instead of the 3D view (CoverImageReceiver; recovered from the
               // archive video by withmeets_tv_images.py --covers)
               <img
@@ -1971,17 +1730,6 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
               </div>
             </div>
           )}
-          {split && (
-            <>
-              <div className="pointer-events-none absolute inset-y-0 left-1/2 w-px bg-slate-700/80" />
-              <span className={`pointer-events-none absolute left-3 rounded bg-black/70 px-1.5 py-0.5 text-xs text-slate-200 ${phone ? "bottom-[5.5rem]" : "bottom-3"}`}>
-                Front{mirror && <span className="text-sky-300"> (mirrored)</span>}
-              </span>
-              <span className={`pointer-events-none absolute left-[calc(50%+0.75rem)] rounded bg-black/70 px-1.5 py-0.5 text-xs text-slate-200 ${phone ? "bottom-[5.5rem]" : "bottom-3"}`}>
-                Back
-              </span>
-            </>
-          )}
           {/* full screen: clear of the safe area, and on a narrow stage below the camera bar (the bottom-left corner
               the page uses is under the transport there, and on phones under the controls drawn over the stage) */}
           <div className={`pointer-events-none absolute flex flex-wrap gap-1.5 text-xs ${fs ? (narrowStage ? `${SAFE_LEFT} ${SAFE_BELOW_BAR} max-w-[70%]` : SAFE_TOP_LEFT) : narrowStage ? (phone ? "left-3 top-12 max-w-[55%]" : "bottom-3 left-3 max-w-[55%]") : "left-3 top-3"}`}>
@@ -2001,7 +1749,6 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
             )}
             {mirror && <span className="rounded bg-black/70 px-1.5 py-0.5 text-sky-300">Mirrored</span>}
             {loopOn && <span className="rounded bg-black/70 px-1.5 py-0.5 text-emerald-300">Loop</span>}
-            {gapLeft !== null && <span className="rounded bg-black/70 px-1.5 py-0.5 text-emerald-300">Again in {gapLeft}…</span>}
             {follow !== null && (
               <span className="rounded bg-black/70 px-1.5 py-0.5" style={{ color: MEMBER_COLORS[follow] }}>
                 {fanCam ? "Fan cam" : "Following"} {index?.members.find((m) => m.characterId === follow)?.name}
@@ -2037,18 +1784,6 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
                 {seekFlash.amount > 0 && <ChevronRight size={16} strokeWidth={2.5} />}
               </div>
             </div>
-          )}
-          {cueMember !== null && (
-            <MoveCue
-              events={cueEvents}
-              cid={cueMember}
-              name={index?.members.find((m) => m.characterId === cueMember)?.name ?? ""}
-              time={time + offsetMs / 1000}
-              lead={leadFor(rate)}
-              mirror={mirror}
-              split={split}
-              stage={stageRef.current}
-            />
           )}
           {/* right-aligned, and kept on screen: bounded on both sides, it wraps rather than spilling off the
               left edge (it did on phones under ~380 px wide, taking the Front button with it) */}
@@ -2180,7 +1915,8 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
                   </button>
                   <button
                     onClick={() => {
-                      updateDetail(QUALITY[autoNote.from].detail);
+                      // back where Auto started, and it stops stepping down
+                      setQualityState((q) => ({ ...q, step: autoNote.from, auto: false }));
                       setAutoNote(null);
                     }}
                     className="rounded px-2 py-1 font-medium text-amber-300 hover:bg-slate-800 touch:py-2"
@@ -2207,15 +1943,6 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
                   </button>
                 </div>
               )}
-            </div>
-          )}
-          {minimap && (
-            <div
-              className={`pointer-events-none absolute right-2 scale-50 wide:right-3 wide:scale-100 ${
-                overlay ? "top-16 origin-top-right" : "bottom-2 origin-bottom-right wide:bottom-3"
-              }`}
-            >
-              <Minimap stageRef={stageRef} iconBase={`${ASSET_BASE}/icons`} mirror={mirror} onPick={(cid) => setFollowMember(follow === cid ? null : cid)} />
             </div>
           )}
         </div>
@@ -2264,14 +1991,6 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
               <div
                 className={`absolute top-1/2 h-3 -translate-y-1/2 rounded ${loopOn ? "bg-emerald-500/50" : "bg-emerald-500/20"}`}
                 style={{ left: pct(loopA), width: `calc(${pct(loopB)} - ${pct(loopA)})` }}
-              />
-            )}
-            {moves && movesFile && index && (
-              <MoveTicks
-                moves={movesFile}
-                members={cueMember !== null ? [cueMember] : index.members.map((m) => m.characterId).filter((c) => onStage.has(c) && !hidden.includes(c))}
-                names={Object.fromEntries(index.members.map((m) => [m.characterId, m.name]))}
-                duration={duration}
               />
             )}
             <div className="absolute top-1/2 h-3.5 w-3.5 -translate-x-1/2 -translate-y-1/2 rounded-full bg-white shadow touch:h-5 touch:w-5" style={{ left: pct(time) }} />
@@ -2525,181 +2244,40 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
             );
           })}
         </section>
-        <section className="space-y-1.5 border-b border-slate-800 px-3 py-2 text-xs text-slate-300 touch:space-y-3 touch:py-3 touch:text-sm">
-          <div className="text-sm font-medium text-slate-300">View</div>
-          <div className="relative flex items-center gap-2" title="Fade everyone except the member you follow (crosshair or fan cam)">
-            <label className="flex min-w-0 flex-1 items-center gap-2">
-              <span className="w-24 shrink-0">Others' opacity</span>
-              <input
-                type="range"
-                min={0}
-                max={1}
-                step={0.05}
-                value={othersOpacity}
-                onChange={(e) => update({ othersOpacity: Number(e.target.value) })}
-                className="min-w-0 flex-1 accent-amber-500 touch:h-6"
-              />
-              <span className="w-8 text-right font-mono text-slate-400">{Math.round(othersOpacity * 100)}%</span>
-            </label>
-            <Help />
-          </div>
-          {othersOpacity < 1 && follow === null && (
-            <div className="text-[11px] text-slate-500">Follow a member to fade the others.</div>
-          )}
-          {!!index?.covers?.length && (
-            <LabeledCheckbox
-              label={audioOnly ? "Title cards and slides" : "Title cards and slides (I)"}
-              title={
-                audioOnly
-                  ? "Nobody was on screen in 3D in this stream: it showed these the whole time"
-                  : "The waiting screens, title cards and slides the stream showed in place of the 3D view. Off: the room and members stay on screen (I)"
-              }
-              checked={showCovers}
-              disabled={audioOnly}
-              onChange={(v) => update({ covers: v })}
-            />
-          )}
-          {subs && (
-            <>
-              <LabeledSelect
-                label="Subtitles (C)"
-                title="What the members say, transcribed and translated automatically (C toggles them)"
-                value={subMode}
-                options={SUB_MODES}
-                onChange={setSubMode}
-              />
-              <LabeledSelect
-                label="Subtitle style"
-                title="How the lines are drawn; the colour is who is speaking"
-                value={subStyle}
-                options={SUB_STYLES}
-                onChange={setSubStyle}
-              />
-              <div className="text-[11px] text-slate-500">
-                Auto-translated, not checked by a person{subs.source.asr || subs.source.mt ? ` (${[subs.source.asr, subs.source.mt].filter(Boolean).join(", ")})` : ""}: expect mistakes, especially names and who is speaking.
-              </div>
-            </>
-          )}
-          <LabeledCheckbox
-            label="Plain colours (no costume detail)"
-            title="Draw each member in one flat colour, without costume detail (P)"
-            checked={plain}
-            onChange={(v) => updateDetail({ plain: v })}
-          />
-          {choreo && (
-            <LabeledCheckbox
-              label="Split view: front and back (D)"
-              title="Front and back side by side: the right half always shows the left half's camera from behind (D)"
-              checked={split}
-              onChange={(v) => update({ split: v })}
-            />
-          )}
-          {choreo && (
-            <LabeledCheckbox
-              label="Formation minimap (N)"
-              title="Top-down stage map with each member's next 2 s of movement; click a member to follow her (N)"
-              checked={minimap}
-              onChange={(v) => update({ minimap: v })}
-            />
-          )}
-          {index?.stage && !audioOnly && (
-            <LabeledCheckbox
-              label="3D stage (T)"
-              title="The venue as exported from the game, lit like each song and MC in the game (house lights, colour washes and moving lights). A ~33 MB download the first time (T)"
-              checked={showStage}
-              onChange={(v) => update({ stage: v })}
-            />
-          )}
-          <LabeledSelect
-            label="Quality"
-            title="How much of the game's detail to draw. Lighter settings keep scrubbing and playback smooth on slower computers"
-            value={quality ?? "custom"}
-            options={[
-              ...(Object.keys(QUALITY) as Quality[]).map((q) => ({ value: q, label: QUALITY[q].label, title: QUALITY[q].title })),
-              ...(quality === null ? [{ value: "custom" as const, label: "Custom" }] : []),
-            ]}
-            help={[
-              "How much of the game's detail to draw. Lighter settings keep scrubbing and playback smooth on slower devices; if playback stays slow it steps down by itself (until you choose one).",
-              ...(Object.keys(QUALITY) as Quality[]).map((q) => `${QUALITY[q].label}: ${QUALITY[q].title}.`),
-            ].join(" ")}
-            onChange={(q) => q !== "custom" && updateDetail(QUALITY[q].detail)}
-          />
-          <details className="rounded bg-slate-900/50 px-2 py-1">
-            <summary className="cursor-pointer select-none text-slate-400 touch:py-2">Advanced</summary>
-            <div className="mt-1.5 space-y-1.5">
-              <LabeledSelect
-                label="Moving lights"
-                title="The venue's moving lights (3D stage): beam cones, the light pools they cast on the floor, and string lights. 'Beams only' drops the floor pools, the costliest part"
-                value={lights}
-                options={[{ value: "full", label: "Full" }, { value: "beams", label: "Beams only" }, { value: "off", label: "Off" }]}
-                onChange={(v) => updateDetail({ lights: v })}
-              />
-              <LabeledCheckbox
-                label="Bloom"
-                title="The game's glow around bright lights (3D stage)"
-                checked={bloom}
-                onChange={(v) => updateDetail({ bloom: v })}
-              />
-              <LabeledSelect
-                label="Faces"
-                title="Expressions, blinking and lip-sync. 'Readable size' animates only faces big enough on screen to read (close-ups, larger windows)"
-                value={faces}
-                options={[{ value: "all", label: "Everyone" }, { value: "near", label: "Readable size" }, { value: "off", label: "Off" }]}
-                onChange={(v) => updateDetail({ faces: v })}
-              />
-              <LabeledCheckbox
-                label="Skirt &amp; hair motion"
-                title="Skirt, hair and accessory sway recorded in the stream"
-                checked={secondary}
-                onChange={(v) => updateDetail({ secondary: v })}
-              />
-              <LabeledCheckbox
-                label="Skip unseen members"
-                title="Don't draw members outside the view (close-ups, fan cam), and drop the outline of members too small on screen to show it"
-                checked={cull}
-                onChange={(v) => updateDetail({ cull: v })}
-              />
-              <LabeledSelect
-                label="Resolution"
-                title="Render at a fraction of the screen's resolution"
-                value={resolution}
-                options={[{ value: 1, label: "100%" }, { value: 0.75, label: "75%" }, { value: 0.5, label: "50%" }]}
-                onChange={(v) => updateDetail({ resolution: v })}
-              />
-              <LabeledSelect
-                label="Frame rate"
-                title="Draw at most this many frames per second (saves battery and keeps the rest of the page responsive)"
-                value={fpsCap}
-                options={[{ value: 0, label: "Max" }, { value: 60, label: "60 fps" }, { value: 30, label: "30 fps" }]}
-                onChange={(v) => updateDetail({ fpsCap: v })}
-              />
-              {ReplayBuffer.supported() && shareSupported() && (
-                <LabeledCheckbox
-                  label="Instant replay"
-                  title={
-                    replayOff
-                      ? `Turned itself off: ${replayOff}`
-                      : "Keeps the last 15 s ready while playing, so Share can send the last few seconds straight away"
-                  }
-                  checked={settings.replay && !replayOff}
-                  onChange={(v) => update({ replay: v })}
+        {(choreo || subs) && (
+          <section className="space-y-1.5 border-b border-slate-800 px-3 py-2 text-xs text-slate-300 touch:space-y-3 touch:py-3 touch:text-sm">
+            <div className="text-sm font-medium text-slate-300">View</div>
+            {subs && (
+              <>
+                <LabeledSelect
+                  label="Subtitles (C)"
+                  title="What the members say, transcribed and translated automatically (C toggles them)"
+                  value={subMode}
+                  options={SUB_MODES}
+                  onChange={setSubMode}
                 />
-              )}
-            </div>
-          </details>
-          {choreo && (
-            <LabeledCheckbox
-              label="Spin &amp; walk cues"
-              title="Spin and walk markers on the timeline, plus a cue and a floor arrow shortly before each of the followed member's moves (W)"
-              checked={moves}
-              onChange={(v) => update({ moves: v })}
-            />
-          )}
-          {moves && !movesFile && <div className="text-[11px] text-slate-500">No move data (moves.json) for this live.</div>}
-          {moves && movesFile && cueMember === null && (
-            <div className="text-[11px] text-slate-500">Follow a member to get cues before her spins and walks.</div>
-          )}
-        </section>
+                <LabeledSelect
+                  label="Subtitle style"
+                  title="How the lines are drawn; the colour is who is speaking"
+                  value={subStyle}
+                  options={SUB_STYLES}
+                  onChange={setSubStyle}
+                />
+                <div className="text-[11px] text-slate-500">
+                  Auto-translated, not checked by a person{subs.source.asr || subs.source.mt ? ` (${[subs.source.asr, subs.source.mt].filter(Boolean).join(", ")})` : ""}: expect mistakes, especially names and who is speaking.
+                </div>
+              </>
+            )}
+            {choreo && (
+              <LabeledCheckbox
+                label="Practice mode (P)"
+                title="Plain-coloured members, no faces or stage effects: just the formation and the moves (P)"
+                checked={practice}
+                onChange={togglePractice}
+              />
+            )}
+          </section>
+        )}
         <section className="border-b border-slate-800 px-3 py-2">
           <div className="mb-1 font-medium text-slate-300">{byChapter ? "Chapters" : "Setlist"}</div>
           {songs.map((s) => (
@@ -2717,42 +2295,6 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
             </div>
           ))}
         </section>
-        {choreo && (
-          <section className="border-b border-slate-800 px-3 py-2 text-xs">
-            <div className="mb-1 text-sm font-medium text-slate-300">Practice loops</div>
-            {segments.length === 0 && (
-              <div className="text-slate-500">Set A and B, then press Save (S) to keep a loop here.</div>
-            )}
-            {segments.map((s) => (
-              <div key={s.id} className="flex items-center gap-1.5 py-0.5">
-                <button onClick={() => playSegment(s)} className="text-slate-400 hover:text-emerald-300 touch:p-2.5" title="Loop this segment">
-                  <Repeat size={13} />
-                </button>
-                <input
-                  value={s.name}
-                  onChange={(e) => renameSegment(s.id, e.target.value)}
-                  className="min-w-0 flex-1 rounded bg-transparent px-1 py-0.5 text-slate-200 hover:bg-slate-900 focus:bg-slate-900 focus:outline-none focus:ring-1 focus:ring-slate-700"
-                  title={`${fmt(s.a)} – ${fmt(s.b)}`}
-                />
-                <button onClick={() => deleteSegment(s.id)} className="text-slate-600 hover:text-rose-300 touch:p-2.5" title="Delete">
-                  <X size={13} />
-                </button>
-              </div>
-            ))}
-            <label className="mt-1.5 flex items-center gap-2 text-slate-400">
-              Pause between repeats
-              <select
-                value={loopGap}
-                onChange={(e) => update({ loopGap: Number(e.target.value) })}
-                className="rounded bg-slate-900 px-1 py-0.5 text-slate-200 ring-1 ring-slate-700 touch:py-2"
-              >
-                {LOOP_GAPS.map((g) => (
-                  <option key={g} value={g}>{g === 0 ? "none" : `${g} s`}</option>
-                ))}
-              </select>
-            </label>
-          </section>
-        )}
         <section className="px-3 py-2 text-xs leading-5 text-slate-500">
           <button
             onClick={openShortcuts}
@@ -2762,17 +2304,6 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
             Keyboard shortcuts <kbd>?</kbd>
           </button>
           <div className="hidden touch:block">Drag to orbit, pinch to zoom, drag with two fingers to pan. Fan cam: drag to turn, pinch to zoom, drag with two fingers to slide.</div>
-          <label className="mt-2 flex items-center gap-2">
-            Audio sync
-            <input
-              type="number"
-              step={10}
-              value={offsetMs}
-              onChange={(e) => update({ offsetMs: Number(e.target.value) || 0 })}
-              className="w-20 rounded bg-slate-900 px-1 py-0.5 text-slate-200 ring-1 ring-slate-700"
-            />
-            ms
-          </label>
           <div className="mt-2 flex flex-wrap gap-2">
             <ReloadLatestFilesButton
               className="flex items-center gap-1.5 rounded bg-slate-800 px-2 py-1 text-slate-300 hover:bg-slate-700 hover:text-white touch:py-2"

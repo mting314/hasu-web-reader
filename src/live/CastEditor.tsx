@@ -36,7 +36,7 @@ const nameOf = (cid: number, fallback = `#${cid}`) => CAST_NAMES_EN[cid] ?? fall
 const thumbUrl = (id: string) => assetUrl(`/assets/live/costume-thumb/${id}.webp`);
 
 /**
- * A member's symbol (the minimap's icon_charasymbol), on her colour while it loads. The game has symbols for
+ * A member's symbol (icon_charasymbol), on her colour while it loads. The game has symbols for
  * the 11 members only; Maika's and Aoi's (9012, 9013) are made in the same style from the official site's.
  */
 function MemberIcon({ cid, size = 16 }: { cid: number; size?: number }) {
