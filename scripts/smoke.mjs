@@ -54,6 +54,7 @@ async function imageSpread(page, png) {
 
 async function run(browser, check) {
   const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
+  if (check.init) await page.addInitScript(check.init);
   const problems = [];
   /** Every .glb by full URL: "pending", its HTTP status, or why it failed (a failure is never overwritten). */
   const glbs = new Map();
@@ -122,6 +123,24 @@ for (const check of checks) {
   } else {
     console.log(`ok   ${check.name} (${result.detail})`);
   }
+}
+// The control: the same story page with every WebGL draw call turned off in this browser (the app is
+// untouched), which must come out blank; if it doesn't, the blank-canvas check above proves nothing.
+const control = await run(browser, {
+  ...checks[0],
+  init: () => {
+    for (const C of [WebGLRenderingContext, WebGL2RenderingContext]) {
+      for (const m of ["drawArrays", "drawElements", "drawArraysInstanced", "drawElementsInstanced", "drawRangeElements"]) {
+        if (m in C.prototype) C.prototype[m] = () => {};
+      }
+    }
+  },
+});
+if (control.problems.some((p) => p.startsWith("canvas looks blank"))) {
+  console.log("ok   control: nothing drawn is caught as a blank canvas");
+} else {
+  failed++;
+  console.log(`FAIL control: a page with no draw calls wasn't caught (${control.detail || control.problems.join("; ")})`);
 }
 await browser.close();
 process.exit(failed ? 1 : 0);
