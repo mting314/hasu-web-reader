@@ -210,33 +210,6 @@ export function isOpaquePass(m: THREE.Material): boolean {
   return !!b && unblended(b);
 }
 
-/**
- * Draw an unblended game pass at `alpha` (1 = as the game draws it): blend with the constant
- * alpha, so the shader's own output is left alone. Blended passes (brow/eye-shadow outlines) can't
- * take a second alpha factor and are hidden by the caller while ghosted.
- */
-export function setGhostAlpha(m: THREE.Material, alpha: number) {
-  const b = m.userData.liveBlend as BlendState | undefined;
-  if (!b || !unblended(b)) return;
-  const ghost = alpha < 0.999;
-  if (m.transparent !== (b.transparent || ghost)) m.needsUpdate = true;
-  m.transparent = b.transparent || ghost;
-  if (ghost) {
-    m.blending = THREE.CustomBlending;
-    m.blendSrc = THREE.ConstantAlphaFactor;
-    m.blendDst = THREE.OneMinusConstantAlphaFactor;
-    m.blendSrcAlpha = THREE.ConstantAlphaFactor;
-    m.blendDstAlpha = THREE.OneMinusConstantAlphaFactor;
-    m.blendAlpha = alpha;
-  } else {
-    m.blending = b.blending;
-    m.blendSrc = b.blendSrc;
-    m.blendDst = b.blendDst;
-    m.blendSrcAlpha = b.blendSrcAlpha;
-    m.blendDstAlpha = b.blendDstAlpha;
-  }
-}
-
 // --- the timelines' avatar renderer tracks -----------------------------------------------------
 
 /** Which of a costume's material slots a track addresses (AvatarRendererTrack.ResolveControlMaterialIndex). */
