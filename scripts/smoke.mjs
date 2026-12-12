@@ -6,6 +6,8 @@ import { chromium } from "playwright";
 
 const base = (process.argv[2] ?? "http://localhost:4173").replace(/\/$/, "");
 const TIMEOUT = 120_000;
+/** For every .glb to arrive: the live page loads ~50 models (cold on CI). */
+const SETTLE = 180_000;
 
 const checks = [
   {
@@ -73,7 +75,7 @@ async function run(browser, check) {
     await page.goto(check.url, { waitUntil: "domcontentloaded", timeout: TIMEOUT });
     await check.ready(page);
     // settled: some model loaded and none still downloading, for 2 s in a row
-    const deadline = Date.now() + TIMEOUT;
+    const deadline = Date.now() + SETTLE;
     let quietSince = 0;
     while (Date.now() < deadline) {
       const pending = [...glbs.values()].filter((s) => s === "pending").length;
