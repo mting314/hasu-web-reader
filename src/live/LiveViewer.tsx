@@ -128,8 +128,11 @@ type Settings = {
   replay: boolean;
   /** Spin/walk markers: timeline ticks, early cues and floor arrows (moves.ts). */
   moves: boolean;
-  /** The venue model (index.stage) instead of the placeholder floor; off by default (~26 MB). */
-  stage: boolean;
+  /**
+   * The venue model (index.stage) instead of the placeholder floor (~33 MB), when chosen (saved only then); unset, it
+   * follows stageDefault: a With×MEETS's room, and a Fes×LIVE's venue whenever its lights are on (Game, Balanced).
+   */
+  stage?: boolean;
   /** The stream's full-screen stills over the stage while it showed them (index.covers; With×MEETS). */
   covers: boolean;
 } & Detail;
@@ -219,20 +222,23 @@ const DEFAULTS: Settings = {
   rate: 1, mirror: false, offsetMs: 0, hidden: [], skeleton: false, volume: 1, muted: false,
   othersOpacity: 1, loopGap: 0, segments: [],
   split: false, minimap: false, replay: true,
-  moves: false, stage: false, covers: false,
+  moves: false, covers: false,
   ...QUALITY.game.detail,
 };
 /**
  * Defaults that changed after settings were first saved: the keys each version drops once from every
- * live's saved settings (`wm:` ones from With×MEETS' only), so they take the new default (anything set
- * again afterwards sticks). The versions applied are kept device-wide, each on its own, so one landing
+ * live's saved settings (or only With×MEETS' / Fes×LIVE's, or only one saved value), so they take the new
+ * default (anything set again afterwards sticks). The versions applied are kept device-wide, each on its own, so one landing
  * after a higher-numbered one still runs, and a tab on an older build can't run one again.
  */
-const SETTINGS_RESETS: Record<number, (keyof Settings | `wm:${keyof Settings}`)[]> = {
+type SettingsReset = keyof Settings | { key: keyof Settings; only?: "wm" | "fes"; value?: unknown };
+const SETTINGS_RESETS: Record<number, SettingsReset[]> = {
   2: ["moves"], // the spin & walk cues start off
   3: ["covers"], // the stream's still images start off: the 3D room shows through the breaks
-  // 4 is taken by the Fes×LIVE stage default (another branch)
-  5: ["minimap", "wm:stage"], // the formation minimap starts off; a With×MEETS opens in its 3D room
+  // a Fes×LIVE's venue follows its quality: every live saved the old default (off) with each change, while an "on"
+  // was chosen
+  4: [{ key: "stage", only: "fes", value: false }],
+  5: ["minimap", { key: "stage", only: "wm" }], // the formation minimap starts off; a With×MEETS opens in its 3D room
 };
 /** The highest version applied: what builds before the set below kept (and still read). */
 const SETTINGS_VERSION_KEY = "live-viewer:settings-version";
@@ -258,9 +264,11 @@ function migrateSavedSettings() {
     try {
       const saved = JSON.parse(localStorage.getItem(key) ?? "");
       if (!saved || typeof saved !== "object" || !("rate" in saved)) continue; // not a live's settings
-      for (const k of drop) {
-        if (!k.startsWith("wm:")) delete saved[k];
-        else if (key.startsWith("live-viewer:wm-")) delete saved[k.slice(3)];
+      const wm = key.startsWith("live-viewer:wm-");
+      for (const r of drop) {
+        const { key: k, only, value } = typeof r === "string" ? { key: r, only: undefined, value: undefined } : r;
+        if ((only === "wm" && !wm) || (only === "fes" && wm)) continue;
+        if (value === undefined || saved[k] === value) delete saved[k];
       }
       localStorage.setItem(key, JSON.stringify(saved));
     } catch {
@@ -346,11 +354,10 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
       const live = saved && typeof saved === "object" ? (device === null ? omit(saved, DETAIL_KEYS) : saved) : {};
       // a first visit on a phone or tablet starts on Light rather than everything the game draws
       const first = device === null && isTouch() ? QUALITY.light.detail : {};
-      // a With×MEETS opens in its room: the stream is the members in it, not a choreography on a floor
-      const room = choreo ? {} : { stage: true };
-      return { ...DEFAULTS, ...room, ...first, ...live, ...device };
+      return { ...DEFAULTS, ...first, ...live, ...device };
     } catch {
-      return choreo ? DEFAULTS : { ...DEFAULTS, stage: true };
+      // storage unreadable or blocked: like a first visit
+      return { ...DEFAULTS, ...(isTouch() ? QUALITY.light.detail : {}) };
     }
   });
   const { rate, offsetMs, hidden, volume, muted, othersOpacity, plain, loopGap, segments } = settings;
@@ -363,7 +370,12 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
   // archive record) was loaded by the game but never on air, so it isn't downloaded or drawn
   const audioOnly = !!index && index.members.length === 0 && !!index.covers?.length;
   const showCovers = settings.covers || audioOnly;
-  const showStage = settings.stage && !audioOnly;
+  // a With×MEETS opens in its room (the stream is the members in it, not a choreography on a floor), a Fes×LIVE on
+  // its venue while its lights are on (Game, Balanced, or custom with lights): lighter quality waits to be asked for
+  // the ~33 MB venue, and when quality drops (Auto, a crash) the venue goes with it unless it was chosen
+  const stageDefault = !choreo || settings.lights !== "off";
+  const stageOn = settings.stage ?? stageDefault;
+  const showStage = stageOn && !audioOnly;
   // an upright stream (a 1080×1920 video): its cameras kept their vertical fov on that screen, so the
   // stage is a 9:16 frame and the On air view matches the broadcast's framing
   const portrait = !!index?.portrait;
@@ -466,7 +478,8 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
   useEffect(() => {
     const guard = new CrashGuard(liveId, qualityRef.current ?? "custom", (report) => {
       const heavy = qualityRef.current === "game" || qualityRef.current === "balanced";
-      if (heavy) update(QUALITY.light.detail);
+      // and the venue back to following the quality (off on Light), even if it was chosen: it may be what ran out
+      if (heavy) update({ ...QUALITY.light.detail, ...(choreo ? { stage: undefined } : {}) });
       setCrashNote({ report, lightened: heavy });
     });
     crashGuardRef.current = guard;
@@ -474,7 +487,7 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
       guard.stop();
       crashGuardRef.current = null;
     };
-  }, [liveId, update]);
+  }, [liveId, choreo, update]);
   const stepDownRef = useRef(() => {});
   stepDownRef.current = () => {
     const to = quality && AUTO_STEPS[quality];
@@ -662,6 +675,7 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
     };
   }, [fs, overlay, chromeHidden, portrait]);
   useEffect(() => {
+    // (an unset stage isn't written: the live follows the quality the next time it's opened)
     const own = savedHidden.current ? { ...settings, hidden: savedHidden.current } : settings;
     localStorage.setItem(storageKey, JSON.stringify(own));
     localStorage.setItem(detailStorageKey(choreo), JSON.stringify(pick(settings)));
@@ -1619,7 +1633,7 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
       else if (k === "f") setFollowMember(null);
       else if (k === "v" && follow !== null) startFanCam(fanCam ? null : follow);
       else if (k === "w" && choreo) update({ moves: !moves });
-      else if (k === "t" && index?.stage && !audioOnly) update({ stage: !settings.stage });
+      else if (k === "t" && index?.stage && !audioOnly) update({ stage: !stageOn });
       else if (k === "i" && index?.covers?.length && !audioOnly) update({ covers: !settings.covers });
       else if (k === "r" && recSupported) toggleRecording();
       else if (k === "g" && !e.repeat) openDiag(!showDiagRef.current);
